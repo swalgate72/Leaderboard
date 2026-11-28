@@ -26,9 +26,21 @@ const STORE_TOURNAMENTS   = 'tournaments';
 
 // ── Internal: open (or reuse) the database ──────────────────────
 let _db = null;
+// Tracks whether a re-open is already in flight to avoid parallel attempts.
+let _dbOpening = null;
+
 function openDB() {
-  if (_db) return Promise.resolve(_db);
-  return new Promise((resolve, reject) => {
+  // Reuse cached connection only if it is still healthy.
+  // On iOS/Safari the connection can be killed externally (another tab opens,
+  // the page goes to background, or the browser decides to evict the connection).
+  // In that case _db exists but db.transaction() throws "database connection is
+  // closing". Detect this by checking objectStoreNames — if the connection was
+  // closed the DOMStringList is replaced with a frozen empty one.
+  if (_db && _db.objectStoreNames.contains(STORE_SETTINGS)) return Promise.resolve(_db);
+  if (_db) _db = null; // stale — force re-open
+
+  if (_dbOpening) return _dbOpening;
+  _dbOpening = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
 
     req.onupgradeneeded = e => {
@@ -128,9 +140,21 @@ function openDB() {
       }
     };
 
-    req.onsuccess = e => { _db = e.target.result; resolve(_db); };
-    req.onerror   = e => reject(e.target.error);
+    req.onsuccess = e => {
+      _db = e.target.result;
+      _dbOpening = null;
+      // If another tab (or a SW upgrade) triggers a version change, close
+      // gracefully so the new connection isn't blocked and _db is cleared
+      // so the next operation here re-opens cleanly.
+      _db.onversionchange = () => { _db.close(); _db = null; };
+      // Also handle the case where the browser closes the connection without
+      // a version change (iOS background eviction).
+      _db.onclose = () => { _db = null; };
+      resolve(_db);
+    };
+    req.onerror = e => { _dbOpening = null; reject(e.target.error); };
   });
+  return _dbOpening;
 }
 
 // ── Generic helpers ──────────────────────────────────────────────
