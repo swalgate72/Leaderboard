@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261128a';
+window.APP_BUILD = '20261212a';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -5184,12 +5184,12 @@ function renderSetupPairsScreen() {
   // matching what the Players screen shows.
   const ppPlayers = setup.players.map(p => {
     const vals = playerHcpValues(p);
-    // Also sync gameHandicap so scoring uses the same value
-    if (!p._hcpNudgeOpen) p.gameHandicap = Math.round(vals.course);
+    const src  = (p.hcpSource === 'index') ? 'index' : 'course';
+    if (!p._hcpNudgeOpen) p.gameHandicap = Math.round(vals[src] ?? vals.course);
     return {
       name:      p.name,
       hcpIndex:  p.hcpIndex ?? 0,
-      hcpIndex2: Math.round(vals.course),
+      hcpIndex2: p.gameHandicap ?? Math.round(vals[src] ?? vals.course),
     };
   });
 
@@ -6160,8 +6160,9 @@ function buildSetupReview() {
     const rawTeamHcps = setup.pairs.map(pair => {
       const [pi0, pi1] = pair.playerIndices;
       const p0 = setup.players[pi0], p1 = setup.players[pi1];
-      const hcp0 = p0?.courseHandicap ?? p0?.hcpIndex ?? 0;
-      const hcp1 = p1?.courseHandicap ?? p1?.hcpIndex ?? 0;
+      // Same priority the game engine uses when it builds the match allowances
+      const hcp0 = p0?.gameHandicap ?? p0?.courseHandicap ?? p0?.hcpIndex ?? 0;
+      const hcp1 = p1?.gameHandicap ?? p1?.courseHandicap ?? p1?.hcpIndex ?? 0;
       return Math.round((hcp0 + hcp1) / 2); // foursomes-style average
     });
     const minTeamHcp  = Math.min(...rawTeamHcps);
@@ -7856,7 +7857,8 @@ function renderHolePanel() {
     const holesLeft = (gameState.numHoles ?? 18) - played;
     const up        = Math.abs(ms);
     const fmtGs     = gameState.format;
-    const tsMode    = gameState.teamScoringMode ?? 'match';
+    // 2v2 scramble match play is always match play, whatever teamScoringMode a previous setup left behind
+    const tsMode    = fmtGs === 'texas' ? 'match' : (gameState.teamScoringMode ?? 'match');
     const isTeamSb  = tsMode === 'stableford';
     const isTeamStr = tsMode === 'stroke';
     const isTeamMatch = !isTeamSb && !isTeamStr;
@@ -7872,8 +7874,14 @@ function renderHolePanel() {
 
     // For match play: allowance = difference from lowest
     const lowestPairHcp = Math.min(pairAHcpRaw, pairBHcpRaw);
-    const pairAllowance = { A: pairAHcpRaw - lowestPairHcp, B: pairBHcpRaw - lowestPairHcp };
-    const pairRawHcp    = { A: pairAHcpRaw, B: pairBHcpRaw };
+    // Scramble match play stores the two team allowances directly in matchHandicaps[0..1]
+    // (per-player values only exist for foursomes/greensomes), so read them as-is.
+    const pairAllowance = fmtGs === 'texas'
+      ? { A: mh[0] ?? 0, B: mh[1] ?? 0 }
+      : { A: pairAHcpRaw - lowestPairHcp, B: pairBHcpRaw - lowestPairHcp };
+    const pairRawHcp    = fmtGs === 'texas'
+      ? { A: mh[0] ?? 0, B: mh[1] ?? 0 }
+      : { A: pairAHcpRaw, B: pairBHcpRaw };
 
     [['A', 0, 1, ms], ['B', 2, 3, -ms]].forEach(([label, p0, p1, teamMs]) => {
       const pairIdx = label === 'A' ? 0 : 1;
@@ -9459,6 +9467,19 @@ function _renderAmendScorecard() {
       },
     ];
     cols = pairCols; // keep for iteration count; actual rendering uses pairCols branch
+  } else if (isTexas && (gameState.texasScoringFmt ?? 'stableford') === 'match') {
+    // 2v2 scramble match play: one column per pair, one score per pair per hole
+    const first = i => (names[i] ?? `P${i + 1}`).split(' ')[0];
+    cols = [0, 1].map(ti => ({
+      label: setup.pairs?.[ti]?.teamName?.trim() || `${first(ti * 2)} & ${first(ti * 2 + 1)}`,
+      color: pHex(ti * 2),
+      getValue: (e) => {
+        const gross = e?.grosses?.[ti];
+        if (gross == null) return null;
+        const shots = e.extras?.[ti] ?? 0;
+        return { gross, shots, net: e.nets?.[ti] ?? gross - shots, pts: null };
+      },
+    }));
   } else if (isTexas) {
     cols = [{ label: gameState.teamName ?? 'Team', color: pHex(0),
       getValue: (e) => e ? { gross: e.gross, shots: e.teamExtra ?? 0, net: e.net, pts: e.pts } : null }];
@@ -9770,9 +9791,10 @@ function _renderAmendScorecard() {
           const pts = (gameState.pts ?? [])[ci] ?? 0;
           scoreHtml = `${pts}<span style="font-size:0.8rem;font-weight:600;color:var(--muted);margin-left:2px;">pts</span>`;
         } else {
-          // texas-match: sum from holes
-          const pts = grandPts[ci] || 0;
-          scoreHtml = `${pts}<span style="font-size:0.8rem;font-weight:600;color:var(--muted);margin-left:2px;">pts</span>`;
+          // texas-match: running match status from this pair's perspective
+          const leading = ci === 0 ? ms > 0 : ms < 0;
+          scoreColor = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : '#5ba8d8';
+          scoreHtml = ms === 0 ? 'All Sq' : leading ? `${msAbs} Up` : `${msAbs} Dn`;
         }
       } else if (isStrokeHdr) {
         const strokes = hasNet[ci] ? grandNet[ci] : grandGross[ci];
@@ -16346,7 +16368,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261128a';
+const APP_BUILD = '20261212a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -16443,6 +16465,41 @@ function showChallengeBanner(challenge) {
 // ── Observer challenge button (in scorecard overlay) ─────────────
 
 // ── Hole edit mode (scorer opens specific hole to edit) ───────────
+// Which score inputs the hole-edit modal shows for the current format.
+function _holeEditMode() {
+  const fmt = gameState.format;
+  if (fmt === 'groupscramble') return 'team';
+  if (fmt === 'texas') return (gameState.texasScoringFmt ?? 'stableford') === 'match' ? 'pairs' : 'team';
+  if (fmt === 'foursomes' || fmt === 'greensomes') return 'pairs';
+  return 'players';
+}
+
+function _holeEditRows(entry, par) {
+  const names = gameState.names ?? [];
+  const mode  = _holeEditMode();
+  if (mode === 'team') {
+    return [{ label: `${gameState.teamName ?? 'Team'} score`, color: pHex(0), value: entry.gross ?? entry.grosses?.[0] ?? par }];
+  }
+  if (mode === 'pairs') {
+    const first = i => (names[i] ?? `P${i + 1}`).split(' ')[0];
+    return [0, 1].map(ti => ({
+      label: setup.pairs?.[ti]?.teamName?.trim() || `${first(ti * 2)} & ${first(ti * 2 + 1)}`,
+      color: pHex(ti * 2),
+      value: entry.grosses?.[ti] ?? par,
+    }));
+  }
+  return names.map((name, pi) => ({ label: name, color: pHex(pi), value: entry.grosses?.[pi] ?? par }));
+}
+
+// Build the grosses array editHole() expects from the modal counters.
+function _holeEditReadGrosses(entry) {
+  const mode = _holeEditMode();
+  const val  = i => parseInt(document.getElementById(`edit-cv-${i}`)?.textContent ?? '0');
+  if (mode === 'team')  return [val(0), entry.driverIdx ?? entry.grosses?.[1] ?? 0];
+  if (mode === 'pairs') return [val(0), val(1), ...(entry.grosses ?? []).slice(2)]; // keep recorded drivers
+  return gameState.names.map((_, pi) => val(pi));
+}
+
 function openHoleEdit(holeNumber) {
   const holeOffset = gameState.holeOffset ?? 0;
   const holeIdx    = holeNumber - holeOffset - 1; // 0-based index in log
@@ -16464,17 +16521,19 @@ function openHoleEdit(holeNumber) {
   document.getElementById('hole-edit-title').textContent =
     `Edit Hole ${holeNumber} (Par ${par}, SI ${si})`;
 
-  // Build score inputs for each player
+  // Build score inputs: one per team (scramble) or per pair (foursomes / greensomes /
+  // scramble match play); one per player for every other format.
   const inputsEl = document.getElementById('hole-edit-inputs');
-  inputsEl.innerHTML = gameState.names.map((name, pi) => `
+  const rows = _holeEditRows(entry, par);
+  inputsEl.innerHTML = rows.map((r, pi) => `
     <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.5rem;">
-      <span style="flex:1;font-size:0.88rem;color:${pHex(pi)};">${name}</span>
+      <span style="flex:1;font-size:0.88rem;color:${r.color};">${r.label}</span>
       <div class="counter" style="gap:0.3rem;">
         <button class="c-btn" data-pi="${pi}" data-dir="-1"
           style="width:32px;height:32px;font-size:1rem;">-</button>
         <div class="c-val" id="edit-cv-${pi}"
           style="width:40px;text-align:center;font-size:1.1rem;font-weight:700;">
-          ${entry.grosses?.[pi] ?? par}
+          ${r.value}
         </div>
         <button class="c-btn" data-pi="${pi}" data-dir="1"
           style="width:32px;height:32px;font-size:1rem;">+</button>
@@ -16501,11 +16560,10 @@ document.getElementById('btn-hole-edit-confirm')?.addEventListener('click', asyn
   const modal    = document.getElementById('modal-hole-edit');
   const holeIdx  = parseInt(modal.dataset.holeIdx);
   const holeNum  = parseInt(modal.dataset.holeNumber);
+  const log0     = gameState.log ?? [];
 
   // Read new scores
-  const newGrosses = gameState.names.map((_, pi) => {
-    return parseInt(document.getElementById(`edit-cv-${pi}`)?.textContent ?? '0');
-  });
+  const newGrosses = _holeEditReadGrosses(log0[holeIdx] ?? {});
 
   modal.classList.remove('hidden');
   modal.classList.remove('open');
@@ -16519,7 +16577,11 @@ document.getElementById('btn-hole-edit-confirm')?.addEventListener('click', asyn
   const beforeRunning = [...(gameState.runningPts ?? [])];
 
   // Single authoritative edit path: editHole() → recalcState() → full rebuild from log
-  let rebuiltState = editHole(gameState, holeIdx, newGrosses);
+  const _gsEdit = gameState.format === 'groupscramble';
+  let rebuiltState = _gsEdit
+    ? editHole({ ...gameState, format: 'texas', texasScoringFmt: 'stableford' }, holeIdx, newGrosses)
+    : editHole(gameState, holeIdx, newGrosses);
+  if (_gsEdit) rebuiltState = { ...rebuiltState, format: 'groupscramble', texasScoringFmt: undefined };
 
   // Preserve allGroupStates reference
   rebuiltState.allGroupStates = gameState.allGroupStates;
