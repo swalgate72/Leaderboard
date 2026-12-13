@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261213a';
+window.APP_BUILD = '20261213b';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -11173,6 +11173,151 @@ window.jumpToHole = function(holeIdx) {
   renderHolePanel();
 };
 
+
+// ── Game Summary (in-game) ─────────────────────────────────────
+// Rebuilds the pre-game summary from the live gameState, so it works for every format
+// and on resumed rounds (where the setup wizard state no longer exists).
+function _shotsLabel(n) {
+  n = Math.max(0, Math.round(n ?? 0));
+  if (n === 0) return 'Scratch';
+  if (n <= 18) return n === 1 ? 'SI 1' : `SI 1–${n}`;
+  const extra = n - 18;
+  return `All holes + SI ${extra === 1 ? '1' : '1–' + extra}`;
+}
+
+function openGameSummary() {
+  const overlay = document.getElementById('game-summary-overlay');
+  const body    = document.getElementById('game-summary-body');
+  if (!overlay || !body || !gameState) return;
+  body.innerHTML = _buildGameSummaryHtml(gameState);
+  overlay.style.display = 'block';
+}
+window.closeGameSummary = function() {
+  const o = document.getElementById('game-summary-overlay');
+  if (o) o.style.display = 'none';
+};
+
+function _buildGameSummaryHtml(gs) {
+  const fmt     = gs.format;
+  const names   = gs.names ?? [];
+  const idx     = gs.handicapIndexes ?? [];
+  const play    = gs.playingHandicaps ?? [];
+  const mh      = gs.matchHandicaps ?? [];
+  const si      = gs.si ?? [];
+  const par     = gs.par ?? [];
+  const nHoles  = gs.numHoles ?? 18;
+  const offset  = gs.holeOffset ?? 0;
+  const texasFmt = gs.texasScoringFmt ?? 'stableford';
+  const first   = i => (names[i] ?? `P${i + 1}`).split(' ')[0];
+  const row = (k, v) => `<div style="display:flex;justify-content:space-between;gap:1rem;"><span style="color:var(--muted2);">${k}</span><span style="text-align:right;">${v}</span></div>`;
+  const dot = i => `<span class="dot" style="background:${pHex(i % 8)};"></span>`;
+  const pill = t => `<span style="color:var(--gold);font-weight:800;">${t}</span>`;
+  const card = inner => `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0.65rem 0.85rem;margin-bottom:0.5rem;">${inner}</div>`;
+  const playerLine = (i, shotsHtml) => `
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:0.3rem 0;font-size:0.98rem;font-weight:700;">
+      <span style="display:flex;align-items:center;gap:6px;">${dot(i)}${_esc(names[i] ?? '')}</span>
+      <span style="font-size:0.82rem;font-weight:600;color:var(--muted2);text-align:right;">
+        Index <strong style="color:var(--white)">${fmtHandicap(idx[i] ?? 0)}</strong>
+        · Playing <strong style="color:var(--white)">${play[i] ?? 0}</strong>${shotsHtml ? ' · ' + shotsHtml : ''}
+      </span>
+    </div>`;
+
+  // Which scoring label applies
+  const isTeamScoreFmt = fmt === 'foursomes' || fmt === 'greensomes';
+  const scoreMode = fmt === 'texas' ? texasFmt : (isTeamScoreFmt ? (gs.teamScoringMode ?? 'match') : null);
+  const modeLabel = scoreMode === 'stroke' ? 'Strokeplay' : scoreMode === 'match' ? 'Match Play' : scoreMode === 'stableford' ? 'Stableford' : null;
+  const holesTxt  = nHoles === 18 ? '18' : (offset === 0 ? 'Front 9' : 'Back 9');
+
+  let html = `<div style="display:grid;gap:0.45rem;font-size:1.02rem;font-weight:700;margin-bottom:1rem;">
+    ${gs.courseName ? row('Course', _esc(gs.courseName)) : ''}
+    ${gs.teeName ? row('Tees', _esc(gs.teeName)) : ''}
+    ${row('Format', fmtLabel(fmt))}
+    ${modeLabel ? row('Scoring', modeLabel) : ''}
+    ${row('Holes', holesTxt)}
+  </div>
+  <div style="border-top:1px solid var(--border);padding-top:0.75rem;">`;
+
+  // Entities that can receive shots: { label, colour index, shots(si) }
+  const ents = [];
+
+  if (fmt === 'texas' && texasFmt === 'match') {
+    // 2v2 scramble match play: matchHandicaps = [team A allowance, team B allowance]
+    [0, 1].forEach(ti => {
+      const a = mh[ti] ?? 0;
+      html += card(`
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.3rem;">
+          <span style="font-weight:800;font-size:1.1rem;color:var(--gold);">Team ${ti + 1}</span>
+          <span style="font-weight:700;font-size:0.9rem;">${a === 0 ? 'Plays off scratch' : `Receives ${a} shot${a === 1 ? '' : 's'} · ${_shotsLabel(a)}`}</span>
+        </div>
+        ${[ti * 2, ti * 2 + 1].map(i => playerLine(i, '')).join('')}`);
+      ents.push({ label: `${first(ti * 2)} & ${first(ti * 2 + 1)}`, ci: ti * 2, shots: s => strokesOnHole(a, s) });
+    });
+  } else if (fmt === 'texas' || fmt === 'groupscramble') {
+    const th = gs.teamHcp ?? 0;
+    html += card(`
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.3rem;">
+        <span style="font-weight:800;font-size:1.1rem;color:var(--gold);">${_esc(gs.teamName ?? 'Team')}</span>
+        <span style="font-weight:700;font-size:0.9rem;">Team HCP ${th} · ${_shotsLabel(th)}</span>
+      </div>
+      ${names.map((_, i) => playerLine(i, '')).join('')}`);
+    ents.push({ label: gs.teamName ?? 'Team', ci: 0, shots: s => strokesOnHole(th, s) });
+  } else if (isTeamScoreFmt) {
+    // matchHandicaps = four individual playing handicaps (pairs: 0+1 vs 2+3)
+    const pairHcp = (a, b) => fmt === 'greensomes' ? greensomesPairHandicap(a, b) : foursomedPairHandicap(a, b);
+    const raw = [pairHcp(mh[0] ?? 0, mh[1] ?? 0), pairHcp(mh[2] ?? 0, mh[3] ?? 0)];
+    const lo  = Math.min(...raw);
+    [0, 1].forEach(ti => {
+      const a = scoreMode === 'match' ? raw[ti] - lo : raw[ti];
+      html += card(`
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.3rem;">
+          <span style="font-weight:800;font-size:1.1rem;color:var(--gold);">Pair ${ti + 1}</span>
+          <span style="font-weight:700;font-size:0.9rem;">Pair HCP ${raw[ti]} · ${a === 0 ? 'Scratch' : `${a} shot${a === 1 ? '' : 's'} (${_shotsLabel(a)})`}</span>
+        </div>
+        ${[ti * 2, ti * 2 + 1].map(i => playerLine(i, '')).join('')}`);
+      ents.push({ label: `${first(ti * 2)} & ${first(ti * 2 + 1)}`, ci: ti * 2, shots: s => strokesOnHole(a, s) });
+    });
+  } else {
+    // Individual-handicap formats. Stableford/stroke/best2 use full playing HCP;
+    // match-style formats use the scratch-reduced match handicap.
+    const useIndiv = ['stableford', 'stroke', 'best2'].includes(fmt);
+    const isPairBB = fmt === 'betterball' || fmt === 'csm';
+    const groups = isPairBB ? [[0, 1], [2, 3]] : [names.map((_, i) => i)];
+    groups.forEach((g, gi) => {
+      const inner = g.map(i => {
+        const n = useIndiv ? (play[i] ?? 0) : (mh[i] ?? 0);
+        ents.push({ label: first(i), ci: i, shots: s => useIndiv ? indivStrokesOnHole(play[i] ?? 0, s) : strokesOnHole(mh[i] ?? 0, s) });
+        return playerLine(i, pill(_shotsLabel(n)));
+      }).join('');
+      html += isPairBB ? card(`<div style="font-weight:800;font-size:1.05rem;color:var(--gold);margin-bottom:0.2rem;">Pair ${gi + 1}</div>${inner}`) : `<div>${inner}</div>`;
+    });
+  }
+
+  // Shots-by-hole grid
+  if (ents.length) {
+    const head = ents.map(e => `<th style="padding:0.3rem 0.35rem;font-size:0.8rem;color:${pHex(e.ci % 8)};text-align:center;">${_esc(e.label)}</th>`).join('');
+    const body = Array.from({ length: nHoles }, (_, i) => {
+      const cells = ents.map(e => {
+        const n = e.shots(si[i] ?? 99);
+        return `<td style="text-align:center;padding:0.25rem 0.35rem;">${n > 0
+          ? `<span style="display:inline-block;min-width:1.5rem;padding:0.05rem 0.35rem;border-radius:6px;background:rgba(212,168,67,0.3);border:1.5px solid var(--gold);color:var(--gold);font-weight:900;">${n}</span>`
+          : '<span style="color:var(--muted);">·</span>'}</td>`;
+      }).join('');
+      const played = i < (gs.log?.length ?? 0);
+      return `<tr style="border-top:1px solid var(--border);${played ? 'opacity:0.6;' : ''}">
+        <td style="padding:0.25rem 0.35rem;font-weight:800;">${offset + i + 1}</td>
+        <td style="text-align:center;color:var(--muted2);">${par[i] ?? ''}</td>
+        <td style="text-align:center;color:var(--muted2);">${si[i] ?? ''}</td>${cells}</tr>`;
+    }).join('');
+    html += `<div style="margin-top:1rem;font-weight:800;font-size:1.05rem;margin-bottom:0.4rem;">Shots by hole</div>
+      <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.9rem;">
+        <thead><tr><th style="text-align:left;padding:0.3rem 0.35rem;font-size:0.8rem;color:var(--muted);">Hole</th>
+          <th style="font-size:0.8rem;color:var(--muted);">Par</th><th style="font-size:0.8rem;color:var(--muted);">SI</th>${head}</tr></thead>
+        <tbody>${body}</tbody></table></div>`;
+  }
+  return html + '</div>';
+}
+document.getElementById('btn-game-summary')?.addEventListener('click', openGameSummary);
+
 document.getElementById('btn-hole-nav')       ?.addEventListener('click', openHoleNav);
 document.getElementById('btn-hole-pager')     ?.addEventListener('click', openHoleNav);
 document.getElementById('btn-hole-nav-close') ?.addEventListener('click', closeHoleNav);
@@ -16383,7 +16528,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261213a';
+const APP_BUILD = '20261213b';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
