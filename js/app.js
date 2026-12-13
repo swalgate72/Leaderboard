@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261213b';
+window.APP_BUILD = '20261213c';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -7616,7 +7616,7 @@ function renderHolePanel() {
                    background:rgba(255,255,255,0.06);color:var(--white);font-size:1.4rem;
                    display:flex;align-items:center;justify-content:center;
                    touch-action:manipulation;user-select:none;cursor:pointer;">⬇</button>
-          <div id="cv-gs" class="score-btn gi-score-disc"
+          <div style="position:relative;"><div id="cv-gs" class="score-btn gi-score-disc"
             data-value="${existGross ?? ''}"
             style="width:52px;height:52px;border-radius:50%;
                    border:${discBorder};background:${discBg};color:${discFgColor};
@@ -7624,6 +7624,8 @@ function renderHolePanel() {
                    display:flex;align-items:center;justify-content:center;flex-direction:column;
                    touch-action:manipulation;user-select:none;cursor:pointer;
                    transition:background 0.12s,border-color 0.12s;">${discText}</div>
+          <div id="gs-cap" style="position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:2px;white-space:nowrap;font-size:0.72rem;font-weight:800;color:var(--muted);">${_giCaption(existGross ?? par, par, teamExtra, false, true)}</div>
+          </div>
           <button class="gi-arr gi-arr-up-gs"
             style="width:40px;height:40px;border-radius:50%;border:2px solid #38a169;
                    background:rgba(56,161,105,0.15);color:#38a169;font-size:1.4rem;
@@ -7654,6 +7656,8 @@ function renderHolePanel() {
       el.style.color       = '#fff';
       el.style.fontSize    = '1.55rem';
       el.textContent       = String(val);
+      const _cap = row.querySelector('#gs-cap');
+      if (_cap) _cap.textContent = _giCaption(val, par, teamExtra, false, true);
     }
     function _gsCurrentScore() {
       const v = parseInt(row.querySelector('#cv-gs')?.dataset?.value, 10);
@@ -7744,7 +7748,7 @@ function renderHolePanel() {
                    background:rgba(255,255,255,0.06);color:var(--white);font-size:1.4rem;
                    display:flex;align-items:center;justify-content:center;
                    touch-action:manipulation;user-select:none;cursor:pointer;">⬇</button>
-          <div id="cv-texas" class="score-btn gi-score-disc"
+          <div style="position:relative;"><div id="cv-texas" class="score-btn gi-score-disc"
             data-value="${existGross ?? ''}"
             style="width:52px;height:52px;border-radius:50%;
                    border:${discBorder};background:${discBg};color:${discFgColor};
@@ -7752,6 +7756,8 @@ function renderHolePanel() {
                    display:flex;align-items:center;justify-content:center;flex-direction:column;
                    touch-action:manipulation;user-select:none;cursor:pointer;
                    transition:background 0.12s,border-color 0.12s;">${discText}</div>
+          <div id="texas-cap" style="position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:2px;white-space:nowrap;font-size:0.72rem;font-weight:800;color:var(--muted);">${_giCaption(existGross ?? par, par, teamExtra, false, (gameState.texasScoringFmt ?? 'stableford') !== 'stroke')}</div>
+          </div>
           <button class="gi-arr gi-arr-up-texas"
             style="width:40px;height:40px;border-radius:50%;border:2px solid #38a169;
                    background:rgba(56,161,105,0.15);color:#38a169;font-size:1.4rem;
@@ -7783,6 +7789,8 @@ function renderHolePanel() {
       el.style.color       = '#fff';
       el.style.fontSize    = '1.55rem';
       el.textContent       = String(val);
+      const _cap = row.querySelector('#texas-cap');
+      if (_cap) _cap.textContent = _giCaption(val, par, teamExtra, false, (gameState.texasScoringFmt ?? 'stableford') !== 'stroke');
     }
     function _texasCurrentScore() {
       const v = parseInt(row.querySelector('#cv-texas')?.dataset?.value, 10);
@@ -7989,8 +7997,7 @@ function renderHolePanel() {
             <div id="cv-pair-${label}" class="score-btn gi-score-disc has-score${hasExisting ? '' : ' par-default'}"
               data-value="${effectiveGross}" data-pickup="0" data-pair="${label}"
               style="--sc:${_giRingColor(hasExisting ? discColor : parColor)};${discOpacity}">${effectiveGross}</div>
-            <div class="gi-rel" id="gi-pair-rel-${label}">${_giRelWord(effectiveGross, par, false)}</div>
-            ${netPillHtml}
+            <div class="gi-rel" id="gi-pair-rel-${label}">${_giCaption(effectiveGross, par, pairExtra, false, isTeamSb)}</div>
           </div>
           <button class="gi-arr gi-arr-up-pair" data-pair="${label}" aria-label="One more">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -8019,7 +8026,7 @@ function renderHolePanel() {
         const calcEl = row.querySelector(`#gi-pair-calc-${label}`);
         const relEl  = row.querySelector(`#gi-pair-rel-${label}`);
         const netEl  = row.querySelector(`#gi-pair-net-${label}`);
-        if (relEl) relEl.textContent = _giRelWord(val, par, false);
+        if (relEl) relEl.textContent = _giCaption(val, par, pairExtra, false, isTeamSb);
         const net = val - pairExtra;
         if (netEl) netEl.textContent = `Net ${net}`;
         if (!calcEl) return;
@@ -8593,6 +8600,18 @@ function _giRelWord(value, par, isPickup) {
   return `+${d}`;
 }
 
+// Caption shown inside the score disc: the colour already says par/bogey/etc, so show
+// the number that matters instead — net score, or stableford points.
+function _giCaption(gross, par, extra, isPickup, asPts) {
+  const net = gross - (extra || 0);
+  if (isPickup) return asPts ? '0 pts' : 'Pick up';
+  if (asPts) { const pts = Math.max(0, 2 + par - net); return `${pts} pt${pts === 1 ? '' : 's'}`; }
+  return `net ${net}`;
+}
+function _giCaptionIsPts() {
+  return ['stableford', 'best2', 'csm'].includes(gameState?.format);
+}
+
 function _giIsStablefordFmt() {
   return ['stableford', 'best2'].includes(gameState?.format);
 }
@@ -8618,7 +8637,7 @@ function _giUpdateCalc(pi, value, isPickup, rowEl) {
   const par   = parseInt(row.dataset.par, 10);
   const calcEl = row.querySelector(`#gi-calc-${pi}`);
   const relEl  = row.querySelector(`#gi-rel-${pi}`);
-  if (relEl) relEl.textContent = _giRelWord(value, par, isPickup);
+  if (relEl) relEl.textContent = _giCaption(value, par, extra, isPickup, _giCaptionIsPts());
   if (!calcEl) return;
   const sb = _giIsStablefordFmt();
   if (isPickup) {
@@ -8743,7 +8762,7 @@ function makePlayerInputRow(pi, h, par) {
         <div id="cv${pi}" class="score-btn gi-score-disc has-score${hasExisting ? '' : ' par-default'}${isPickup ? ' is-pickup' : ''}" data-pi="${pi}"
           data-value="${effectiveGross}" data-pickup="${isPickup ? '1' : '0'}"
           style="--sc:${_giRingColor(hasExisting ? discColor : parColor)};${discOpacity}">${discText}</div>
-        <div class="gi-rel" id="gi-rel-${pi}">${_giRelWord(effectiveGross, par, isPickup)}</div>
+        <div class="gi-rel" id="gi-rel-${pi}">${_giCaption(effectiveGross, par, extra, isPickup, _giCaptionIsPts())}</div>
       </div>
       <button class="gi-arr gi-arr-up" data-pi="${pi}" aria-label="One more">
         <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -16528,7 +16547,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261213b';
+const APP_BUILD = '20261213c';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)

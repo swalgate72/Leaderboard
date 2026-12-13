@@ -5190,3 +5190,6 @@ html.light .no-profile-sheet {
   font-size: 1rem;
   font-weight: 800;
 }
+
+/* Net / points now lives under the score disc — the separate 'This hole' pill is retired */
+.gi-calc { display: none !important; }
