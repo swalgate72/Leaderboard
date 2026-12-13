@@ -3931,7 +3931,8 @@ html.light .gi-card { background: #fff; }
 /* Stepper row */
 .gi-card .gi-score-ctrl {
   display: grid;
-  grid-template-columns: 1fr auto 1fr auto;
+  /* side stack (shots + net pills) | minus | disc | plus | pick up */
+  grid-template-columns: auto 1fr auto 1fr auto;
   align-items: center;
   gap: 0.6rem;
   padding-top: 0.85rem;
@@ -5239,11 +5240,14 @@ html.light .no-profile-sheet {
 .gi-sidepill-shot { background: rgba(212,168,67,0.30); border: 2.5px solid var(--gold); color: var(--gold); box-shadow: 0 2px 8px rgba(212,168,67,0.3); }
 :root.light .gi-sidepill-shot { color: #8a5e10; border-color: #b8860b; }
 .gi-sidepill-plus { background: var(--blue-dim); border: 2px solid var(--blue-border); color: var(--blue); }
-.gi-sidepill-empty { visibility: hidden; }
+.gi-sidepill-empty { display: none; }
 .gi-net-box { color: #fff; border: 2.5px solid rgba(255,255,255,0.28); }
 #game-inputs .gi-rel { min-height: 0; font-size: 1rem !important; }
 #game-inputs:not(.gi-roomy) .gi-sidepill,
 #game-inputs:not(.gi-roomy) .gi-net-box,
 #game-inputs.gi-n3 .gi-sidepill,
 #game-inputs.gi-n3 .gi-net-box { width: 3.9rem; min-width: 3.9rem; height: 1.75rem; font-size: 0.82rem; border-width: 2px; }
+#game-inputs:not(.gi-roomy) .gi-sidepill,
+#game-inputs:not(.gi-roomy) .gi-net-box { width: 3.4rem; min-width: 3.4rem; height: 1.5rem; font-size: 0.75rem; }
+#game-inputs:not(.gi-roomy) .gi-side { gap: 2px; margin-right: 0; }
 #game-inputs:not(.gi-roomy) .gi-rel, #game-inputs.gi-n3 .gi-rel { min-height: 0; }
