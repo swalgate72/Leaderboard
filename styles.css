@@ -5193,3 +5193,35 @@ html.light .no-profile-sheet {
 
 /* Net / points now lives under the score disc — the separate 'This hole' pill is retired */
 .gi-calc { display: none !important; }
+
+/* Net / points box under the score number — same colours as the disc */
+.gi-net-box {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 2rem; height: 2rem; padding: 0 0.35rem;
+  border-radius: 7px; color: #fff;
+  font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 900; font-size: 1.2rem; line-height: 1;
+  letter-spacing: 0; text-transform: none;
+  border: 1.5px solid rgba(255,255,255,0.28);
+}
+#game-inputs .gi-rel {
+  position: static !important;
+  margin-top: 2px;
+  font-size: 1rem !important;
+  letter-spacing: 0 !important;
+  pointer-events: auto;
+  min-height: 2rem;
+}
+#game-inputs .gi-score-disc,
+#game-inputs .gi-score-disc.is-pickup { padding-bottom: 0 !important; }
+#game-inputs:not(.gi-roomy) .gi-net-box,
+#game-inputs.gi-n3 .gi-net-box { min-width: 1.6rem; height: 1.6rem; font-size: 1rem; border-radius: 6px; }
+#game-inputs:not(.gi-roomy) .gi-rel,
+#game-inputs.gi-n3 .gi-rel { min-height: 1.6rem; }
+
+/* Shots pill now sits just left of the score disc */
+.gi-score-ctrl .gi-shot-badge { padding: 0.25rem 0.6rem 0.28rem; border-width: 2.5px; }
+.gi-score-ctrl .gi-shot-num { font-size: 1.7rem; }
+.gi-score-ctrl .gi-shot-lbl { font-size: 0.6rem; }
+.gi-score-ctrl .gi-pill-plus { align-self: center; }
+#game-inputs:not(.gi-roomy) .gi-score-ctrl .gi-shot-badge { padding: 0.1rem 0.4rem; }
+#game-inputs:not(.gi-roomy) .gi-score-ctrl .gi-shot-num { font-size: 1.15rem; }
