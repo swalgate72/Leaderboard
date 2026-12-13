@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261213d';
+window.APP_BUILD = '20261213e';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -7611,13 +7611,13 @@ function renderHolePanel() {
           <div class="gi-hcp" style="font-size:1rem;font-weight:800;">Team HCP ${teamHcp}</div>
         </div>
         <div class="gi-score-ctrl" style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+          <div class="gi-side">${_giShotPill(teamExtra)}<div class="gi-rel" id="gs-cap">${_giCaption(existGross ?? par, par, teamExtra, false, true)}</div></div>
           <button class="gi-arr gi-arr-dn-gs"
             style="width:40px;height:40px;border-radius:50%;border:2px solid var(--border2);
                    background:rgba(255,255,255,0.06);color:var(--white);font-size:1.4rem;
                    display:flex;align-items:center;justify-content:center;
                    touch-action:manipulation;user-select:none;cursor:pointer;">⬇</button>
-          ${teamExtra > 0 ? `<span class="gi-shot-badge"><span class="gi-shot-num">${teamExtra}</span><span class="gi-shot-lbl">shot${teamExtra > 1 ? 's' : ''}</span></span>` : ''}
-          <div style="position:relative;"><div id="cv-gs" class="score-btn gi-score-disc"
+          <div id="cv-gs" class="score-btn gi-score-disc"
             data-value="${existGross ?? ''}"
             style="width:52px;height:52px;border-radius:50%;
                    border:${discBorder};background:${discBg};color:${discFgColor};
@@ -7625,8 +7625,6 @@ function renderHolePanel() {
                    display:flex;align-items:center;justify-content:center;flex-direction:column;
                    touch-action:manipulation;user-select:none;cursor:pointer;
                    transition:background 0.12s,border-color 0.12s;">${discText}</div>
-          <div id="gs-cap" style="position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:3px;white-space:nowrap;">${_giCaption(existGross ?? par, par, teamExtra, false, true)}</div>
-          </div>
           <button class="gi-arr gi-arr-up-gs"
             style="width:40px;height:40px;border-radius:50%;border:2px solid #38a169;
                    background:rgba(56,161,105,0.15);color:#38a169;font-size:1.4rem;
@@ -7744,13 +7742,13 @@ function renderHolePanel() {
           <div class="gi-hcp" style="font-size:1rem;font-weight:800;">Team HCP ${teamHcp}</div>
         </div>
         <div class="gi-score-ctrl" style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+          <div class="gi-side">${_giShotPill(teamExtra)}<div class="gi-rel" id="texas-cap">${_giCaption(existGross ?? par, par, teamExtra, false, (gameState.texasScoringFmt ?? 'stableford') !== 'stroke')}</div></div>
           <button class="gi-arr gi-arr-dn-texas"
             style="width:40px;height:40px;border-radius:50%;border:2px solid var(--border2);
                    background:rgba(255,255,255,0.06);color:var(--white);font-size:1.4rem;
                    display:flex;align-items:center;justify-content:center;
                    touch-action:manipulation;user-select:none;cursor:pointer;">⬇</button>
-          ${teamExtra > 0 ? `<span class="gi-shot-badge"><span class="gi-shot-num">${teamExtra}</span><span class="gi-shot-lbl">shot${teamExtra > 1 ? 's' : ''}</span></span>` : ''}
-          <div style="position:relative;"><div id="cv-texas" class="score-btn gi-score-disc"
+          <div id="cv-texas" class="score-btn gi-score-disc"
             data-value="${existGross ?? ''}"
             style="width:52px;height:52px;border-radius:50%;
                    border:${discBorder};background:${discBg};color:${discFgColor};
@@ -7758,8 +7756,6 @@ function renderHolePanel() {
                    display:flex;align-items:center;justify-content:center;flex-direction:column;
                    touch-action:manipulation;user-select:none;cursor:pointer;
                    transition:background 0.12s,border-color 0.12s;">${discText}</div>
-          <div id="texas-cap" style="position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:3px;white-space:nowrap;">${_giCaption(existGross ?? par, par, teamExtra, false, (gameState.texasScoringFmt ?? 'stableford') !== 'stroke')}</div>
-          </div>
           <button class="gi-arr gi-arr-up-texas"
             style="width:40px;height:40px;border-radius:50%;border:2px solid #38a169;
                    background:rgba(56,161,105,0.15);color:#38a169;font-size:1.4rem;
@@ -7991,15 +7987,14 @@ function renderHolePanel() {
           </div>
         </div>
         <div class="gi-score-ctrl">
+          <div class="gi-side">${_giShotPill(pairExtra)}<div class="gi-rel" id="gi-pair-rel-${label}">${_giCaption(effectiveGross, par, pairExtra, false, isTeamSb)}</div></div>
           <button class="gi-arr gi-arr-dn-pair" data-pair="${label}" aria-label="One less">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
           </button>
-          ${shotBadgeHtml}
           <div class="gi-disc-wrap">
             <div id="cv-pair-${label}" class="score-btn gi-score-disc has-score${hasExisting ? '' : ' par-default'}"
               data-value="${effectiveGross}" data-pickup="0" data-pair="${label}"
               style="--sc:${_giRingColor(hasExisting ? discColor : parColor)};${discOpacity}">${effectiveGross}</div>
-            <div class="gi-rel" id="gi-pair-rel-${label}">${_giCaption(effectiveGross, par, pairExtra, false, isTeamSb)}</div>
           </div>
           <button class="gi-arr gi-arr-up-pair" data-pair="${label}" aria-label="One more">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -8607,10 +8602,17 @@ function _giRelWord(value, par, isPickup) {
 function _giCaption(gross, par, extra, isPickup, asPts) {
   const net = gross - (extra || 0);
   if (isPickup && !asPts) return '';
-  const txt = isPickup ? '0' : asPts ? String(Math.max(0, 2 + par - net)) : String(net);
+  const pts = isPickup ? 0 : Math.max(0, 2 + par - net);
+  const txt = asPts ? `${pts} pt${pts === 1 ? '' : 's'}` : `Net ${net}`;
   // Same colour scheme as the score disc, judged on the net score (net birdie = red)
   const col = isPickup ? 'var(--gold)' : scoreColorForRelToPar(net - par, 99);
   return `<span class="gi-net-box" style="background:${col};">${txt}</span>`;
+}
+// "1 shot" pill — same size/shape as the net pill. Empty placeholder keeps the net pill aligned.
+function _giShotPill(n) {
+  if (n > 0) return `<span class="gi-sidepill gi-sidepill-shot">${n} shot${n > 1 ? 's' : ''}</span>`;
+  if (n < 0) return `<span class="gi-sidepill gi-sidepill-plus">−${-n} shot${-n > 1 ? 's' : ''}</span>`;
+  return `<span class="gi-sidepill gi-sidepill-empty"></span>`;
 }
 function _giCaptionIsPts() {
   return ['stableford', 'best2', 'csm'].includes(gameState?.format);
@@ -8757,16 +8759,15 @@ function makePlayerInputRow(pi, h, par) {
       </div>
     </div>
     <div class="gi-score-ctrl">
+      <div class="gi-side">${_giShotPill(extra)}<div class="gi-rel" id="gi-rel-${pi}">${_giCaption(effectiveGross, par, extra, isPickup, _giCaptionIsPts())}</div></div>
       <button class="gi-arr gi-arr-dn" data-pi="${pi}" aria-label="One less">
         <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
       </button>
-      ${shotPill}
       <div class="gi-disc-wrap">
         <!-- Centre score disc — always has a value (defaults to par for new holes) -->
         <div id="cv${pi}" class="score-btn gi-score-disc has-score${hasExisting ? '' : ' par-default'}${isPickup ? ' is-pickup' : ''}" data-pi="${pi}"
           data-value="${effectiveGross}" data-pickup="${isPickup ? '1' : '0'}"
           style="--sc:${_giRingColor(hasExisting ? discColor : parColor)};${discOpacity}">${discText}</div>
-        <div class="gi-rel" id="gi-rel-${pi}">${_giCaption(effectiveGross, par, extra, isPickup, _giCaptionIsPts())}</div>
       </div>
       <button class="gi-arr gi-arr-up" data-pi="${pi}" aria-label="One more">
         <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -16551,7 +16552,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261213d';
+const APP_BUILD = '20261213e';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)

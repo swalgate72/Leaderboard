@@ -5225,3 +5225,25 @@ html.light .no-profile-sheet {
 .gi-score-ctrl .gi-pill-plus { align-self: center; }
 #game-inputs:not(.gi-roomy) .gi-score-ctrl .gi-shot-badge { padding: 0.1rem 0.4rem; }
 #game-inputs:not(.gi-roomy) .gi-score-ctrl .gi-shot-num { font-size: 1.15rem; }
+
+/* Left-of-minus stack: shots pill on top, net pill beneath — identical size and shape */
+.gi-side { display: flex; flex-direction: column; align-items: center; gap: 4px; flex-shrink: 0; margin-right: 0.15rem; }
+.gi-sidepill, .gi-net-box {
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 4.9rem; min-width: 4.9rem; height: 2.1rem; padding: 0 0.4rem;
+  border-radius: 999px; white-space: nowrap;
+  font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 900; font-size: 1rem; line-height: 1;
+  letter-spacing: 0; text-transform: none;
+}
+.gi-sidepill-shot { background: rgba(212,168,67,0.30); border: 2.5px solid var(--gold); color: var(--gold); box-shadow: 0 2px 8px rgba(212,168,67,0.3); }
+:root.light .gi-sidepill-shot { color: #8a5e10; border-color: #b8860b; }
+.gi-sidepill-plus { background: var(--blue-dim); border: 2px solid var(--blue-border); color: var(--blue); }
+.gi-sidepill-empty { visibility: hidden; }
+.gi-net-box { color: #fff; border: 2.5px solid rgba(255,255,255,0.28); }
+#game-inputs .gi-rel { min-height: 0; font-size: 1rem !important; }
+#game-inputs:not(.gi-roomy) .gi-sidepill,
+#game-inputs:not(.gi-roomy) .gi-net-box,
+#game-inputs.gi-n3 .gi-sidepill,
+#game-inputs.gi-n3 .gi-net-box { width: 3.9rem; min-width: 3.9rem; height: 1.75rem; font-size: 0.82rem; border-width: 2px; }
+#game-inputs:not(.gi-roomy) .gi-rel, #game-inputs.gi-n3 .gi-rel { min-height: 0; }
