@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261212a';
+window.APP_BUILD = '20261213a';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -7483,7 +7483,9 @@ function renderHolePanel() {
   const holeSubEl = document.getElementById('game-hole-sub');
   if (holeSubEl) {
     const left = total - h;
-    holeSubEl.innerHTML = badgeHtml || (left === 1 ? 'Final hole' : `${left} holes to play`);
+    holeSubEl.innerHTML = (h < (gameState.log?.length ?? 0) && !_amendMode)
+      ? `<span style="color:#b45309;font-weight:800;">✏️ Editing played hole — confirm to recalculate</span>`
+      : (badgeHtml || (left === 1 ? 'Final hole' : `${left} holes to play`));
   }
   const pagerEl = document.getElementById('game-hole-pager-text');
   if (pagerEl) pagerEl.textContent = `${h + 1} / ${total}`;
@@ -7944,7 +7946,7 @@ function renderHolePanel() {
       //    shared disc for the pair (scramble: both players, one ball) ──
       // Shot badge (30% bigger than solo) shown in gi-id; Net pill under disc
       const shotBadgeHtml = pairExtra > 0
-        ? `<span class="gi-shot-badge" style="font-size:1.17em;padding:0.2em 0.5em;">` +
+        ? `<span class="gi-shot-badge">` +
           `<span class="gi-shot-num">${pairExtra}</span>` +
           `<span class="gi-shot-lbl">shot${pairExtra > 1 ? 's' : ''}</span></span>`
         : ``;
@@ -10137,6 +10139,19 @@ async function recordHole() {
     gameState.allGroupStates[0] = gameState;
   }
   flashHoleResult(h);
+
+  // ── Edit via the Holes button (not amend mode) ──
+  // editHole() has already rebuilt every total from the log, so the match score / holes won
+  // are current. Put the scorer back on the next unplayed hole (or the last hole if all are played).
+  if (isEditingPast && !_amendMode) {
+    gameState.hole = Math.min(gameState.log.length, (gameState.numHoles ?? 18) - 1);
+    const _mf = ['match','betterball','csm','foursomes','greensomes'];
+    if (gameState.matchDecided && _mf.includes(fmt)
+        && !matchPlayIsOver(gameState.matchScore, gameState.log.length, gameState.numHoles ?? 18)) {
+      gameState.matchDecided = false; // the edit reopened a match that had been called
+    }
+    if (prevGroupStates) { gameState.allGroupStates = prevGroupStates; gameState.allGroupStates[0] = gameState; }
+  }
 
   // ── AMEND MODE: advance through remaining played holes or exit ──
   if (_amendMode) {
@@ -16368,7 +16383,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261212a';
+const APP_BUILD = '20261213a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)

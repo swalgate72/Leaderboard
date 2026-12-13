@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500;600;700;800&family=Lato:wght@300;400;700&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261212a">
+  <link rel="stylesheet" href="styles.css?v=20261213a">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -848,7 +848,6 @@
 
     <!-- Amend / Record -->
     <div class="hole-actions" style="margin-top:1.5rem;">
-      <button class="btn-back-hole" id="btn-amend-scores" disabled>Scorecard<br>Edit</button>
       <button class="btn-record" id="btn-record-hole">Confirm &amp; Next →</button>
     </div>
 
@@ -937,7 +936,8 @@
        box-shadow:0 -4px 24px rgba(0,0,0,0.18);">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.6rem;">
       <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.2rem;
-                  font-weight:800;color:var(--white);">Holes</div>
+                  font-weight:800;color:var(--white);">Holes
+        <div style="font-size:0.72rem;font-weight:600;color:var(--muted);margin-top:2px;">Tap a played hole (✓) to edit its score</div></div>
       <button id="btn-hole-nav-close" style="background:none;border:1px solid var(--border);
               border-radius:8px;color:var(--muted);font-size:0.85rem;font-weight:700;
               padding:0.3rem 0.65rem;cursor:pointer;">✕</button>
@@ -1961,7 +1961,7 @@
 <!-- ══════════════════════════════════════════
      APP SCRIPT
      ══════════════════════════════════════════ -->
-<script type="module" src="js/app.js?v=20261212a"></script>
+<script type="module" src="js/app.js?v=20261213a"></script>
 
 
 <!-- ══════════════════════════════════════════
