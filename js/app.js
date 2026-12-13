@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261213g';
+window.APP_BUILD = '20261213h';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -6722,6 +6722,9 @@ async function teeOff() {
       texasScoringFmt:   setup.texasScoringFmt ?? 'stableford',
     });
 
+    // handicapIndexes above holds each player's game handicap; keep the true WHS index too
+    gs.playerIndexes = groupPlayers.map(p => p.hcpIndex ?? null);
+
     if (['foursomes','greensomes'].includes(fmt)) {
       gs.teamScoringMode = setup.teamScoringMode ?? 'match';
       const grpPairs = (setup.pairs ?? []).filter(p => (p.groupNumber ?? 1) === g + 1);
@@ -11224,7 +11227,19 @@ window.closeGameSummary = function() {
 function _buildGameSummaryHtml(gs) {
   const fmt     = gs.format;
   const names   = gs.names ?? [];
-  const idx     = gs.handicapIndexes ?? [];
+  // True index: stored at game start; for rounds started before that, match the name against
+  // the player's own profile / saved friends. Never fall back to the game handicap.
+  const _norm = n => (n ?? '').trim().toLowerCase();
+  const _myName = _norm(`${currentProfile?.first_name ?? ''} ${currentProfile?.last_name ?? ''}`);
+  const idxFor = i => {
+    const stored = gs.playerIndexes?.[i];
+    if (stored != null) return stored;
+    const nm = _norm(gs.names?.[i]);
+    if (nm && nm === _myName && currentProfile?.hcp != null) return currentProfile.hcp;
+    const f = (allFriends ?? []).find(fr => _norm(fr.name) === nm);
+    return f?.hcp ?? null;
+  };
+  const idx = (gs.names ?? []).map((_, i) => idxFor(i));
   const play    = gs.playingHandicaps ?? [];
   const mh      = gs.matchHandicaps ?? [];
   const si      = gs.si ?? [];
@@ -11241,7 +11256,7 @@ function _buildGameSummaryHtml(gs) {
     <div style="display:flex;justify-content:space-between;align-items:center;padding:0.3rem 0;font-size:0.98rem;font-weight:700;">
       <span style="display:flex;align-items:center;gap:6px;">${dot(i)}${_esc(names[i] ?? '')}</span>
       <span style="font-size:0.82rem;font-weight:600;color:var(--muted2);text-align:right;">
-        Index <strong style="color:var(--white)">${fmtHandicap(idx[i] ?? 0)}</strong>
+        Index <strong style="color:var(--white)">${idx[i] != null ? fmtHandicap(idx[i]) : '–'}</strong>
         · Playing <strong style="color:var(--white)">${play[i] ?? 0}</strong>${shotsHtml ? ' · ' + shotsHtml : ''}
       </span>
     </div>`;
@@ -16552,7 +16567,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261213g';
+const APP_BUILD = '20261213h';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
