@@ -5251,3 +5251,12 @@ html.light .no-profile-sheet {
 #game-inputs:not(.gi-roomy) .gi-net-box { width: 3.4rem; min-width: 3.4rem; height: 1.5rem; font-size: 0.75rem; }
 #game-inputs:not(.gi-roomy) .gi-side { gap: 2px; margin-right: 0; }
 #game-inputs:not(.gi-roomy) .gi-rel, #game-inputs.gi-n3 .gi-rel { min-height: 0; }
+
+/* 4+ players: squeeze the controls so names stay readable next to the pill stack */
+#game-inputs:not(.gi-roomy) .gi-sidepill,
+#game-inputs:not(.gi-roomy) .gi-net-box { width: 3.1rem; min-width: 3.1rem; height: 1.45rem; font-size: 0.7rem; padding: 0 0.2rem; border-width: 2px; }
+#game-inputs:not(.gi-roomy) .gi-arr { width: 38px; }
+#game-inputs:not(.gi-roomy) .gi-pickup-btn { width: 36px; }
+#game-inputs:not(.gi-roomy) .gi-score-ctrl { gap: 0.25rem; }
+#game-inputs:not(.gi-roomy) .gi-card .gi-name, #game-inputs:not(.gi-roomy) .gi-name { font-size: 1.02rem; }
+#game-inputs:not(.gi-roomy) .gi-name-txt { overflow: hidden; text-overflow: ellipsis; }
