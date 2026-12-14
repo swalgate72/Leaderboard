@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261214c';
+window.APP_BUILD = '20261214d';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -11252,7 +11252,14 @@ window.openPlayerHoles = function(label, sub, forced) {
     ent = { side: (lab.includes(n2) || sb.includes(n2)) ? 1 : 0 };
   }
   if (ent.side != null && gs.format === 'match') ent = { player: ent.side };
-  else if (ent.side != null && ['betterball','csm'].includes(gs.format)) ent = { player: ent.side * 2 };
+  if (['betterball','csm'].includes(gs.format)) {
+    const s = ent.side ?? (ent.player != null ? (ent.player < 2 ? 0 : 1) : 0);
+    const r2 = _buildPairPlayersHtml(gs, s);
+    document.getElementById('player-holes-title').textContent = r2.title;
+    document.getElementById('player-holes-body').innerHTML = r2.html;
+    document.getElementById('player-holes-overlay').style.display = 'block';
+    return;
+  }
   // pair / team formats: a tapped player means "their side"
   const fm = gs.format, tsf = gs.texasScoringFmt ?? 'stableford';
   if (ent.player != null && (['foursomes','greensomes'].includes(fm) || (fm === 'texas' && tsf === 'match'))) ent = { side: ent.player < 2 ? 0 : 1 };
@@ -11371,6 +11378,51 @@ function _buildPlayerHolesHtml(gs, ent) {
     <table class="ph-tbl"><thead><tr>${th('Hole')}${th('Par')}${th('SI')}${th('Gross')}${th('Net')}${showPts?th('Pts'):''}${extraHdr?th(extraHdr):''}</tr></thead>
     <tbody>${rows}${tot}</tbody></table>
     ${summary.length ? `<div style="margin-top:.9rem;padding:.7rem .9rem;border:1px solid var(--border);border-radius:10px;color:var(--muted2);display:flex;flex-direction:column;gap:.25rem;">${summary.map(s=>`<div>${s}</div>`).join('')}</div>` : ''}`;
+  return { title, html };
+}
+
+
+// Pair view for betterball / combined score: both players' gross + net per hole
+function _buildPairPlayersHtml(gs, s) {
+  const log = gs.log ?? [], names = gs.names ?? [], total = gs.numHoles ?? 18, off = gs.holeOffset ?? 0;
+  const isCsm = gs.format === 'csm';
+  const i0 = s * 2, i1 = s * 2 + 1;
+  const title = [names[i0], names[i1]].filter(Boolean).map(shortName).join(' & ');
+  const sgn = s === 0 ? 1 : -1;
+  let won = 0, lost = 0, halved = 0, tP = 0, tB = 0, rows = '';
+  const chip = (net, par) => `<span style="display:inline-block;min-width:1.5rem;padding:.1rem .3rem;border-radius:7px;background:${scoreColorForRelToPar(net - par, 99)};color:#fff;font-weight:800;">${net}</span>`;
+  for (let h = 0; h < total; h++) {
+    const e = log[h], hn = off + h + 1, par = gs.par?.[h] ?? e?.par, si = gs.si?.[h] ?? e?.si;
+    if (!e) { rows += `<tr style="opacity:.35"><td class="ph-h">${hn}</td><td>${par ?? ''}</td><td>${si ?? ''}</td><td>–</td><td>–</td><td>–</td><td></td></tr>`; continue; }
+    const g = [e.grosses?.[i0], e.grosses?.[i1]];
+    const x = [e.extras?.[i0] ?? 0, e.extras?.[i1] ?? 0];
+    const n = [e.nets?.[i0] ?? g[0] - x[0], e.nets?.[i1] ?? g[1] - x[1]];
+    const dot = k => x[k] > 0 ? `<sup style="color:var(--gold);font-weight:800;">•</sup>` : '';
+    let pair;
+    if (isCsm) { const p = s === 0 ? e.totalA : e.totalB; pair = p ?? '–'; tP += p ?? 0; }
+    else { const b = (s === 0 ? e.bbA : e.bbB)?.net ?? Math.min(n[0], n[1]); pair = chip(b, par); tB += b; }
+    const r = e.result ?? 0;
+    const [t, c] = r === 0 ? ['Halved', 'var(--muted2)'] : (r * sgn > 0 ? ['Won', 'var(--green)'] : ['Lost', '#d64545']);
+    if (r * sgn > 0) won++; else if (r * sgn < 0) lost++; else halved++;
+    rows += `<tr><td class="ph-h">${hn}</td><td>${par}</td><td>${si}</td>`
+      + `<td><b>${g[0] ?? '–'}</b>${dot(0)} <span style="color:var(--muted)">|</span> <b>${g[1] ?? '–'}</b>${dot(1)}</td>`
+      + `<td>${chip(n[0], par)} ${chip(n[1], par)}</td><td><b>${pair}</b></td><td><span style="color:${c};font-weight:800;">${t}</span></td></tr>`;
+  }
+  const last = log[log.length - 1];
+  const m = last?.matchAfter != null ? last.matchAfter * sgn : null;
+  const html = `
+    <style>
+      .ph-tbl{width:100%;border-collapse:collapse;text-align:center;font-size:.95rem;color:var(--white);}
+      .ph-tbl th{font-size:.62rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:.4rem .2rem;border-bottom:2px solid var(--border2);}
+      .ph-tbl td{padding:.5rem .15rem;border-bottom:1px solid var(--border);}
+      .ph-tbl .ph-h{font-weight:800;color:var(--muted2);}
+    </style>
+    <table class="ph-tbl"><thead><tr><th>Hole</th><th>Par</th><th>SI</th><th>Gross<br>${_esc(shortName(names[i0] ?? ''))} | ${_esc(shortName(names[i1] ?? ''))}</th><th>Net</th><th>${isCsm ? 'Pts' : 'Best'}</th><th>Hole</th></tr></thead>
+    <tbody>${rows}<tr style="border-top:2px solid var(--border2);font-weight:800;"><td class="ph-h">Tot</td><td></td><td></td><td></td><td></td><td>${isCsm ? tP : tB}</td><td></td></tr></tbody></table>
+    <div style="margin-top:.9rem;padding:.7rem .9rem;border:1px solid var(--border);border-radius:10px;color:var(--muted2);display:flex;flex-direction:column;gap:.25rem;">
+      <div>Won <b>${won}</b> · Halved <b>${halved}</b> · Lost <b>${lost}</b></div>
+      ${m != null ? `<div>Match: <b>${m === 0 ? 'All square' : (m > 0 ? m + ' up' : -m + ' down')}</b></div>` : ''}
+    </div>`;
   return { title, html };
 }
 
@@ -16722,7 +16774,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261214c';
+const APP_BUILD = '20261214d';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
