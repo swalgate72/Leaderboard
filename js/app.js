@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261214b';
+window.APP_BUILD = '20261214c';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -8618,7 +8618,7 @@ function _giShotPill(n) {
   return `<span class="gi-sidepill gi-sidepill-empty"></span>`;
 }
 function _giCaptionIsPts() {
-  return ['stableford', 'best2', 'csm'].includes(gameState?.format);
+  return ['stableford', 'best2'].includes(gameState?.format);
 }
 
 function _giIsStablefordFmt() {
@@ -16722,7 +16722,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261214b';
+const APP_BUILD = '20261214c';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
