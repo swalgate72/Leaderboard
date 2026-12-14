@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261213h';
+window.APP_BUILD = '20261214a';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -10848,6 +10848,8 @@ function buildMatchLeaderboard(state) {
     }
   }
 
+  if (nameAEl) { nameAEl.style.cursor = 'pointer'; nameAEl.onclick = () => openPlayerHoles(null, null, { side: 0 }); }
+  if (nameBEl) { nameBEl.style.cursor = 'pointer'; nameBEl.onclick = () => openPlayerHoles(null, null, { side: 1 }); }
   // Grid: [net-A 2.8rem] [status-A flex] [hole-chip 3rem] [status-B flex] [net-B 2.8rem]
   const GRID = '2.8rem 1fr 3rem 1fr 2.8rem';
 
@@ -11117,7 +11119,8 @@ function buildLeaderboardTable(rows, scoreLabel, extraLabel) {
       : '';
 
     html += `
-      <div style="display:grid;grid-template-columns:${gridCols};
+      <div data-lb-label="${_esc(String(r.label ?? ''))}" data-lb-sub="${_esc(String(r.sub ?? ''))}" onclick="openPlayerHoles(this.dataset.lbLabel, this.dataset.lbSub)"
+           style="display:grid;grid-template-columns:${gridCols};cursor:pointer;
                   align-items:center;padding:0.75rem 0.75rem;
                   border-bottom:1px solid var(--border);${bg}gap:0 0.25rem;">
         <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
@@ -11219,6 +11222,156 @@ function openGameSummary() {
   body.innerHTML = _buildGameSummaryHtml(gameState);
   overlay.style.display = 'block';
 }
+// ── Player hole-by-hole overview (opened from leaderboard rows) ──
+window.closePlayerHoles = function() {
+  const o = document.getElementById('player-holes-overlay');
+  if (o) o.style.display = 'none';
+};
+
+window.openPlayerHoles = function(label, sub, forced) {
+  const states = (gameState.allGroupStates?.length ? gameState.allGroupStates : [gameState]).filter(s => s?.names);
+  const norm = s => String(s ?? '').trim().toLowerCase();
+  const lab = norm(label), sb = norm(sub);
+  let gs = null, ent = forced ?? null;
+  if (!ent) {
+    for (const s of states) {
+      const i = s.names.findIndex(n => n && (norm(n) === lab || norm(shortName(n)) === lab));
+      if (i >= 0) { gs = s; ent = { player: i }; break; }
+    }
+  }
+  if (!gs) gs = states.find(s => s.names.some(n => n && (lab.includes(norm(shortName(n))) || sb.includes(norm(shortName(n)))))) ?? states[0] ?? gameState;
+  if (!ent && gs.format === 'best2') {
+    const bodyP = document.getElementById('player-holes-body');
+    document.getElementById('player-holes-title').textContent = 'Choose a player';
+    bodyP.innerHTML = gs.names.map((n, i) => n ? `<button class="btn btn-ghost" style="width:100%;margin-bottom:.5rem;font-size:1.1rem;" onclick="openPlayerHoles(${JSON.stringify(n).replace(/"/g,'&quot;')}, '')">${_esc(n)}</button>` : '').join('');
+    document.getElementById('player-holes-overlay').style.display = 'block';
+    return;
+  }
+  if (!ent) {
+    const n2 = norm(shortName(gs.names[2] ?? '@@'));
+    ent = { side: (lab.includes(n2) || sb.includes(n2)) ? 1 : 0 };
+  }
+  // pair / team formats: a tapped player means "their side"
+  const fm = gs.format, tsf = gs.texasScoringFmt ?? 'stableford';
+  if (ent.player != null && (['foursomes','greensomes'].includes(fm) || (fm === 'texas' && tsf === 'match'))) ent = { side: ent.player < 2 ? 0 : 1 };
+  if (ent.player != null && fm === 'texas' && tsf !== 'match') ent = { side: 0 };
+  const body = document.getElementById('player-holes-body');
+  const title = document.getElementById('player-holes-title');
+  if (!body) return;
+  try {
+    const r = _buildPlayerHolesHtml(gs, ent);
+    if (title) title.textContent = r.title;
+    body.innerHTML = r.html;
+  } catch (e) {
+    console.error('[PH]', e);
+    body.innerHTML = '<div style="padding:2rem;text-align:center;color:var(--muted);">No hole data yet.</div>';
+  }
+  document.getElementById('player-holes-overlay').style.display = 'block';
+};
+
+function _buildPlayerHolesHtml(gs, ent) {
+  const fmt   = gs.format;
+  const log   = gs.log ?? [];
+  const names = gs.names ?? [];
+  const total = gs.numHoles ?? 18;
+  const off   = gs.holeOffset ?? 0;
+  const tsFmt = gs.texasScoringFmt ?? 'stableford';
+  const isTexasTeam = fmt === 'texas' && tsFmt !== 'match';
+  const isSide = ent.side != null;
+  const pi = ent.player;
+  const mySide = isSide ? ent.side : (['betterball','csm'].includes(fmt) ? (pi < 2 ? 0 : 1) : (pi === 0 ? 0 : 1));
+
+  let title, extraHdr = null, showPts = false;
+  if (isTexasTeam) { title = gs.teamName ?? 'Team'; showPts = true; extraHdr = 'Driver'; }
+  else if (isSide) {
+    const m = ent.side === 0 ? [names[0], names[1]] : [names[2], names[3]];
+    title = m.filter(Boolean).map(shortName).join(' & ');
+    showPts = ['foursomes','greensomes'].includes(fmt);
+    extraHdr = 'Hole';
+  } else {
+    title = names[pi] ?? 'Player';
+    showPts = ['stableford','best2','split6','csm'].includes(fmt);
+    extraHdr = { itc:'Chair', skins:'Skin', match:'Hole', betterball:'Hole', csm:'Hole', best2:'Counts' }[fmt] ?? null;
+  }
+
+  const sgn = mySide === 0 ? 1 : -1;
+  const resTxt = (res) => res === 0 ? ['Halved','var(--muted2)'] : (res * sgn > 0 ? ['Won','var(--green)'] : ['Lost','#d64545']);
+  const fmtMatch = v => { const x = v * sgn; return x === 0 ? 'All square' : (x > 0 ? `${x} up` : `${-x} down`); };
+
+  let tG = 0, tN = 0, tP = 0, chairHoles = 0, won = 0, lost = 0, halved = 0, skinsWon = 0;
+  let rows = '';
+  for (let h = 0; h < total; h++) {
+    const e = log[h];
+    const hn = off + h + 1;
+    const par = gs.par?.[h] ?? e?.par, si = gs.si?.[h] ?? e?.si;
+    if (!e) {
+      rows += `<tr style="opacity:.35"><td class="ph-h">${hn}</td><td>${par ?? ''}</td><td>${si ?? ''}</td><td>–</td><td>–</td>${showPts?'<td>–</td>':''}${extraHdr?'<td></td>':''}</tr>`;
+      continue;
+    }
+    let gross, extra = 0, net, pts = null, extra_ = '';
+    if (isTexasTeam) {
+      gross = e.gross ?? e.grosses?.[0]; extra = e.teamExtra ?? 0; net = e.net ?? gross - extra; pts = e.pts;
+      const d = names[e.driverIdx ?? e.grosses?.[1]];
+      extra_ = d ? shortName(d) : '';
+    } else if (isSide) {
+      const s = ent.side;
+      gross = e.grosses?.[s]; extra = e.extras?.[s] ?? 0; net = e.nets?.[s] ?? gross - extra;
+      if (showPts) pts = (s === 0 ? e.holePtsA : e.holePtsB) ?? Math.max(0, 2 + par - net);
+      const r = e.result ?? 0; const [t, c] = resTxt(r);
+      extra_ = `<span style="color:${c};font-weight:800;">${t}</span>`;
+      if (r * sgn > 0) won++; else if (r * sgn < 0) lost++; else halved++;
+    } else {
+      gross = e.grosses?.[pi];
+      extra = e.extras?.[pi] ?? (gs.playingHandicaps ? indivStrokesOnHole(gs.playingHandicaps[pi] ?? 0, si) : 0);
+      net = e.nets?.[pi] ?? (gross - extra);
+      if (showPts) pts = e.holePts?.[pi] ?? e.sbPts?.[pi] ?? Math.max(0, 2 + par - net);
+      if (fmt === 'itc') {
+        const inChair = e.newChair === pi;
+        if (inChair) chairHoles++;
+        extra_ = (inChair ? '🪑' : '') + (e.pointScoredBy === pi ? ' <b style="color:var(--gold);">+1</b>' : '');
+      } else if (fmt === 'skins') {
+        if (e.winner === pi) { skinsWon += (e.potWon ?? 1); extra_ = `<b style="color:var(--gold);">${e.potWon ?? 1}</b>`; }
+      } else if (['match','betterball','csm'].includes(fmt)) {
+        const r = e.result ?? 0; const [t, c] = resTxt(r);
+        extra_ = `<span style="color:${c};font-weight:800;">${t}</span>`;
+        if (r * sgn > 0) won++; else if (r * sgn < 0) lost++; else halved++;
+      } else if (fmt === 'best2') {
+        const c = e.counted;
+        extra_ = Array.isArray(c) && (typeof c[0] === 'boolean' ? c[pi] : c.includes(pi)) ? '✓' : '';
+      }
+    }
+    const col = scoreColorForRelToPar((net ?? 0) - par, 99);
+    tG += gross ?? 0; tN += net ?? 0; tP += pts ?? 0;
+    const sh = extra > 0 ? `<sup style="color:var(--gold);font-weight:800;">${'•'.repeat(Math.min(extra,3))}</sup>` : '';
+    rows += `<tr><td class="ph-h">${hn}</td><td>${par}</td><td>${si}</td><td><b>${gross ?? '–'}</b>${sh}</td>`
+      + `<td><span style="display:inline-block;min-width:1.8rem;padding:.1rem .35rem;border-radius:7px;background:${col};color:#fff;font-weight:800;">${net ?? '–'}</span></td>`
+      + (showPts ? `<td><b>${pts ?? '–'}</b></td>` : '')
+      + (extraHdr ? `<td>${extra_}</td>` : '') + '</tr>';
+  }
+
+  const th = t => `<th>${t}</th>`;
+  const summary = [];
+  if (fmt === 'itc' && !isSide) summary.push(`<b>${chairHoles}</b> holes in the chair`, `<b>${gs.pts?.[pi] ?? 0}</b> pts`);
+  if (fmt === 'skins' && !isSide) summary.push(`<b>${skinsWon}</b> skins won`);
+  if (['match','betterball','csm'].includes(fmt) || (isSide && !isTexasTeam)) {
+    summary.push(`Won <b>${won}</b> · Halved <b>${halved}</b> · Lost <b>${lost}</b>`);
+    const last = log[log.length - 1];
+    if (last?.matchAfter != null) summary.push(`Match: <b>${fmtMatch(last.matchAfter)}</b>`);
+  }
+  const tot = `<tr style="border-top:2px solid var(--border2);font-weight:800;"><td class="ph-h">Tot</td><td></td><td></td><td>${tG}</td><td>${tN}</td>${showPts?`<td>${tP}</td>`:''}${extraHdr?'<td></td>':''}</tr>`;
+  const html = `
+    <style>
+      .ph-tbl{width:100%;border-collapse:collapse;text-align:center;font-size:1rem;color:var(--white);}
+      .ph-tbl th{font-size:.62rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:.4rem .2rem;border-bottom:2px solid var(--border2);}
+      .ph-tbl td{padding:.5rem .2rem;border-bottom:1px solid var(--border);}
+      .ph-tbl .ph-h{font-weight:800;color:var(--muted2);}
+    </style>
+    <table class="ph-tbl"><thead><tr>${th('Hole')}${th('Par')}${th('SI')}${th('Gross')}${th('Net')}${showPts?th('Pts'):''}${extraHdr?th(extraHdr):''}</tr></thead>
+    <tbody>${rows}${tot}</tbody></table>
+    ${summary.length ? `<div style="margin-top:.9rem;padding:.7rem .9rem;border:1px solid var(--border);border-radius:10px;color:var(--muted2);display:flex;flex-direction:column;gap:.25rem;">${summary.map(s=>`<div>${s}</div>`).join('')}</div>` : ''}`;
+  return { title, html };
+}
+
 window.closeGameSummary = function() {
   const o = document.getElementById('game-summary-overlay');
   if (o) o.style.display = 'none';
@@ -16567,7 +16720,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261213h';
+const APP_BUILD = '20261214a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
