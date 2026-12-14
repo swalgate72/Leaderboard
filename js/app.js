@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261214a';
+window.APP_BUILD = '20261214b';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -11251,6 +11251,8 @@ window.openPlayerHoles = function(label, sub, forced) {
     const n2 = norm(shortName(gs.names[2] ?? '@@'));
     ent = { side: (lab.includes(n2) || sb.includes(n2)) ? 1 : 0 };
   }
+  if (ent.side != null && gs.format === 'match') ent = { player: ent.side };
+  else if (ent.side != null && ['betterball','csm'].includes(gs.format)) ent = { player: ent.side * 2 };
   // pair / team formats: a tapped player means "their side"
   const fm = gs.format, tsf = gs.texasScoringFmt ?? 'stableford';
   if (ent.player != null && (['foursomes','greensomes'].includes(fm) || (fm === 'texas' && tsf === 'match'))) ent = { side: ent.player < 2 ? 0 : 1 };
@@ -16720,7 +16722,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261214a';
+const APP_BUILD = '20261214b';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
