@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215k';
+window.APP_BUILD = '20261215l';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -16804,7 +16804,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215k';
+const APP_BUILD = '20261215l';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -18805,7 +18805,7 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
             const isMe     = pid && pid === myId;
             const isFriend = pid && friendIds.has(pid);
             const _nmKey   = (p.name ?? '').trim().toLowerCase();
-            const isFriendByName = allFriends.some(f => `${f.first_name ?? ''} ${f.last_name ?? ''}`.trim().toLowerCase() === _nmKey || (f.name ?? '').trim().toLowerCase() === _nmKey);
+            const isFriendByName = allFriends.some(f => (f.name || `${f.firstName ?? f.first_name ?? ''} ${f.lastName ?? f.last_name ?? ''}`).trim().toLowerCase() === _nmKey);
             const canAdd   = pid && !isMe && !isFriend && !isFriendByName;
             const isClaimed = pid && !!claimed[pid];
             return `<label class="pp-card${isClaimed ? ' pp-card-taken' : ''}"
