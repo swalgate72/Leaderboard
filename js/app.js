@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215m';
+window.APP_BUILD = '20261215n';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -6037,6 +6037,20 @@ document.getElementById('setup-abandon-2')        ?.addEventListener('click', ()
 // ================================================================
 // SETUP -- STEP 3: REVIEW
 // ================================================================
+function _reviewStatsHtml(p, h) {
+  const tourn = p.tournamentPlayerId && p.tournAdjustedIndex != null;
+  const l2 = tourn ? 'Temp Index' : 'Course HCP';
+  const v2 = tourn ? fmtHandicap(p.tournAdjustedIndex) : h.playing;
+  return `<div class="pp-stat">
+      <div class="pp-stat-label">${tourn ? 'Player Index' : 'Index'}</div>
+      <div class="pp-stat-value">${h.index}</div>
+    </div>
+    <div class="pp-stat pp-stat-right">
+      <div class="pp-stat-label">${l2}</div>
+      <div class="pp-stat-value">${v2}</div>
+    </div>`;
+}
+
 function buildSetupReview() {
   _ensurePlayerCardStyles();
   console.log('[review] scoring:', setup.scoring, 'pairs:', setup.pairs?.length, 'pairs:', JSON.stringify(setup.pairs?.slice(0,2)));
@@ -6337,14 +6351,7 @@ function buildSetupReview() {
         <div class="pp-card pp-paired">
           <div class="pp-name" style="font-size:13px;">${_esc(p.name)}</div>
           <div class="pp-bottom">
-            <div class="pp-stat">
-              <div class="pp-stat-label">Index</div>
-              <div class="pp-stat-value">${h.index}</div>
-            </div>
-            <div class="pp-stat pp-stat-right">
-              <div class="pp-stat-label">Course HCP</div>
-              <div class="pp-partner pp-partner-active">${h.playing}</div>
-            </div>
+            ${_reviewStatsHtml(p, h)}
           </div>
         </div>`;
     });
@@ -6410,14 +6417,7 @@ function buildSetupReview() {
             <div class="pp-card">
               <div class="pp-name" style="font-size:13px;">${_esc(p.name)}</div>
               <div class="pp-bottom">
-                <div class="pp-stat">
-                  <div class="pp-stat-label">Index</div>
-                  <div class="pp-stat-value">${h.index}</div>
-                </div>
-                <div class="pp-stat pp-stat-right">
-                  <div class="pp-stat-label">Course HCP</div>
-                  <div class="pp-partner pp-partner-active">${h.playing}</div>
-                </div>
+                ${_reviewStatsHtml(p, h)}
               </div>
               ${showScratch && h.match > 0 ? `<div style="font-size:0.65rem;font-weight:700;color:var(--gold);margin-top:3px;text-align:right;">${h.scratchLabel}</div>` : ''}
             </div>`;
@@ -16804,7 +16804,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215m';
+const APP_BUILD = '20261215n';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
