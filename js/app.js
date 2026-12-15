@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215n';
+window.APP_BUILD = '20261215o';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -6737,7 +6737,7 @@ async function teeOff() {
     // handicapIndexes above holds each player's game handicap; keep the true WHS index too
     gs.playerIndexes = groupPlayers.map(p => p.hcpIndex ?? null);
     gs.tournAdjIndexes = groupPlayers.map(p => p.tournAdjustedIndex ?? null);
-    gs.tournRoundNumber = setup.tournRoundNumber ?? null;
+    gs.tournRoundNumber = setup.tournRoundNumber ?? setup._hubTournRound ?? null;
 
     if (['foursomes','greensomes'].includes(fmt)) {
       gs.teamScoringMode = setup.teamScoringMode ?? 'match';
@@ -13239,7 +13239,7 @@ async function showEndRound() {
 
     const pIdxs   = merged.playerIndexes  ?? gameState?.playerIndexes  ?? [];
     const aIdxs   = merged.tournAdjIndexes ?? gameState?.tournAdjIndexes ?? [];
-    const rndNum  = merged.tournRoundNumber ?? gameState?.tournRoundNumber ?? null;
+    const rndNum  = merged.tournRoundNumber ?? gameState?.tournRoundNumber ?? merged._hubTournRound ?? gameState?._hubTournRound ?? null;
     const showTemp = !!rndNum && rndNum > 1;
     const COLS = showTemp ? '1fr 3rem 3rem 3.4rem' : '1fr 3.4rem 3.8rem';
     const hs = 'font-size:0.58rem;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;color:#777;text-align:right;line-height:1.2;';
@@ -16804,7 +16804,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215n';
+const APP_BUILD = '20261215o';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
