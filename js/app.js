@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215g';
+window.APP_BUILD = '20261215h';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -16798,7 +16798,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215g';
+const APP_BUILD = '20261215h';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -17446,7 +17446,7 @@ function showTournamentNew() {
     hcpStrength: 3,
     pairHcpMode: 'shared',      // for betterball/csm: 'shared' | 'individual'
     pairs: null,                // for team formats: [[playerIdx, playerIdx|null], ...]
-    courseMode: 'same',
+    courseMode: 'same', teeName: null,
     courseId: null,             // for same-course
     courseIds: [],              // per-round [{ roundNum, courseId }]
     players: initialPlayers,   // [{ friendId, name, hcpIndex }]
@@ -17767,6 +17767,13 @@ document.getElementById('btn-wizard-2-next')?.addEventListener('click', () => {
 
 // ── Step 3 wiring ──
 
+function _teeOptionsHtml(courseId, selected) {
+  const c = (allCourses ?? []).find(x => x.id === courseId);
+  const tees = c?.tees ?? [];
+  if (!tees.length) return '<option value="">Default tee</option>';
+  return tees.map(t => `<option value="${_esc(t.name)}"${t.name === selected ? ' selected' : ''}>${_esc(t.name)}</option>`).join('');
+}
+
 function _wizBuildCourseStep() {
   const singleEl   = document.getElementById('tourn-course-single');
   const perRoundEl = document.getElementById('tourn-course-per-round');
@@ -17779,6 +17786,12 @@ function _wizBuildCourseStep() {
       .map(c => `<option value="${_esc(c.id)}">${_esc(c.name)}</option>`).join('');
   }
 
+  const teeSingle = document.getElementById('tourn-tee-select-single');
+  if (singleSel && teeSingle) {
+    const refreshTee = () => { teeSingle.innerHTML = _teeOptionsHtml(singleSel.value, teeSingle.value); };
+    singleSel.onchange = refreshTee;
+    refreshTee();
+  }
   const isSame = _wiz.courseMode === 'same';
   if (singleEl)   singleEl.style.display   = isSame ? '' : 'none';
   if (perRoundEl) perRoundEl.style.display  = isSame ? 'none' : '';
@@ -17791,7 +17804,13 @@ function _wizBuildCourseStep() {
         <select id="tourn-course-r1" style="flex:1;font-size:0.95rem;">
           ${(allCourses ?? []).map(c => `<option value="${_esc(c.id)}">${_esc(c.name)}</option>`).join('')}
         </select>
+      </div>
+      <div style="display:flex;align-items:center;gap:0.75rem;">
+        <div style="font-size:0.85rem;font-weight:700;white-space:nowrap;">Tees</div>
+        <select id="tourn-tee-r1" style="flex:1;font-size:0.95rem;"></select>
       </div>`;
+    const r1s = document.getElementById('tourn-course-r1'), t1s = document.getElementById('tourn-tee-r1');
+    if (r1s && t1s) { const rf = () => { t1s.innerHTML = _teeOptionsHtml(r1s.value, t1s.value); }; r1s.onchange = rf; rf(); }
   }
 }
 
@@ -17815,9 +17834,11 @@ document.getElementById('btn-wizard-3-back')?.addEventListener('click', () => _w
 document.getElementById('btn-wizard-3-next')?.addEventListener('click', () => {
   if (_wiz.courseMode === 'same') {
     _wiz.courseId = document.getElementById('tourn-course-select-single')?.value ?? null;
+    _wiz.teeName  = document.getElementById('tourn-tee-select-single')?.value || null;
   } else {
     const r1 = document.getElementById('tourn-course-r1')?.value ?? null;
-    _wiz.courseIds = r1 ? [{ roundNum: 1, courseId: r1 }] : [];
+    const t1 = document.getElementById('tourn-tee-r1')?.value || null;
+    _wiz.courseIds = r1 ? [{ roundNum: 1, courseId: r1, teeName: t1 }] : [];
   }
   _wizBuildPlayersStep();
   _wizGoStep(4);
@@ -18351,7 +18372,7 @@ async function _wizCreateTournament() {
     // Build courses array for the Worker
     let courses;
     if (_wiz.courseMode === 'same' && _wiz.courseId) {
-      courses = Array.from({ length: _wiz.totalRounds }, (_, i) => ({ roundNum: i + 1, courseId: _wiz.courseId }));
+      courses = Array.from({ length: _wiz.totalRounds }, (_, i) => ({ roundNum: i + 1, courseId: _wiz.courseId, teeName: _wiz.teeName ?? null }));
     } else {
       courses = _wiz.courseIds ?? [];
     }
@@ -18934,6 +18955,12 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
           tournamentPlayerId: p.playerId,
         }));
         setup.courseId  = courseId;
+        {
+          const tn = thisRound?.teeName ?? null;
+          const crs = (allCourses ?? []).find(c => c.id === courseId);
+          const ti  = tn ? (crs?.tees ?? []).findIndex(t => t.name === tn) : -1;
+          if (ti >= 0) setup.teeIdx = ti;
+        }
         setup.scoring   = tournRecord?.format ?? 'stableford';
         setup.holes     = 18;
         setup.numGroups  = 1;
