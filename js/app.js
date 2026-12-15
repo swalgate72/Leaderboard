@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261214d';
+window.APP_BUILD = '20261215a';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -16774,7 +16774,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261214d';
+const APP_BUILD = '20261215a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -18757,6 +18757,12 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
                   width:1.1rem;height:1.1rem;accent-color:var(--gold);">
               <div class="pp-name" style="font-size:14px;padding-right:1.4rem;">${_esc(p.name)}</div>
               ${isClaimed ? `<div style="font-size:0.6rem;color:var(--muted);margin-top:0.15rem;letter-spacing:0.02em;">Already in a group</div>` : ''}
+              ${canAdd && !isClaimed ? `<button class="btn-add-to-friends" data-pid="${_esc(pid)}"
+                data-pname="${_esc(p.name)}" data-phcp="${origHcp}"
+                style="align-self:flex-start;margin:0.25rem 0 0.35rem;font-size:0.65rem;
+                  padding:0.2rem 0.45rem;border-radius:4px;border:1px solid var(--accent,#3b82f6);
+                  background:transparent;color:var(--accent,#3b82f6);cursor:pointer;line-height:1.2;"
+                title="Add ${_esc(p.name)} to your friends">＋ Friend</button>` : ''}
               <div class="pp-bottom" style="margin-top:auto;">
                 <div class="pp-stat">
                   <div class="pp-stat-label">Index</div>
@@ -18767,12 +18773,7 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
                   <div class="pp-partner pp-partner-active">${adjHcp}</div>
                 </div>
               </div>
-              ${canAdd && !isClaimed ? `<button class="btn-add-to-friends" data-pid="${_esc(pid)}"
-                data-pname="${_esc(p.name)}" data-phcp="${origHcp}"
-                style="position:absolute;bottom:6px;right:6px;font-size:0.65rem;
-                  padding:0.2rem 0.45rem;border-radius:4px;border:1px solid var(--accent,#3b82f6);
-                  background:transparent;color:var(--accent,#3b82f6);cursor:pointer;line-height:1.2;"
-                title="Add ${_esc(p.name)} to your friends">＋ Friend</button>` : ''}
+
             </label>`;
           }).join('')}</div>`;
 
