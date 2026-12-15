@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215f';
+window.APP_BUILD = '20261215g';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -13625,7 +13625,7 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
   const saveTimeout = setTimeout(() => {
     btn.disabled = false; btn.textContent = '✓ Save & Finish';
     alert('Save is taking longer than expected — please check your connection and try again.');
-  }, 10000);
+  }, 20000);
   try {
     if (!roundId) throw new Error('No active round ID — cannot save.');
     // Build allGroupStates with clean individual group states
@@ -13646,7 +13646,14 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
     const merged = mergeGroupStates(allStates);
     if (rawGroups) merged.allGroupStates = rawGroups;
 
-    await roundComplete(roundId, merged);
+    // Save with a timeout + one retry so a stale iOS IndexedDB connection can't hang the button
+    const _withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('save timed out')), ms))]);
+    try {
+      await _withTimeout(roundComplete(roundId, merged), 6000);
+    } catch (firstErr) {
+      console.warn('[save] first attempt failed, retrying:', firstErr);
+      await _withTimeout(roundComplete(roundId, merged), 6000);
+    }
     idbClear(roundId).catch(() => {});
     realtimeUnsubscribe(realtimeCh); realtimeCh = null;
     // Stage 1: clear lb-active-round now the round is durably completed
@@ -13664,9 +13671,14 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
     // Fire-and-forget — don't await; score push must not block the save flow.
     if (_hubCode) {
       const silentBtn = { textContent: '', style: {}, disabled: false };
-      pushScoresToCloud(silentBtn)
-        .then(() => console.log('[hub-end] pushScoresToCloud completed'))
-        .catch(e  => console.error('[hub-end] pushScoresToCloud failed:', e));
+      // Wait (up to 8s) for the push so the organiser's finalise on the leaderboard
+      // sees this group's scores and can apply the handicap adjustments.
+      await Promise.race([
+        pushScoresToCloud(silentBtn)
+          .then(() => console.log('[hub-end] pushScoresToCloud completed'))
+          .catch(e  => console.error('[hub-end] pushScoresToCloud failed:', e)),
+        new Promise(res => setTimeout(res, 8000)),
+      ]);
     } else {
       console.warn('[hub-end] no _hubCode — will go to home instead of leaderboard');
     }
@@ -16786,7 +16798,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215f';
+const APP_BUILD = '20261215g';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -19202,7 +19214,7 @@ async function showTournamentHubLeaderboard(code, roundNum) {
 
       // Auto-finalise if organiser — worker is idempotent and returns cached adjustments instantly
       // Don't gate on allIn: even after the round is done, we need adjustments to display the Cut column
-      let adjustments = null;
+      let adjustments = null, _needsConfirm = false;
       if (secret) {
         try {
           if (statusEl) { statusEl.textContent = 'All scores in — applying adjustments…'; statusEl.style.display = ''; }
@@ -19211,6 +19223,12 @@ async function showTournamentHubLeaderboard(code, roundNum) {
           console.log('[lb] finalise response:', JSON.stringify(resp).slice(0, 300));
           if (resp?.adjustments?.length) {
             adjustments = resp.adjustments;
+          }
+          if (resp?.requiresConfirm && statusEl) {
+            _needsConfirm = true;
+            const ex = (resp.excluded ?? []).map(p => p.name ?? p).join(', ');
+            statusEl.textContent = `Handicap adjustments not applied yet — waiting for complete scores from: ${ex}. Finalise the round from Organiser Admin when ready.`;
+            statusEl.style.display = '';
           }
           // Update local IDB tournament record with new state
           try {
@@ -19224,7 +19242,7 @@ async function showTournamentHubLeaderboard(code, roundNum) {
         console.log('[lb] skipping finalise: no organiser secret on this device');
       }
 
-      if (statusEl) statusEl.style.display = 'none';
+      if (statusEl && !_needsConfirm) statusEl.style.display = 'none';
 
       // Determine total rounds for the tournament so we always render the
       // correct number of columns — even mid-round when the server only has
