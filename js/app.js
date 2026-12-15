@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215i';
+window.APP_BUILD = '20261215j';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -6736,6 +6736,8 @@ async function teeOff() {
 
     // handicapIndexes above holds each player's game handicap; keep the true WHS index too
     gs.playerIndexes = groupPlayers.map(p => p.hcpIndex ?? null);
+    gs.tournAdjIndexes = groupPlayers.map(p => p.tournAdjustedIndex ?? null);
+    gs.tournRoundNumber = setup.tournRoundNumber ?? null;
 
     if (['foursomes','greensomes'].includes(fmt)) {
       gs.teamScoringMode = setup.teamScoringMode ?? 'match';
@@ -13235,26 +13237,28 @@ async function showEndRound() {
     // For match formats: find scratch player (lowest matchHandicap = 0)
     const scratchIdx = isMatchFmt ? mhcps.indexOf(Math.min(...mhcps)) : -1;
 
-    const rows = names.map((name, i) => {
-      const idx      = hidxs[i] != null ? Number(hidxs[i]).toFixed(1) : '–';
-      const crsHcp   = phcps[i] != null ? phcps[i] : '–';
-      const matchHcp = mhcps[i];
+    const pIdxs   = merged.playerIndexes  ?? gameState?.playerIndexes  ?? [];
+    const aIdxs   = merged.tournAdjIndexes ?? gameState?.tournAdjIndexes ?? [];
+    const rndNum  = merged.tournRoundNumber ?? gameState?.tournRoundNumber ?? null;
+    const showTemp = !!rndNum && rndNum > 1;
+    const COLS = showTemp ? '1fr 3rem 3rem 3.4rem' : '1fr 3.4rem 3.8rem';
+    const hs = 'font-size:0.58rem;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;color:#777;text-align:right;line-height:1.2;';
+    const head = `<div style="display:grid;grid-template-columns:${COLS};gap:0 0.3rem;padding:0.4rem 0.75rem;border-bottom:1px solid rgba(0,0,0,0.12);">
+      <div></div><div style="${hs}">Player<br>Index</div>${showTemp ? `<div style="${hs}">Temp<br>Index</div>` : ''}<div style="${hs}">Round ${rndNum ?? 1}<br>Playing</div></div>`;
+    const fmt1 = v => v != null && !isNaN(Number(v)) ? Number(v).toFixed(1) : '–';
 
-      let matchCell = '';
-      if (isMatchFmt && matchHcp != null) {
-        if (i === scratchIdx) {
-          matchCell = `<span style="font-size:0.82rem;font-weight:600;color:#1a1a1a;">SCRATCH</span>`;
-        } else {
-          matchCell = `<span style="font-size:0.82rem;font-weight:600;color:#1a1a1a;">+${matchHcp} shots</span>`;
-        }
-      }
-
-      return `<div style="display:flex;align-items:center;gap:0.5rem;padding:0.55rem 0.75rem;border-bottom:1px solid rgba(0,0,0,0.08);">
-        <span style="width:0.55rem;height:0.55rem;border-radius:50%;background:${pHex(i)};flex-shrink:0;"></span>
-        <span style="flex:1;font-size:0.9rem;font-weight:700;color:#1a1a1a;">${name}</span>
-        <span style="font-size:0.75rem;color:#555;white-space:nowrap;">Idx <b>${idx}</b></span>
-        <span style="font-size:0.75rem;color:#555;white-space:nowrap;">Crs <b>${crsHcp}</b></span>
-        ${matchCell ? `<span style="flex-shrink:0;">${matchCell}</span>` : ''}
+    const rows = head + names.map((name, i) => {
+      const idx    = fmt1(pIdxs[i] ?? hidxs[i]);
+      const temp   = fmt1(aIdxs[i] ?? pIdxs[i] ?? hidxs[i]);
+      const crsHcp = phcps[i] != null ? phcps[i] : '–';
+      return `<div style="display:grid;grid-template-columns:${COLS};gap:0 0.3rem;align-items:center;padding:0.55rem 0.75rem;border-bottom:1px solid rgba(0,0,0,0.08);">
+        <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;">
+          <span style="width:0.55rem;height:0.55rem;border-radius:50%;background:${pHex(i)};flex-shrink:0;"></span>
+          <span style="font-size:0.9rem;font-weight:700;color:#1a1a1a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}</span>
+        </div>
+        <div style="text-align:right;font-weight:700;color:#1a1a1a;">${idx}</div>
+        ${showTemp ? `<div style="text-align:right;font-weight:700;color:#1a1a1a;">${temp}</div>` : ''}
+        <div style="text-align:right;font-weight:800;color:#8a6a1f;">${crsHcp}</div>
       </div>`;
     }).join('');
 
@@ -13913,6 +13917,8 @@ function mergeGroupStates(states, currentState) {
     ...base,
     names:           sorted.flatMap(s => s.names ?? []),
     playingHandicaps:sorted.flatMap(s => s.playingHandicaps ?? []),
+    playerIndexes:   sorted.flatMap(s => s.playerIndexes ?? (s.names ?? []).map(() => null)),
+    tournAdjIndexes: sorted.flatMap(s => s.tournAdjIndexes ?? (s.names ?? []).map(() => null)),
     matchHandicaps:  sorted.flatMap(s => s.matchHandicaps ?? []),
     totals:          sorted.flatMap(s => s.totals ?? []),
     log: base.log?.map((_, hi) => {
@@ -16798,7 +16804,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215i';
+const APP_BUILD = '20261215j';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
