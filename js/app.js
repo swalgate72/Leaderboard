@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215j';
+window.APP_BUILD = '20261215k';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -16804,7 +16804,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215j';
+const APP_BUILD = '20261215k';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -18781,12 +18781,12 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
               <div class="pp-name" style="font-size:14px;padding-right:1.4rem;">${_esc(p.name)}</div>
               <div class="pp-bottom" style="margin-top:auto;">
                 <div class="pp-stat">
-                  <div class="pp-stat-label">Index</div>
-                  <div class="pp-stat-value">${origHcp}</div>
+                  <div class="pp-stat-label">Player Index</div>
+                  <div class="pp-stat-value">${fmtHandicap(origHcp)}</div>
                 </div>
                 <div class="pp-stat pp-stat-right">
-                  <div class="pp-stat-label">Course HCP</div>
-                  <div class="pp-partner pp-partner-active">${adjHcp}</div>
+                  <div class="pp-stat-label">Temp Index</div>
+                  <div class="pp-partner pp-partner-active">${fmtHandicap(adjHcp)}</div>
                 </div>
               </div>
             </label>`;
@@ -18804,7 +18804,9 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
             const pid      = p.playerId ?? p.id ?? null;
             const isMe     = pid && pid === myId;
             const isFriend = pid && friendIds.has(pid);
-            const canAdd   = pid && !isMe && !isFriend;
+            const _nmKey   = (p.name ?? '').trim().toLowerCase();
+            const isFriendByName = allFriends.some(f => `${f.first_name ?? ''} ${f.last_name ?? ''}`.trim().toLowerCase() === _nmKey || (f.name ?? '').trim().toLowerCase() === _nmKey);
+            const canAdd   = pid && !isMe && !isFriend && !isFriendByName;
             const isClaimed = pid && !!claimed[pid];
             return `<label class="pp-card${isClaimed ? ' pp-card-taken' : ''}"
               style="cursor:${isClaimed ? 'default' : 'pointer'};position:relative;${isClaimed ? 'opacity:0.45;' : ''}"
@@ -18826,12 +18828,12 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
                 title="Add ${_esc(p.name)} to your friends">＋ Friend</button>` : ''}
               <div class="pp-bottom" style="margin-top:auto;">
                 <div class="pp-stat">
-                  <div class="pp-stat-label">Index</div>
-                  <div class="pp-stat-value">${origHcp}</div>
+                  <div class="pp-stat-label">Player Index</div>
+                  <div class="pp-stat-value">${fmtHandicap(origHcp)}</div>
                 </div>
                 <div class="pp-stat pp-stat-right">
-                  <div class="pp-stat-label">Course HCP</div>
-                  <div class="pp-partner pp-partner-active">${adjHcp}</div>
+                  <div class="pp-stat-label">Temp Index</div>
+                  <div class="pp-partner pp-partner-active">${fmtHandicap(adjHcp)}</div>
                 </div>
               </div>
 
