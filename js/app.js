@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215c';
+window.APP_BUILD = '20261215d';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -6047,6 +6047,12 @@ function buildSetupReview() {
   const isBest2  = setup.scoring === 'best2';
   const isTexas  = setup.scoring === 'texas';
   const isGroupScramble = setup.scoring === 'groupscramble';
+  // Tournament players play off the course handicap of their ADJUSTED index for this round
+  setup.players.forEach(p => {
+    if (p.tournamentPlayerId && p.tournAdjustedIndex != null) {
+      p.gameHandicap = Math.round(playerHcpValues({ ...p, hcpIndex: p.tournAdjustedIndex }).course);
+    }
+  });
   const named    = setup.players.filter(p => p.name);
   // Use gameHandicap (picker-adjusted) if set, otherwise fall back to hcpIndex
   const hcpArr   = named.map(p => p.gameHandicap ?? p.hcpIndex ?? 0);
@@ -6087,14 +6093,14 @@ function buildSetupReview() {
     const result = {};
     for (let g = 1; g <= numGroups; g++) {
       const gPlayers = named.filter(p => (p.groupNumber ?? 1) === g);
-      result[g] = texasTeamHandicap(gPlayers.map(p => p.hcpIndex || 0), setup.texasMode ?? 'average', 100);
+      result[g] = texasTeamHandicap(gPlayers.map(p => p.gameHandicap ?? p.hcpIndex ?? 0), setup.texasMode ?? 'average', 100);
     }
     return result;
   })() : {};
 
   // Group Scramble: compute single team HCP for the whole group
   const gsTeamHcp = isGroupScramble
-    ? texasTeamHandicap(named.map(p => p.hcpIndex || 0), setup.gsHcpMode ?? setup.texasMode ?? 'average', 100)
+    ? texasTeamHandicap(named.map(p => p.gameHandicap ?? p.hcpIndex ?? 0), setup.gsHcpMode ?? setup.texasMode ?? 'average', 100)
     : 0;
 
   // Scoring mode for team formats
@@ -6486,23 +6492,33 @@ function buildSetupReview() {
           const nm     = p.name ?? '?';
           const inGrp  = groupNames.has(nm.trim().toLowerCase());
           const idx    = p.hcpIndex ?? p.originalHcp ?? 0;
-          const adjIdx = p.adjustedHcp ?? p.originalHcp ?? idx;
-          const sp     = setup.players.find(q => (q.name ?? '').trim().toLowerCase() === nm.trim().toLowerCase()) ?? {};
-          const adjHcp = Math.round(playerHcpValues({ ...sp, hcpIndex: adjIdx }).course);
-          return `<div style="display:flex;align-items:center;justify-content:space-between;
+          const origIdx = p.originalHcp ?? idx;
+          const adjIdx  = p.adjustedHcp ?? origIdx;
+          const sp      = setup.players.find(q => (q.name ?? '').trim().toLowerCase() === nm.trim().toLowerCase()) ?? {};
+          const playNow = Math.round(playerHcpValues({ ...sp, hcpIndex: origIdx }).course);
+          const playRnd = Math.round(playerHcpValues({ ...sp, hcpIndex: adjIdx  }).course);
+          const adjDiff = Math.round((adjIdx - origIdx) * 10) / 10;
+          const adjTxt  = adjDiff === 0 ? '0.0' : (adjDiff > 0 ? '+' : '−') + Math.abs(adjDiff).toFixed(1);
+          const adjCol  = adjDiff < 0 ? '#2e9e5b' : adjDiff > 0 ? '#d64545' : 'var(--muted2)';
+          return `<div style="display:grid;grid-template-columns:1fr 3rem 3rem 3.2rem 3.6rem;gap:0 .3rem;align-items:center;
                     padding:0.45rem 0;border-bottom:1px solid rgba(255,255,255,0.04);">
-            <div style="display:flex;align-items:center;gap:6px;font-size:0.95rem;font-weight:${inGrp ? '800' : '600'};
-              color:${inGrp ? 'var(--white)' : 'var(--muted2)'};">
+            <div style="display:flex;align-items:center;gap:6px;font-size:0.9rem;font-weight:${inGrp ? '800' : '600'};
+              color:${inGrp ? 'var(--white)' : 'var(--muted2)'};min-width:0;">
               ${inGrp ? '<span style="color:var(--gold);">★</span>' : '<span style="display:inline-block;width:1em;"></span>'}
-              ${_esc(nm)}
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${_esc(nm)}</span>
             </div>
-            <div style="font-size:0.8rem;font-weight:700;color:var(--muted2);text-align:right;">
-              <span>Index <strong style="color:var(--white)">${fmtHandicap(idx)}</strong></span>
-              &nbsp;
-              <span>Playing <strong style="color:var(--gold)">${adjHcp}</strong></span>
-            </div>
+            <div style="text-align:right;font-weight:700;color:var(--white);">${fmtHandicap(origIdx)}</div>
+            <div style="text-align:right;font-weight:700;color:var(--white);">${playNow}</div>
+            <div style="text-align:right;font-weight:800;color:${adjCol};">${adjTxt}</div>
+            <div style="text-align:right;font-weight:800;color:var(--gold);">${playRnd}</div>
           </div>`;
         }).join('');
+        const hdrS = 'font-size:0.58rem;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;color:var(--muted);text-align:right;';
+        const anyAdj = allPlayers.some(p => (p.adjustedHcp ?? p.originalHcp) !== (p.originalHcp ?? p.adjustedHcp));
+        bodyEl.innerHTML = `<div style="display:grid;grid-template-columns:1fr 3rem 3rem 3.2rem 3.6rem;gap:0 .3rem;padding-bottom:.3rem;border-bottom:2px solid var(--border2);">
+            <div></div><div style="${hdrS}">Index</div><div style="${hdrS}">Playing</div><div style="${hdrS}">Adj</div><div style="${hdrS}">Rd ${setup.tournRoundNumber ?? ''}</div></div>`
+          + bodyEl.innerHTML
+          + (!anyAdj && (setup.tournRoundNumber ?? 1) > 1 ? `<div style="font-size:.75rem;color:var(--muted);margin-top:.5rem;">No adjustments yet — the previous round may not have been finalised by the organiser.</div>` : '');
       } catch (err) {
         const bodyEl2 = document.getElementById('review-full-roster-body');
         if (bodyEl2) bodyEl2.textContent = 'Could not load roster.';
@@ -16771,7 +16787,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215c';
+const APP_BUILD = '20261215d';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -18902,7 +18918,8 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
         setup.tournamentId     = code;
         setup.tournRoundNumber = roundNum;
         setup.players = selectedPlayers.map(p => ({
-          name: p.name, hcpIndex: p.hcpIndex,
+          name: p.name, hcpIndex: p.hcpIndex,           // true index
+          tournAdjustedIndex: p.gameHandicap || p.hcpIndex, // index after tournament adjustments
           tournamentPlayerId: p.playerId,
         }));
         setup.courseId  = courseId;
