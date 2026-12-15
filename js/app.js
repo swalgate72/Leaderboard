@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215h';
+window.APP_BUILD = '20261215i';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -16798,7 +16798,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215h';
+const APP_BUILD = '20261215i';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -17482,6 +17482,7 @@ document.getElementById('btn-rounds-inc')?.addEventListener('click', () => {
 
 function _wizGoStep(step) {
   _wiz.step = step;
+  _wizUpdateHeroFormat();
   document.querySelectorAll('.wizard-panel').forEach(p => p.style.display = 'none');
   const panel = document.getElementById(`wizard-step-${step}`);
   if (panel) panel.style.display = '';
@@ -17556,8 +17557,17 @@ const _TOURN_FMT_LABELS = {
   groupscramble:'🎯 Group Scramble',
 };
 
+function _wizUpdateHeroFormat() {
+  const el = document.getElementById('wiz-hero-format');
+  if (!el) return;
+  const f = _wiz.format;
+  el.textContent = f ? (_TOURN_FMT_LABELS[f] ?? f) : '';
+  el.style.display = f ? '' : 'none';
+}
+
 function _wizSetFormat(fmt) {
   _wiz.format = fmt;
+  _wizUpdateHeroFormat();
   const hidEl = document.getElementById('tourn-format');
   if (hidEl) hidEl.value = fmt;
   // Show selected indicator
