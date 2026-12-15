@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215b';
+window.APP_BUILD = '20261215c';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -16771,7 +16771,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215b';
+const APP_BUILD = '20261215c';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -18861,6 +18861,7 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(claimPayload),
+            signal: AbortSignal.timeout(8000),
           });
           const claimData = await claimR.json().catch(() => ({}));
           if (claimR.status === 409 && claimData.conflictingPlayers?.length) {
@@ -18915,8 +18916,15 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
           setup.texasDrivesTotal = tournRecord?.drivesTotal ?? null;
           setup.texasDrivesPar3  = tournRecord?.drivesPar3  ?? null;
         }
-        buildSetupReview();
-        showScreen('screen-setup-review');
+        try {
+          buildSetupReview();
+          showScreen('screen-setup-review');
+        } catch (err) {
+          console.error('[tsr] launch failed:', err);
+          alert('Could not start the round: ' + (err?.message ?? err));
+        }
+        launchBtn.disabled = false;
+        launchBtn.textContent = 'Launch Round →';
       };
     }
 
