@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215a';
+window.APP_BUILD = '20261215b';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -6471,12 +6471,7 @@ function buildSetupReview() {
         // Each group player card has a data-player-name attribute we stamp below
         // (handled in the group-player HTML generated above).
         // We update by finding elements with data-adj-playing attribute.
-        document.querySelectorAll('[data-adj-playing]').forEach(el => {
-          const nm = (el.dataset.adjPlaying ?? '').toLowerCase();
-          if (nm && adjByName[nm] !== undefined) {
-            el.textContent = adjByName[nm];
-          }
-        });
+        // (group cards keep their own computed course handicap)
 
         // Names in the current group (this phone's scorers)
         const groupNames = new Set(setup.players.map(p => (p.name ?? '').trim().toLowerCase()).filter(Boolean));
@@ -6491,7 +6486,9 @@ function buildSetupReview() {
           const nm     = p.name ?? '?';
           const inGrp  = groupNames.has(nm.trim().toLowerCase());
           const idx    = p.hcpIndex ?? p.originalHcp ?? 0;
-          const adjHcp = p.adjustedHcp ?? p.originalHcp ?? idx;
+          const adjIdx = p.adjustedHcp ?? p.originalHcp ?? idx;
+          const sp     = setup.players.find(q => (q.name ?? '').trim().toLowerCase() === nm.trim().toLowerCase()) ?? {};
+          const adjHcp = Math.round(playerHcpValues({ ...sp, hcpIndex: adjIdx }).course);
           return `<div style="display:flex;align-items:center;justify-content:space-between;
                     padding:0.45rem 0;border-bottom:1px solid rgba(255,255,255,0.04);">
             <div style="display:flex;align-items:center;gap:6px;font-size:0.95rem;font-weight:${inGrp ? '800' : '600'};
@@ -16774,7 +16771,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215a';
+const APP_BUILD = '20261215b';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
