@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261216a';
+window.APP_BUILD = '20261216b';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -16804,7 +16804,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261216a';
+const APP_BUILD = '20261216b';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -17783,6 +17783,14 @@ document.getElementById('btn-wizard-2-next')?.addEventListener('click', () => {
 
 // ── Step 3 wiring ──
 
+function _courseSnap(courseId) {
+  const c = (allCourses ?? []).find(x => x.id === courseId);
+  if (!c) return null;
+  return { name: c.name, location: c.location ?? null, town: c.town ?? null, country: c.country ?? null,
+    tees: (c.tees ?? []).map(t => ({ name: t.name, color: t.color, courseRating: t.courseRating ?? null,
+      slopeRating: t.slopeRating ?? null, si: t.si ?? [], par: t.par ?? [] })) };
+}
+
 function _teeOptionsHtml(courseId, selected) {
   const c = (allCourses ?? []).find(x => x.id === courseId);
   const tees = c?.tees ?? [];
@@ -18388,9 +18396,9 @@ async function _wizCreateTournament() {
     // Build courses array for the Worker
     let courses;
     if (_wiz.courseMode === 'same' && _wiz.courseId) {
-      courses = Array.from({ length: _wiz.totalRounds }, (_, i) => ({ roundNum: i + 1, courseId: _wiz.courseId, teeName: _wiz.teeName ?? null }));
+      courses = Array.from({ length: _wiz.totalRounds }, (_, i) => ({ roundNum: i + 1, courseId: _wiz.courseId, teeName: _wiz.teeName ?? null, courseSnapshot: _courseSnap(_wiz.courseId) }));
     } else {
-      courses = _wiz.courseIds ?? [];
+      courses = (_wiz.courseIds ?? []).map(c => ({ ...c, courseSnapshot: _courseSnap(c.courseId) }));
     }
 
     // Build pairs array (indices → player names) for team formats
@@ -18742,7 +18750,18 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
     const roundsArr  = tournRecord?.rounds ?? [];
     const thisRoundEntry = roundsArr.find(r => r.roundNum === roundNum);
     const resolvedCourseId = thisRound?.courseId ?? thisRoundEntry?.courseId ?? null;
-    const hasCourse  = !!resolvedCourseId;
+    // Joined from another device: import the organiser's course if we don't have it locally
+    if (resolvedCourseId && !(allCourses ?? []).some(c => c.id === resolvedCourseId)) {
+      const snap = thisRound?.courseSnapshot;
+      if (snap?.tees?.length) {
+        try {
+          await courseSave({ id: resolvedCourseId, name: snap.name, location: snap.location, town: snap.town,
+            country: snap.country, tees: snap.tees, isDefault: false, createdBy: currentUser?.id ?? null });
+          allCourses = await coursesLoadAll();
+        } catch (e) { console.warn('[tsr] course import failed', e); }
+      }
+    }
+    const hasCourse  = !!resolvedCourseId && (allCourses ?? []).some(c => c.id === resolvedCourseId);
 
     if (crsCard) crsCard.style.display = hasCourse ? 'none' : '';
     if (crsSel) {
