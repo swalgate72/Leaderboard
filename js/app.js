@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261216b';
+window.APP_BUILD = '20261216c';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -10751,7 +10751,7 @@ function renderLeaderboard() {
   // Default view shows per-round columns; flat total via toggle.
   if (_lbViewMode === 'total') {
     const allRounds = Array.from(new Set([...cloudRounds, liveRound])).sort((a,b)=>a-b);
-    const colW      = `${Math.floor(56 / Math.max(allRounds.length, 1))}%`;
+    const colW      = '2.6rem';
     const accent    = 'var(--accent,#3b82f6)';
 
     let html = `<div style="font-family:'Plus Jakarta Sans',sans-serif;">`;
@@ -16804,7 +16804,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261216b';
+const APP_BUILD = '20261216c';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
