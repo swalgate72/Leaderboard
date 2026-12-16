@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261216d';
+window.APP_BUILD = '20261216e';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -13624,13 +13624,13 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
   btn.disabled = true; btn.textContent = 'Saving…';
   // Stop the background sync loop immediately so its in-flight IDB transaction
   // doesn't compete with roundComplete's write and cause a hang on iOS.
-  stopSyncLoop();
-  // Safety: re-enable button after 10s so the user is never permanently stuck
+  // Safety: re-enable button after 20s so the user is never permanently stuck
   const saveTimeout = setTimeout(() => {
     btn.disabled = false; btn.textContent = '✓ Save & Finish';
     alert('Save is taking longer than expected — please check your connection and try again.');
   }, 20000);
   try {
+    try { stopSyncLoop(); } catch (e) { console.warn('[save] stopSyncLoop failed', e); }
     if (!roundId) throw new Error('No active round ID — cannot save.');
     // Build allGroupStates with clean individual group states
     const rawGroups = gameState.allGroupStates?.length > 1
@@ -13653,6 +13653,7 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
     // Save with a timeout + one retry so a stale iOS IndexedDB connection can't hang the button
     const _withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('save timed out')), ms))]);
     try {
+      btn.textContent = 'Saving round…';
       await _withTimeout(roundComplete(roundId, merged), 6000);
     } catch (firstErr) {
       console.warn('[save] first attempt failed, retrying:', firstErr);
@@ -13675,6 +13676,7 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
     // Fire-and-forget — don't await; score push must not block the save flow.
     if (_hubCode) {
       const silentBtn = { textContent: '', style: {}, disabled: false };
+      btn.textContent = 'Sending scores…';
       // Wait (up to 8s) for the push so the organiser's finalise on the leaderboard
       // sees this group's scores and can apply the handicap adjustments.
       await Promise.race([
@@ -13695,6 +13697,7 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
     // screen transitions that re-render DOM, and clearing afterwards risks the
     // timeout firing mid-navigation and showing a spurious alert.
     clearTimeout(saveTimeout);
+    btn.textContent = 'Opening leaderboard…';
     if (_hubCode) {
       // Hub tournament: go to tournament leaderboard instead of home
       showTournamentHubLeaderboard(_hubCode, _hubRound);
@@ -13705,7 +13708,8 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
     }
   } catch (err) {
     clearTimeout(saveTimeout);
-    alert('Could not save round: ' + err.message);
+    console.error('[save] failed:', err);
+    alert('Could not save round: ' + (err?.message ?? err));
     btn.disabled = false; btn.textContent = '✓ Save & Finish';
   }
 });
@@ -16804,7 +16808,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261216d';
+const APP_BUILD = '20261216e';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
