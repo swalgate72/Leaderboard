@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261216c';
+window.APP_BUILD = '20261216d';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -16804,7 +16804,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261216c';
+const APP_BUILD = '20261216d';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -19319,7 +19319,15 @@ async function showTournamentHubLeaderboard(code, roundNum) {
           console.error('[lb] finalise error:', finErr);
         }
       } else {
-        console.log('[lb] skipping finalise: no organiser secret on this device');
+        console.log('[lb] no organiser secret — reading adjustments from roster');
+        try {
+          const ro = await _tournWorkerFetch(`/roster/${code}`);
+          const list = (ro.players ?? []).map(rp => {
+            const h = (rp.adjustments ?? []).find(x => x.round === roundNum);
+            return h ? { playerId: rp.playerId, name: rp.name, before: h.before, after: h.after, delta: h.delta, mean: h.mean, excluded: false } : null;
+          }).filter(Boolean);
+          if (list.length) adjustments = list;
+        } catch (e) { console.warn('[lb] roster adjustments unavailable', e); }
       }
 
       if (statusEl && !_needsConfirm) statusEl.style.display = 'none';
