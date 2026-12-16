@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261215o';
+window.APP_BUILD = '20261216a';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -16804,7 +16804,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261215o';
+const APP_BUILD = '20261216a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -18531,8 +18531,22 @@ function _renderJoinPreview(code, t) {
     try {
       // Store the tournament record locally
       const toStore = { ...t, code, isOrganiser: false, rosterCachedAt: null };
-      await idbTournaments.put(toStore);
-      await _flushTournamentCache();
+      const _tmo = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), ms))]);
+      try {
+        await _tmo(idbTournaments.put(toStore), 5000);
+        await _tmo(_flushTournamentCache(), 5000);
+      } catch (idbErr) {
+        // Local DB slow/stale — keep going: record in the lightweight cache so the
+        // tournament still appears, and the detail screen re-saves it when it loads.
+        console.warn('[join] local save failed, using cache fallback:', idbErr);
+        try {
+          const cache = _readTournamentCache().filter(tc => tc.code !== code);
+          cache.push({ code, name: t.name, status: t.status, format: t.format,
+            totalRounds: t.totalRounds, currentRound: t.currentRound, isOrganiser: false, expiresAt: t.expiresAt });
+          localStorage.setItem('lb-tournaments', JSON.stringify(cache));
+        } catch {}
+      }
+      joinBtn.disabled = false; joinBtn.textContent = 'JOIN TOURNAMENT →';
       showTournamentDetail(code);
     } catch (err) {
       alert('Could not join: ' + err.message);
