@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261216e';
+window.APP_BUILD = '20261216f';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -13700,7 +13700,17 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
     btn.textContent = 'Opening leaderboard…';
     if (_hubCode) {
       // Hub tournament: go to tournament leaderboard instead of home
-      showTournamentHubLeaderboard(_hubCode, _hubRound);
+      try {
+        showTournamentHubLeaderboard(_hubCode, _hubRound).catch(e => console.error('[hub-end] leaderboard failed:', e));
+      } catch (navErr) { console.error('[hub-end] nav failed:', navErr); }
+      // Failsafe: if the end screen is somehow still showing, force the leaderboard screen
+      setTimeout(() => {
+        if (document.getElementById('screen-end-round')?.classList.contains('active')) {
+          console.warn('[hub-end] still on end screen — forcing leaderboard');
+          btn.disabled = false; btn.textContent = '✓ Save & Finish';
+          try { showTournamentHubLeaderboard(_hubCode, _hubRound); } catch { showHome(); }
+        }
+      }, 2500);
     } else {
       await showHome();
       // Prompt to back up after every completed round
@@ -16808,7 +16818,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261216e';
+const APP_BUILD = '20261216f';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
