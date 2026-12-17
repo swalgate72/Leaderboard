@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500;600;700;800&family=Lato:wght@300;400;700&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261217b">
+  <link rel="stylesheet" href="styles.css?v=20261217c">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -1383,7 +1383,7 @@
 
     <!-- Friends list -->
     <div class="home-section-label mt-md">Your Players</div>
-    <div style="margin-bottom:0.6rem;"><input id="friends-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;"></div>
+    <div class="fs-pin" style="position:sticky;top:0;z-index:50;background:var(--bg);padding:0.5rem 0.75rem 0.5rem;margin:0 0 0.6rem;padding-top:calc(0.5rem + env(safe-area-inset-top,0px));"><input id="friends-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;"></div>
     <div id="friends-list" style="display:grid;gap:0.75rem;"></div>
 
     </div>
@@ -1879,7 +1879,7 @@
       <div class="modal-title" id="fp-title">Pick a Player</div>
       <button class="btn-close" id="fp-close">✕</button>
     </div>
-    <div id="fp-search-wrap" style="margin-bottom:0.6rem;"><input id="fp-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;"></div>
+    <div id="fp-search-wrap" class="fs-pin" style="position:sticky;top:0;z-index:5;background:var(--surface,var(--bg));padding-bottom:0.5rem;margin-bottom:0.4rem;"><input id="fp-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;"></div>
     <div id="fp-chips" class="flex" style="flex-wrap:wrap;gap:3px;min-height:36px;margin-bottom:0.75rem;"></div>
     <div id="fp-confirm" class="hidden">
       <div style="background:var(--surface2);border:1px solid var(--gold-border);border-radius:var(--radius-sm);padding:0.75rem;margin-bottom:0.75rem;">
@@ -1988,7 +1988,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261217b"></script>
+<script type="module" src="js/app.js?v=20261217c"></script>
 
 
 <!-- ══════════════════════════════════════════
