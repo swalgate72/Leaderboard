@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261217c';
+window.APP_BUILD = '20261217d';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -3653,6 +3653,21 @@ function _applyFpSingleFilter() {
     chip.style.display = _friendNameMatches(chip.dataset.name ?? '', q) ? '' : 'none';
   });
 }
+// Keep the friend popups inside the visible area (above the iOS keyboard) so the search box stays at the top
+function _fitVisualViewport() {
+  const vv = window.visualViewport;
+  document.querySelectorAll('.vv-fit').forEach(el => {
+    if (!el.classList.contains('open')) return;
+    if (vv) { el.style.top = vv.offsetTop + 'px'; el.style.height = vv.height + 'px'; el.style.bottom = 'auto'; }
+  });
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', _fitVisualViewport);
+  window.visualViewport.addEventListener('scroll', _fitVisualViewport);
+}
+document.querySelectorAll('.vv-fit').forEach(el => {
+  new MutationObserver(_fitVisualViewport).observe(el, { attributes: true, attributeFilter: ['class'] });
+});
 // Clear (✕) button inside each friend search box; CSS hides it while the box is empty
 ['friends-search','fp-search','fp-multi-search'].forEach(id => {
   const inp = document.getElementById(id);
@@ -16872,7 +16887,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261217c';
+const APP_BUILD = '20261217d';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
