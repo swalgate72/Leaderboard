@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261216f';
+window.APP_BUILD = '20261217a';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -3622,8 +3622,45 @@ function renderSetupPlayerList() {
 
 let _friendsPickerSelected = []; // array of friend objects with _pickerSrc/_pickerVals
 
+// ── Friend search: matches the start of the full name or of any word (first / last name) ──
+function _friendNameMatches(name, q) {
+  q = (q ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!q) return true;
+  const words = String(name ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    if (words.slice(i).join(' ').startsWith(q)) return true;
+  }
+  return false;
+}
+
+let _fpMultiQuery = '';
+function _applyFpMultiFilter() {
+  document.querySelectorAll('#friends-picker-list .fp-row').forEach(row => {
+    const nm = row.querySelector('.pp-name')?.textContent ?? '';
+    row.style.display = _friendNameMatches(nm, _fpMultiQuery) ? '' : 'none';
+  });
+}
+function _applyFriendsTabFilter() {
+  const q = document.getElementById('friends-search')?.value ?? '';
+  document.querySelectorAll('#friends-list .friend-item').forEach(row => {
+    const nm = row.querySelector('.friend-name')?.textContent ?? '';
+    row.style.display = _friendNameMatches(nm, q) ? '' : 'none';
+  });
+}
+function _applyFpSingleFilter() {
+  const q = document.getElementById('fp-search')?.value ?? '';
+  document.querySelectorAll('#fp-chips .friend-chip').forEach(chip => {
+    chip.style.display = _friendNameMatches(chip.dataset.name ?? '', q) ? '' : 'none';
+  });
+}
+document.getElementById('friends-search')   ?.addEventListener('input', _applyFriendsTabFilter);
+document.getElementById('fp-search')        ?.addEventListener('input', _applyFpSingleFilter);
+document.getElementById('fp-multi-search')  ?.addEventListener('input', e => { _fpMultiQuery = e.target.value; _applyFpMultiFilter(); });
+
 function openFriendsPickerModal() {
   _friendsPickerSelected = [];
+  _fpMultiQuery = '';
+  { const si = document.getElementById('fp-multi-search'); if (si) si.value = ''; }
   const modal   = document.getElementById('modal-add-from-friends');
   const listEl  = document.getElementById('friends-picker-list');
   const addBtn  = document.getElementById('btn-add-selected-friends');
@@ -3737,6 +3774,7 @@ function openFriendsPickerModal() {
       </div>`;
     }).join('') + `</div>`;
 
+    _applyFpMultiFilter();
     // Update add button
     const count = _friendsPickerSelected.length;
     addBtn.textContent = count ? `✓ Add Selected (${count})` : 'Add Selected (0)';
@@ -5989,6 +6027,7 @@ function openFriendPicker(playerIdx, customCallback = null, excludeAlreadyAdded 
 
   document.getElementById('fp-title').textContent = `Pick Player ${playerIdx + 1}`;
   hide('fp-confirm'); show('fp-chips');
+  { const sw = document.getElementById('fp-search-wrap'); if (sw) sw.style.display = ''; const si = document.getElementById('fp-search'); if (si) si.value = ''; }
   const chips = document.getElementById('fp-chips');
   chips.innerHTML = '';
 
@@ -6009,6 +6048,7 @@ function openFriendPicker(playerIdx, customCallback = null, excludeAlreadyAdded 
   availableFriends.forEach(f => {
     const chip = document.createElement('div');
     chip.className = 'friend-chip';
+    chip.dataset.name = f.name ?? '';
     chip.innerHTML = `<span class="fc-dot"></span><span>${f.name}</span><span class="fc-hcp">${fmtHandicap(f.hcp)}</span>`;
     chip.addEventListener('click', () => {
       const noSurname3 = f.name && !f.name.trim().includes(' ');
@@ -6016,6 +6056,7 @@ function openFriendPicker(playerIdx, customCallback = null, excludeAlreadyAdded 
         `${f.name}${noSurname3 ? ' ⚠️' : ''} · HCP ${fmtHandicap(f.hcp)}`;
       document.getElementById('fp-hcp').value = f.hcp ?? '';
       show('fp-confirm'); hide('fp-chips');
+      { const sw = document.getElementById('fp-search-wrap'); if (sw) sw.style.display = 'none'; }
       document.getElementById('fp-confirm-btn').onclick = () => {
         fpCallback({ name: f.name, hcp: parseFloat(document.getElementById('fp-hcp').value) || 0, profileId: f.profileId });
         document.getElementById('modal-friend-picker').classList.remove('open');
@@ -6027,7 +6068,7 @@ function openFriendPicker(playerIdx, customCallback = null, excludeAlreadyAdded 
 }
 
 document.getElementById('fp-close')    ?.addEventListener('click', () => document.getElementById('modal-friend-picker').classList.remove('open'));
-document.getElementById('fp-back-btn') ?.addEventListener('click', () => { show('fp-chips'); hide('fp-confirm'); });
+document.getElementById('fp-back-btn') ?.addEventListener('click', () => { show('fp-chips'); hide('fp-confirm'); const sw = document.getElementById('fp-search-wrap'); if (sw) sw.style.display = ''; });
 document.getElementById('setup-players-back')     ?.addEventListener('click', () => showScreen('screen-setup-course'));
 document.getElementById('btn-setup-players-back') ?.addEventListener('click', () => showScreen('screen-setup-course'));
 document.getElementById('setup-abandon-2')        ?.addEventListener('click', () => { clearSetupState(); clearSetupDraft(); showHome(); });
@@ -15339,6 +15380,8 @@ async function renderFriendsList() {
       </div>`;
   }).join('');
 
+  _applyFriendsTabFilter();
+
   listEl.querySelectorAll('.friend-share-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const row = btn.closest('[data-fid]');
@@ -16818,7 +16861,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261216f';
+const APP_BUILD = '20261217a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
