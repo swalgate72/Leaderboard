@@ -5260,3 +5260,11 @@ html.light .no-profile-sheet {
 #game-inputs:not(.gi-roomy) .gi-score-ctrl { gap: 0.25rem; }
 #game-inputs:not(.gi-roomy) .gi-card .gi-name, #game-inputs:not(.gi-roomy) .gi-name { font-size: 1.02rem; }
 #game-inputs:not(.gi-roomy) .gi-name-txt { overflow: hidden; text-overflow: ellipsis; }
+
+/* Friend search clear button */
+.fs-input { padding-right:2.4rem !important; }
+.fs-input::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; }
+.fs-clear { position:absolute; right:0.35rem; top:50%; transform:translateY(-50%); width:1.9rem; height:1.9rem;
+  border:none; border-radius:50%; background:var(--border); color:var(--muted); font-size:0.85rem; line-height:1;
+  cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; }
+.fs-input:placeholder-shown + .fs-clear { display:none; }

@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261217a';
+window.APP_BUILD = '20261217b';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -3653,6 +3653,17 @@ function _applyFpSingleFilter() {
     chip.style.display = _friendNameMatches(chip.dataset.name ?? '', q) ? '' : 'none';
   });
 }
+// Clear (✕) button inside each friend search box; CSS hides it while the box is empty
+['friends-search','fp-search','fp-multi-search'].forEach(id => {
+  const inp = document.getElementById(id);
+  if (!inp || inp.parentElement.querySelector('.fs-clear')) return;
+  inp.parentElement.style.position = 'relative';
+  inp.classList.add('fs-input');
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'fs-clear'; b.setAttribute('aria-label', 'Clear search'); b.textContent = '✕';
+  b.addEventListener('click', () => { inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); });
+  inp.insertAdjacentElement('afterend', b);
+});
 document.getElementById('friends-search')   ?.addEventListener('input', _applyFriendsTabFilter);
 document.getElementById('fp-search')        ?.addEventListener('input', _applyFpSingleFilter);
 document.getElementById('fp-multi-search')  ?.addEventListener('input', e => { _fpMultiQuery = e.target.value; _applyFpMultiFilter(); });
@@ -16861,7 +16872,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261217a';
+const APP_BUILD = '20261217b';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
