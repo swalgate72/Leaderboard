@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500;600;700;800&family=Lato:wght@300;400;700&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261219e">
+  <link rel="stylesheet" href="styles.css?v=20261219f">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -353,68 +353,79 @@
      HANDICAP CALCULATOR
      ══════════════════════════════════════════ -->
 <div id="screen-hcp-calc" class="screen">
-  <div style="padding: 0 0 2rem; max-width: 480px; margin: 0 auto;">
+  <div style="padding: 0 0 1.5rem; max-width: 480px; margin: 0 auto;">
 
-    <div class="home-hero">
-      <div class="home-hero-top">
+    <div class="home-hero hcpc-hero">
+      <div class="home-hero-top" style="align-items:center;gap:0.75rem;">
         <button class="btn btn-ghost" id="hcpc-back" style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <div class="home-hero-title hcpc-hero-title">Handicap Calculator</div>
       </div>
-      <div class="home-hero-title">Handicap Calculator</div>
     </div>
 
-    <div class="page-pad-sm" style="padding-top:1rem;">
+    <div class="page-pad-sm" style="padding-top:0.85rem;">
+      <div class="card hcpc-card">
 
-      <div class="card">
-        <div class="card-title">Course</div>
         <div class="field">
-          <label for="hcpc-course">Select Course</label>
+          <label for="hcpc-course">Course</label>
           <select id="hcpc-course"></select>
         </div>
-        <div class="field" id="hcpc-tee-field" style="display:none;">
-          <label>Tee</label>
-          <div id="hcpc-tees" class="hcpc-tees"></div>
-          <div class="hint mt-sm" id="hcpc-tee-info"></div>
-        </div>
-      </div>
 
-      <div class="card">
-        <div class="card-title">Player</div>
-        <button class="btn btn-outline btn-full" id="hcpc-pick-friend" type="button" style="margin-bottom:0.75rem;">👥 Add from Friends</button>
-        <div id="hcpc-friend-row" class="hcpc-friend-row" style="display:none;">
-          <span id="hcpc-friend-name"></span>
-          <button type="button" id="hcpc-friend-clear" class="hcpc-friend-clear" aria-label="Clear player">✕</button>
-        </div>
-        <div class="field">
-          <label for="hcpc-index">Handicap Index</label>
-          <input id="hcpc-index" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 12.4 or +1.2">
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">Allowance</div>
-        <div class="hcpc-wheel-wrap">
-          <div class="hcpc-wheel-band" aria-hidden="true"></div>
-          <div id="hcpc-wheel" class="hcpc-wheel" role="listbox" aria-label="Handicap allowance" tabindex="0"></div>
-        </div>
-      </div>
-
-      <div class="card hcpc-result">
-        <div class="hcpc-result-grid">
-          <div>
-            <div class="hcpc-result-label">Course HCP</div>
-            <div class="hcpc-result-sub">100%</div>
-            <div class="hcpc-result-value" id="hcpc-course-hcp">--</div>
+        <div class="hcpc-row">
+          <div class="field">
+            <label for="hcpc-tee">Tee</label>
+            <select id="hcpc-tee"></select>
+            <div class="hint" id="hcpc-tee-info" style="margin-top:0.45rem;line-height:1.5;"></div>
           </div>
-          <div>
-            <div class="hcpc-result-label">Playing HCP</div>
-            <div class="hcpc-result-sub" id="hcpc-pct-label">100%</div>
-            <div class="hcpc-result-value hcpc-result-value--gold" id="hcpc-playing-hcp">--</div>
+          <div class="field">
+            <label>Allowance</label>
+            <div class="hcpc-wheel-wrap">
+              <div class="hcpc-wheel-band" aria-hidden="true"></div>
+              <div id="hcpc-wheel" class="hcpc-wheel" role="listbox" aria-label="Handicap allowance" tabindex="0"></div>
+            </div>
           </div>
         </div>
-        <div class="hint mt-sm" id="hcpc-note" style="text-align:center;"></div>
-      </div>
 
+        <button class="btn btn-outline btn-full" id="hcpc-pick-friend" type="button">👥 Friends' Playing Handicaps</button>
+
+        <div class="hcpc-row hcpc-manual">
+          <div class="field" style="margin-bottom:0;">
+            <label for="hcpc-index">Handicap Index</label>
+            <input id="hcpc-index" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 12.4 or +1.2">
+          </div>
+          <div class="hcpc-result-grid">
+            <div>
+              <div class="hcpc-result-label">Course</div>
+              <div class="hcpc-result-value" id="hcpc-course-hcp">--</div>
+            </div>
+            <div>
+              <div class="hcpc-result-label">Playing <span id="hcpc-pct-label">100%</span></div>
+              <div class="hcpc-result-value hcpc-result-value--gold" id="hcpc-playing-hcp">--</div>
+            </div>
+          </div>
+        </div>
+        <div class="hint" id="hcpc-note" style="margin-top:0.5rem;"></div>
+
+      </div>
     </div>
+  </div>
+</div>
+
+<!-- Handicap Calculator: friends list with playing handicaps -->
+<div class="modal-overlay vv-fit" id="modal-hcpc-friends" style="align-items:flex-start;padding:0;">
+  <div style="background:var(--bg);border-radius:0 0 16px 16px;width:100%;height:100%;padding-top:env(safe-area-inset-top,0px);
+              display:flex;flex-direction:column;overflow:hidden;">
+    <div style="padding:1rem 1rem 0.5rem;border-bottom:1px solid var(--border);flex-shrink:0;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.35rem;">
+        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;">Friends' Handicaps</div>
+        <button id="hcpc-friends-close" style="background:none;border:1px solid var(--border);
+                border-radius:8px;color:var(--muted);font-size:0.85rem;font-weight:700;
+                padding:0.3rem 0.65rem;cursor:pointer;">✕</button>
+      </div>
+      <div id="hcpc-friends-sub" class="hint" style="margin-bottom:0.6rem;"></div>
+      <div style="margin-bottom:0.4rem;"><input id="hcpc-friend-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;"></div>
+      <div class="hcpc-fl-head"><span>Name</span><span>Index</span><span>Playing</span></div>
+    </div>
+    <div id="hcpc-friends-list" class="hcpc-fl"></div>
   </div>
 </div>
 
@@ -2066,7 +2077,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261219e"></script>
+<script type="module" src="js/app.js?v=20261219f"></script>
 
 
 <!-- ══════════════════════════════════════════

@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261219e';
+window.APP_BUILD = '20261219f';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -2932,7 +2932,7 @@ document.querySelectorAll('.fmt-btn:not(.wiz-fmt-btn)').forEach(btn => {
 // unrounded; Playing HCP = round(unrounded Course HCP × allowance %).
 // ================================================================
 const HCPC_PCTS = [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50];
-const _hcpc = { courseId: null, teeIdx: 0, friend: null, pct: 100 };
+const _hcpc = { courseId: null, teeIdx: 0, pct: 100 };
 
 // Parses an index typed as "12.4", "12,4", "+1.2" (plus handicap → negative)
 function _hcpcParseIndex(str) {
@@ -2949,84 +2949,82 @@ function _hcpcFmtWhole(n) {
   if (n == null || isNaN(n)) return '--';
   return n < 0 ? `+${Math.abs(n)}` : String(n);
 }
+function _hcpcFmtIndex(n) {
+  if (n == null || isNaN(Number(n))) return '--';
+  const v = Number(n);
+  return v < 0 ? `+${Math.abs(v).toFixed(1)}` : v.toFixed(1);
+}
 
-// Returns { course (unrounded or stored), source } or null if no index
-function _hcpcCourseHcp(idx, course, tee, teeName) {
-  if (idx == null) return null;
-  const f = _hcpc.friend;
-  // Friend's home course with a stored handicap for this tee, and index unchanged
-  if (f && course && f.home_course_id && f.home_course_id === course.id && teeName
-      && f.home_course_handicaps?.[teeName] != null && Number(f.hcp) === idx) {
-    const td = f.home_course_handicaps[teeName];
+function _hcpcTee() {
+  const course = allCourses.find(c => c.id === _hcpc.courseId) ?? null;
+  return { course, tee: course?.tees?.[_hcpc.teeIdx] ?? null };
+}
+function _hcpcPar(tee) {
+  return Array.isArray(tee?.par) ? tee.par.reduce((a, b) => a + (Number(b) || 0), 0) : (Number(tee?.par) || 72);
+}
+
+// Course handicap (unrounded) for an index, or for a friend (uses their stored
+// home-course handicap for this tee when they have one). Returns { course, source }.
+function _hcpcCourseHcp(idx, friend = null) {
+  if (idx == null || isNaN(idx)) return null;
+  const { course, tee } = _hcpcTee();
+  const teeName = tee?.name ?? null;
+  if (friend && course && teeName && friend.home_course_id === course.id
+      && friend.home_course_handicaps?.[teeName] != null) {
+    const td  = friend.home_course_handicaps[teeName];
     const crs = typeof td === 'object' ? td.course : Number(td);
     if (crs != null && !isNaN(crs)) return { course: Number(crs), source: 'home' };
   }
   if (tee?.courseRating && tee?.slopeRating) {
-    const par = Array.isArray(tee.par) ? tee.par.reduce((a, b) => a + (Number(b) || 0), 0) : (Number(tee.par) || 72);
-    return { course: idx * tee.slopeRating / 113 + (tee.courseRating - par), source: 'calc' };
+    return { course: idx * tee.slopeRating / 113 + (tee.courseRating - _hcpcPar(tee)), source: 'calc' };
   }
   return { course: idx, source: 'index' };
 }
+function _hcpcPlaying(res) {
+  return res ? Math.round(res.course * _hcpc.pct / 100) : null;
+}
 
 function _hcpcRender() {
-  const course = allCourses.find(c => c.id === _hcpc.courseId) ?? null;
-  const tee    = course?.tees?.[_hcpc.teeIdx] ?? null;
-  const idx    = _hcpcParseIndex(document.getElementById('hcpc-index')?.value);
-  const res    = _hcpcCourseHcp(idx, course, tee, tee?.name ?? null);
-
-  // Tee info line
+  const { course, tee } = _hcpcTee();
   const info = document.getElementById('hcpc-tee-info');
   if (info) {
-    if (tee) {
-      const par = Array.isArray(tee.par) ? tee.par.reduce((a, b) => a + (Number(b) || 0), 0) : null;
-      const bits = [];
-      if (tee.courseRating) bits.push(`CR ${tee.courseRating}`);
-      if (tee.slopeRating)  bits.push(`Slope ${tee.slopeRating}`);
-      if (par)              bits.push(`Par ${par}`);
-      info.textContent = bits.length ? bits.join(' · ') : '';
-    } else info.textContent = '';
+    const bits = [];
+    if (tee?.courseRating) bits.push(`CR ${tee.courseRating}`);
+    if (tee?.slopeRating)  bits.push(`Slope ${tee.slopeRating}`);
+    if (tee)               bits.push(`Par ${_hcpcPar(tee)}`);
+    info.textContent = bits.join(' · ');
   }
-
   document.getElementById('hcpc-pct-label').textContent = `${_hcpc.pct}%`;
-  const courseEl  = document.getElementById('hcpc-course-hcp');
-  const playingEl = document.getElementById('hcpc-playing-hcp');
-  const note      = document.getElementById('hcpc-note');
-  if (!res) {
-    courseEl.textContent = '--'; playingEl.textContent = '--';
-    note.textContent = course ? 'Pick a friend or enter a handicap index.' : 'Choose a course, then pick a friend or enter an index.';
-    return;
-  }
-  const courseWhole  = Math.round(res.course);
-  const playingWhole = Math.round(res.course * _hcpc.pct / 100);
-  courseEl.textContent  = _hcpcFmtWhole(courseWhole);
-  playingEl.textContent = _hcpcFmtWhole(playingWhole);
-  note.textContent = res.source === 'home'
-    ? 'Using the course handicap saved for this home course.'
-    : res.source === 'index'
-      ? (course ? 'This tee has no slope or rating, so the index is used.' : 'No course chosen, so the index is used.')
-      : '';
+
+  const idx = _hcpcParseIndex(document.getElementById('hcpc-index')?.value);
+  const res = _hcpcCourseHcp(idx);
+  document.getElementById('hcpc-course-hcp').textContent  = res ? _hcpcFmtWhole(Math.round(res.course)) : '--';
+  document.getElementById('hcpc-playing-hcp').textContent = res ? _hcpcFmtWhole(_hcpcPlaying(res)) : '--';
+  document.getElementById('hcpc-note').textContent =
+    !course ? 'Choose a course to use its slope and rating.'
+    : (tee && !(tee.courseRating && tee.slopeRating)) ? 'This tee has no slope or rating, so the index is used.'
+    : '';
+
+  if (document.getElementById('modal-hcpc-friends')?.classList.contains('open')) _hcpcRenderFriends();
 }
 
 function _hcpcRenderTees() {
-  const course = allCourses.find(c => c.id === _hcpc.courseId) ?? null;
-  const field  = document.getElementById('hcpc-tee-field');
-  const wrap   = document.getElementById('hcpc-tees');
-  const tees   = course?.tees ?? [];
-  field.style.display = course && tees.length ? '' : 'none';
-  wrap.innerHTML = '';
-  tees.forEach((t, i) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'holes-btn' + (i === _hcpc.teeIdx ? ' active' : '');
-    b.textContent = t.name ?? `Tee ${i + 1}`;
-    b.addEventListener('click', () => { _hcpc.teeIdx = i; _hcpcRenderTees(); _hcpcRender(); });
-    wrap.appendChild(b);
-  });
+  const { course } = _hcpcTee();
+  const sel  = document.getElementById('hcpc-tee');
+  const tees = course?.tees ?? [];
+  sel.innerHTML = tees.length
+    ? tees.map((t, i) => `<option value="${i}">${escapeHtmlHcpc(t.name ?? `Tee ${i + 1}`)}</option>`).join('')
+    : '<option value="">--</option>';
+  sel.disabled = !tees.length;
+  if (tees.length) sel.value = String(_hcpc.teeIdx);
+}
+function escapeHtmlHcpc(str) {
+  return String(str).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
 
 function _hcpcSelectCourse(courseId) {
   _hcpc.courseId = courseId || null;
-  const course = allCourses.find(c => c.id === _hcpc.courseId);
+  const { course } = _hcpcTee();
   let ti = 0;
   if (course) {
     const lastTee = localStorage.getItem(`lb-last-tee-${course.id}`);
@@ -3038,34 +3036,20 @@ function _hcpcSelectCourse(courseId) {
   _hcpcRender();
 }
 
-function _hcpcSetFriend(f) {
-  _hcpc.friend = f;
-  const row = document.getElementById('hcpc-friend-row');
-  if (f) {
-    document.getElementById('hcpc-friend-name').textContent = f.name ?? '';
-    row.style.display = '';
-    const v = Number(f.hcp);
-    document.getElementById('hcpc-index').value = isNaN(v) ? '' : (v < 0 ? `+${Math.abs(v).toFixed(1)}` : v.toFixed(1));
-  } else {
-    row.style.display = 'none';
-  }
-  _hcpcRender();
-}
-
 function _hcpcBuildWheel() {
   const wheel = document.getElementById('hcpc-wheel');
   if (!wheel || wheel.dataset.built) return;
   wheel.dataset.built = '1';
   wheel.innerHTML = HCPC_PCTS.map((p, i) =>
     `<div class="hcpc-wheel-item" role="option" data-i="${i}">${p}%</div>`).join('');
-  const itemH = () => wheel.querySelector('.hcpc-wheel-item')?.offsetHeight || 50;
+  const itemH = () => wheel.querySelector('.hcpc-wheel-item')?.offsetHeight || 42;
   const sync = () => {
     const i = Math.max(0, Math.min(HCPC_PCTS.length - 1, Math.round(wheel.scrollTop / itemH())));
-    if (HCPC_PCTS[i] !== _hcpc.pct) { _hcpc.pct = HCPC_PCTS[i]; _hcpcRender(); }
     wheel.querySelectorAll('.hcpc-wheel-item').forEach((el, j) => {
       el.classList.toggle('active', j === i);
       el.setAttribute('aria-selected', String(j === i));
     });
+    if (HCPC_PCTS[i] !== _hcpc.pct) { _hcpc.pct = HCPC_PCTS[i]; _hcpcRender(); }
   };
   wheel.addEventListener('scroll', sync, { passive: true });
   wheel.addEventListener('click', e => {
@@ -3086,7 +3070,7 @@ function _hcpcSetPct(pct) {
   const wheel = document.getElementById('hcpc-wheel');
   const i = Math.max(0, HCPC_PCTS.indexOf(pct));
   _hcpc.pct = HCPC_PCTS[i];
-  const h = wheel.querySelector('.hcpc-wheel-item')?.offsetHeight || 50;
+  const h = wheel.querySelector('.hcpc-wheel-item')?.offsetHeight || 42;
   wheel.scrollTop = i * h;
   wheel._hcpcSync?.();
 }
@@ -3111,11 +3095,10 @@ function showHcpCalc() {
   _hcpcSelectCourse(pick);
   if (keepTee != null) { _hcpc.teeIdx = keepTee; _hcpcRenderTees(); }
 
-  // Default the player to me (index only) when nothing entered yet
+  // Start the manual box with my own index
   const idxEl = document.getElementById('hcpc-index');
-  if (!_hcpc.friend && !idxEl.value && currentProfile?.hcp != null) {
-    const v = Number(currentProfile.hcp);
-    if (!isNaN(v)) idxEl.value = v < 0 ? `+${Math.abs(v).toFixed(1)}` : v.toFixed(1);
+  if (!idxEl.value && currentProfile?.hcp != null && !isNaN(Number(currentProfile.hcp))) {
+    idxEl.value = _hcpcFmtIndex(currentProfile.hcp);
   }
 
   _hcpcBuildWheel();
@@ -3124,23 +3107,46 @@ function showHcpCalc() {
   _hcpcRender();
 }
 
+// Friends list: name, index and playing handicap at the current course/tee/%
+function _hcpcRenderFriends() {
+  const { course, tee } = _hcpcTee();
+  document.getElementById('hcpc-friends-sub').textContent =
+    [course?.name ?? 'No course', tee?.name, `${_hcpc.pct}%`].filter(Boolean).join(' · ');
+  const list = document.getElementById('hcpc-friends-list');
+  const q = document.getElementById('hcpc-friend-search')?.value ?? '';
+  const friends = [...allFriends].sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')));
+  if (!friends.length) {
+    list.innerHTML = '<div class="hcpc-fl-empty">No friends yet — add some from the Friends tab.</div>';
+    return;
+  }
+  list.innerHTML = friends.map(f => {
+    const idx = f.hcp == null || f.hcp === '' ? null : Number(f.hcp);
+    const res = _hcpcCourseHcp(idx, f);
+    return `<div class="hcpc-fl-row" style="${_friendNameMatches(f.name, q) ? '' : 'display:none;'}">
+      <span class="hcpc-fl-name">${escapeHtmlHcpc(f.name ?? '')}</span>
+      <span class="hcpc-fl-idx">${_hcpcFmtIndex(idx)}</span>
+      <span class="hcpc-fl-play">${res ? _hcpcFmtWhole(_hcpcPlaying(res)) : '--'}</span>
+    </div>`;
+  }).join('');
+}
+
 document.getElementById('hcpc-back')?.addEventListener('click', () => showHome());
 document.getElementById('hcpc-course')?.addEventListener('change', e => _hcpcSelectCourse(e.target.value));
-document.getElementById('hcpc-index')?.addEventListener('input', () => _hcpcRender());
-document.getElementById('hcpc-friend-clear')?.addEventListener('click', () => {
-  _hcpcSetFriend(null);
-  document.getElementById('hcpc-index').value = '';
+document.getElementById('hcpc-tee')?.addEventListener('change', e => {
+  const v = parseInt(e.target.value, 10);
+  _hcpc.teeIdx = isNaN(v) ? 0 : v;
   _hcpcRender();
 });
+document.getElementById('hcpc-index')?.addEventListener('input', () => _hcpcRender());
 document.getElementById('hcpc-pick-friend')?.addEventListener('click', () => {
-  openFriendPicker(0, ({ name, hcp, profileId }) => {
-    const f = allFriends.find(x => profileId && x.profileId === profileId)
-           ?? allFriends.find(x => x.name === name) ?? {};
-    _hcpcSetFriend({ ...f, name, hcp });
-  }, false);
-  const t = document.getElementById('fp-title');
-  if (t) t.textContent = 'Pick a Friend';
+  const si = document.getElementById('hcpc-friend-search');
+  if (si) si.value = '';
+  _hcpcRenderFriends();
+  document.getElementById('modal-hcpc-friends').classList.add('open');
 });
+document.getElementById('hcpc-friends-close')?.addEventListener('click', () =>
+  document.getElementById('modal-hcpc-friends').classList.remove('open'));
+document.getElementById('hcpc-friend-search')?.addEventListener('input', () => _hcpcRenderFriends());
 
 // ── 2v2 inline accordion — partner format → scoring mode ─────────
 (function init2v2Accordion() {
@@ -3962,7 +3968,7 @@ document.querySelectorAll('.vv-fit').forEach(el => {
   new MutationObserver(_fitVisualViewport).observe(el, { attributes: true, attributeFilter: ['class'] });
 });
 // Clear (✕) button inside each friend search box; CSS hides it while the box is empty
-['friends-search','fp-search','fp-multi-search'].forEach(id => {
+['friends-search','fp-search','fp-multi-search','hcpc-friend-search'].forEach(id => {
   const inp = document.getElementById(id);
   if (!inp || inp.parentElement.querySelector('.fs-clear')) return;
   inp.parentElement.style.position = 'relative';
@@ -17101,7 +17107,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261219e';
+const APP_BUILD = '20261219f';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
