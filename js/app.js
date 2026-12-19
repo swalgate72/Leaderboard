@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261217e';
+window.APP_BUILD = '20261219a';
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -3552,6 +3552,7 @@ function renderSetupPlayerList() {
         style="position:absolute;top:4px;right:4px;font-size:0.75rem;color:var(--red);
                padding:0.1rem 0.35rem;line-height:1;z-index:1;">✕</button>` : ''}
       <div class="pp-name" style="padding-right:${pi > 0 ? '1.4rem' : '0'};font-size:14px;">${_esc(p.name)}</div>
+      ${_setupTeeLabel(p)}
       <div class="pp-bottom" style="margin-top:auto;">
         <div class="pp-stat">
           <div class="pp-stat-label">Course HCP</div>
@@ -3683,22 +3684,74 @@ document.getElementById('friends-search')   ?.addEventListener('input', _applyFr
 document.getElementById('fp-search')        ?.addEventListener('input', _applyFpSingleFilter);
 document.getElementById('fp-multi-search')  ?.addEventListener('input', e => { _fpMultiQuery = e.target.value; _applyFpMultiFilter(); });
 
+const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
+function _teeDot(name) {
+  const key = Object.keys(_TEE_COLOURS).find(k => String(name ?? '').toLowerCase().includes(k));
+  return key ? `<span style="display:inline-block;width:0.7rem;height:0.7rem;border-radius:50%;background:${_TEE_COLOURS[key]};border:1px solid rgba(255,255,255,0.45);margin-right:0.3rem;vertical-align:-1px;"></span>` : '';
+}
+
+// Add one friend to the game with their chosen tee / handicap source (used by the friends picker)
+async function _addFriendToSetup(f) {
+  const fv   = f._pickerVals ?? {};
+  const src  = f._pickerSrc ?? 'course';
+  const idx  = fv.index  ?? f.hcp ?? 0;
+  const chcp = fv.course ?? f.hcp ?? 0;
+  const name = f.name || `${f.first_name ?? ''} ${f.last_name ?? ''}`.trim() || 'Friend';
+  const course  = allCourses?.find(c => c.id === setup.courseId);
+  const teeIdx  = f._pickerTee ?? setup.teeIdx ?? 0;
+
+  addSetupPlayer(name, idx, chcp, f.profileId ?? null);
+
+  const addedP = setup.players.find(p => p.profileId === f.profileId);
+  if (addedP) {
+    addedP.hcpSource             = src;
+    addedP.gameHandicap          = Math.round(fv[src] ?? chcp);
+    addedP.home_course_id        = f.home_course_id ?? null;
+    addedP.home_course_handicaps = f.home_course_handicaps ?? {};
+    addedP.isGuest               = f.isGuestTable ?? f.is_guest ?? false;
+    addedP.teeIdx                = teeIdx;
+    addedP.teeCourseId           = setup.courseId;
+    addedP.teeName               = course?.tees?.[teeIdx]?.name ?? null;
+  }
+
+  // Auto-save HCPs if playing on their home course and values have changed
+  const isSameCourse = f.home_course_id && setup.courseId && f.home_course_id === setup.courseId;
+  const teeName = course?.tees?.[teeIdx]?.name;
+  if (isSameCourse && f.profileId && currentUser?.id && teeName) {
+    const savedTee = f.home_course_handicaps?.[teeName] ?? {};
+    const savedCrs = typeof savedTee === 'object' ? (savedTee.course ?? null) : savedTee;
+    const hcpChanged = Math.round(idx) !== Math.round(f.hcp ?? 0);
+    const crsChanged = Math.round(chcp) !== Math.round(savedCrs ?? 0);
+    if (hcpChanged || crsChanged) {
+      try {
+        const updatedHcps = { ...(f.home_course_handicaps ?? {}), [teeName]: { course: Math.round(chcp) } };
+        await guestProfileUpdate(f.profileId, { hcp: idx, home_course_handicaps: updatedHcps });
+        f.hcp = idx; f.home_course_handicaps = updatedHcps;
+      } catch(err) { console.warn('[guest] Auto-save failed:', err.message); }
+    }
+  }
+}
+
+function _setupTeeLabel(p) {
+  const tees = allCourses?.find(c => c.id === setup.courseId)?.tees ?? [];
+  if (tees.length < 2) return '';
+  const ti = (p.teeIdx != null && p.teeCourseId === setup.courseId) ? p.teeIdx : (setup.teeIdx ?? 0);
+  const nm = tees[ti]?.name; if (!nm) return '';
+  return `<div style="font-size:0.7rem;color:var(--muted);font-weight:600;margin-top:1px;">${_teeDot(nm)}${_esc(nm)} tee</div>`;
+}
+
+let _fpExpandedId = null; // profileId of the expanded friend card in the Add from Friends picker
+
 function openFriendsPickerModal() {
-  _friendsPickerSelected = [];
+  _fpExpandedId = null;
   _fpMultiQuery = '';
   { const si = document.getElementById('fp-multi-search'); if (si) si.value = ''; }
   const modal   = document.getElementById('modal-add-from-friends');
   const listEl  = document.getElementById('friends-picker-list');
-  const addBtn  = document.getElementById('btn-add-selected-friends');
+  const doneBtn = document.getElementById('btn-add-selected-friends');
   if (!modal || !listEl) return;
 
-  // Get already-added profile IDs to exclude
-  const addedIds = new Set(setup.players.filter(p=>p.profileId).map(p=>p.profileId));
-
-  // friendsLoad already sorts by play frequency then alphabetically
-  const friends = [...allFriends]
-    .filter(f => !addedIds.has(f.profileId));
-
+  const friends = [...allFriends];
   if (!friends.length) {
     listEl.innerHTML = `<div style="padding:2rem;text-align:center;color:var(--muted);">
       No friends to add. Add friends in the Friends tab first.</div>`;
@@ -3706,270 +3759,164 @@ function openFriendsPickerModal() {
     return;
   }
 
-  const initVals = (f) => f._pickerVals ?? (() => {
-    const v = playerHcpValues(f);
-    return { index: v.index, course: v.course };
-  })();
+  const course = () => allCourses?.find(c => c.id === setup.courseId);
+  const teeOf  = (f) => f._pickerTee ?? setup.teeIdx ?? 0;
+  const calcVals = (f) => { const v = playerHcpValues(f, teeOf(f)); return { index: v.index, course: v.course }; };
+  const isAdded = (f) => setup.players.some(p => p.name && p.profileId && p.profileId === f.profileId);
 
-  const renderFriendsList = () => {
+  const render = () => {
     _ensurePlayerCardStyles();
+    const prevScroll = listEl.scrollTop;
+    const tees = course()?.tees ?? [];
+
     listEl.innerHTML = `<div class="pp-grid">` + friends.map((f, fi) => {
-      const isSelected = _friendsPickerSelected.some(s => s.profileId === f.profileId);
-      const vals  = f._pickerVals ?? initVals(f);
-      // Normalise legacy 'playing' source → 'course'
-      if (f._pickerSrc === 'playing') f._pickerSrc = 'course';
-      const src   = f._pickerSrc ?? 'course';
-      const gameHcp = vals[src] ?? vals.course;
-
-      const pill = (label, key) => {
-        const active = src === key && isSelected;
-        const border = active ? '2px solid var(--gold)' : '1px solid var(--border)';
-        const col    = active ? 'var(--gold)' : 'var(--muted)';
-        const fw     = active ? '800' : '600';
-        const bg2    = active ? 'background:rgba(184,148,42,0.08);' : '';
-        return `<button class="fp-pill" data-fi="${fi}" data-key="${key}"
-          style="background:transparent;${bg2}border:${border};color:${col};font-weight:${fw};
-                 font-family:'Plus Jakarta Sans',sans-serif;font-size:1.3rem;
-                 padding:0.3rem 0;border-radius:8px;cursor:pointer;width:3.4rem;flex-shrink:0;
-                 display:flex;flex-direction:column;align-items:center;line-height:1.2;">
-          <span style="font-size:0.6rem;letter-spacing:0.06em;text-transform:uppercase;">${label}</span>
-          <span style="font-variant-numeric:tabular-nums;">${fmtHandicap(vals[key])}</span>
-        </button>`;
-      };
-
-      // Nudge row — shown when a non-index pill is tapped a second time
-      const showNudge = isSelected && f._nudgeOpen && src !== 'index';
-      const nudgeHtml = showNudge ? `
-        <div style="display:flex;align-items:center;gap:0.5rem;padding:0.5rem 0 0.1rem;"
-             onclick="event.stopPropagation()">
-          <button class="fp-nudge" data-fi="${fi}" data-dir="-1"
-            style="width:2.8rem;height:2.8rem;border-radius:50%;border:1px solid var(--border);
-                   background:var(--surface2);font-size:1.6rem;cursor:pointer;
-                   display:flex;align-items:center;justify-content:center;">−</button>
-          <span style="font-family:'Plus Jakarta Sans',sans-serif;font-size:2rem;font-weight:800;
-                       color:var(--gold);min-width:2.5rem;text-align:center;">${gameHcp}</span>
-          <button class="fp-nudge" data-fi="${fi}" data-dir="1"
-            style="width:2.8rem;height:2.8rem;border-radius:50%;border:1px solid var(--border);
-                   background:var(--surface2);font-size:1.6rem;cursor:pointer;
-                   display:flex;align-items:center;justify-content:center;">+</button>
-          <span style="font-size:0.85rem;color:var(--muted);margin-left:2px;">
-            Course HCP
-          </span>
-          <button class="fp-nudge-update" data-fi="${fi}"
-            style="margin-left:auto;padding:0.3rem 0.65rem;background:var(--green);color:#fff;
-                   border:none;border-radius:8px;font-size:0.8rem;font-weight:700;cursor:pointer;
-                   font-family:'Plus Jakarta Sans',sans-serif;">
-            Update profile
-          </button>
-        </div>` : '';
-
       const nameStr = f.name || `${f.first_name ?? ''} ${f.last_name ?? ''}`.trim() || f.username || 'Friend';
+      const added   = isAdded(f);
+      const open    = !added && _fpExpandedId === f.profileId;
+      const vals    = f._pickerVals ?? calcVals(f);
+      const src     = f._pickerSrc ?? 'course';
+      const gameHcp = Math.round(vals[src] ?? vals.course);
       const playBadge = f.playCount > 0
         ? `<span style="font-size:0.55rem;color:var(--muted);margin-left:3px;font-weight:600;">⛳${f.playCount}</span>` : '';
+      const dot = `<span class="dot" style="background:${f.cfProfileId ? 'var(--green)' : pHex(fi%8)};flex-shrink:0;margin-top:3px;"></span>`;
 
-      const fpPillStyle = (active) => active
-        ? `border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(212,160,23,0.08);`
-        : `border:1px solid var(--border);color:var(--muted);font-weight:600;background:transparent;`;
+      if (added) {
+        const ap = setup.players.find(p => p.profileId === f.profileId);
+        return `<div class="fp-row pp-card" data-fi="${fi}"
+          style="border:2px solid var(--gold);box-shadow:0 0 0 3px rgba(212,160,23,0.28),0 0 18px rgba(212,160,23,0.55);">
+          <div style="display:flex;align-items:flex-start;gap:4px;margin-bottom:2px;">${dot}
+            <div class="pp-name" style="font-size:14px;flex:1;min-width:0;">${_esc(nameStr)}</div></div>
+          <div style="margin-top:auto;font-size:0.75rem;font-weight:800;color:var(--gold);">✓ In game
+            <div style="font-weight:600;color:var(--muted);font-size:0.7rem;">${_teeDot(ap?.teeName)}${_esc(ap?.teeName ?? '')} · HCP ${ap?.gameHandicap ?? ''}</div></div>
+        </div>`;
+      }
 
-      const fpPill = (label, key) => `<button class="fp-pill" data-fi="${fi}" data-key="${key}"
-        style="${fpPillStyle(src===key && isSelected)}font-family:'Plus Jakarta Sans',sans-serif;font-size:0.7rem;
-               padding:0.15rem 0.4rem;border-radius:6px;cursor:pointer;
-               display:flex;flex-direction:column;align-items:center;min-width:2.8rem;line-height:1.2;">
-          <span style="font-size:0.5rem;letter-spacing:0.06em;text-transform:uppercase;">${label}</span>
-          <span style="font-variant-numeric:tabular-nums;">${fmtHandicap(vals[key])}</span>
-        </button>`;
+      if (!open) {
+        return `<div class="fp-row pp-card" data-fi="${fi}" style="cursor:pointer;">
+          <div style="display:flex;align-items:flex-start;gap:4px;margin-bottom:2px;">${dot}
+            <div class="pp-name" style="font-size:14px;flex:1;min-width:0;">${_esc(nameStr)}${playBadge}</div></div>
+          <div class="pp-bottom" style="margin-top:auto;">
+            <div class="pp-stat"><div class="pp-stat-label">Course HCP</div>
+              <div class="pp-stat-value">${Math.round(vals.course)}</div></div>
+          </div></div>`;
+      }
 
-      return `<div class="fp-row pp-card${isSelected ? ' pp-paired' : ''}" data-fi="${fi}"
-        style="cursor:pointer;">
-        <div style="display:flex;align-items:flex-start;gap:4px;margin-bottom:2px;">
-          <span class="dot" style="background:${f.cfProfileId ? 'var(--green)' : pHex(fi%8)};flex-shrink:0;margin-top:3px;" title="${f.cfProfileId ? 'Live scoring profile' : ''}"></span>
-          <div class="pp-name" style="font-size:14px;flex:1;min-width:0;">
-            ${_esc(nameStr)}${playBadge}
-          </div>
-        </div>
-        <div class="pp-bottom" style="margin-top:auto;">
-          <div class="pp-stat">
-            <div class="pp-stat-label">Course HCP</div>
-            <div class="pp-stat-value">${gameHcp}</div>
-          </div>
-          <div style="display:flex;gap:0.2rem;align-items:flex-end;">
-            ${fpPill('Index','index')}${fpPill('Course','course')}
-          </div>
-        </div>
-        ${nudgeHtml}
-      </div>`;
+      const pillCss = (on) => on
+        ? 'border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(212,160,23,0.1);'
+        : 'border:1px solid var(--border);color:var(--muted);font-weight:600;background:transparent;';
+      const teePills = tees.map((t, ti) => `<button class="fp-tee" data-fi="${fi}" data-ti="${ti}"
+        style="${pillCss(teeOf(f) === ti)}font-family:'Plus Jakarta Sans',sans-serif;font-size:0.8rem;
+               padding:0.4rem 0.7rem;border-radius:999px;cursor:pointer;">${_teeDot(t.name)}${_esc(t.name)}</button>`).join('');
+      const srcPill = (label, key) => `<button class="fp-pill" data-fi="${fi}" data-key="${key}"
+        style="${pillCss(src === key)}font-family:'Plus Jakarta Sans',sans-serif;padding:0.35rem 0;border-radius:10px;
+               cursor:pointer;flex:1;display:flex;flex-direction:column;align-items:center;line-height:1.2;">
+        <span style="font-size:0.6rem;letter-spacing:0.06em;text-transform:uppercase;">${label}</span>
+        <span style="font-size:1.2rem;font-variant-numeric:tabular-nums;">${fmtHandicap(vals[key])}</span></button>`;
+      const nudge = (f._nudgeOpen && src !== 'index') ? `
+        <div style="display:flex;align-items:center;gap:0.5rem;padding:0.6rem 0 0;justify-content:center;">
+          <button class="fp-nudge" data-fi="${fi}" data-dir="-1" style="width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid var(--border);background:var(--surface2);font-size:1.5rem;cursor:pointer;">−</button>
+          <span style="font-size:1.8rem;font-weight:800;color:var(--gold);min-width:2.5rem;text-align:center;">${gameHcp}</span>
+          <button class="fp-nudge" data-fi="${fi}" data-dir="1" style="width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid var(--border);background:var(--surface2);font-size:1.5rem;cursor:pointer;">+</button>
+          <span style="font-size:0.8rem;color:var(--muted);">Course HCP</span>
+        </div>` : '';
+
+      return `<div class="fp-row fp-open pp-card pp-paired" data-fi="${fi}" style="grid-column:1 / -1;">
+        <div style="display:flex;align-items:flex-start;gap:4px;margin-bottom:0.6rem;">${dot}
+          <div class="pp-name" style="font-size:16px;flex:1;min-width:0;">${_esc(nameStr)}${playBadge}</div></div>
+        ${tees.length ? `<div style="font-size:0.6rem;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);margin-bottom:0.3rem;">Tee</div>
+        <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.7rem;">${teePills}</div>` : ''}
+        <div style="font-size:0.6rem;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);margin-bottom:0.3rem;">Play off</div>
+        <div style="display:flex;gap:0.5rem;">${srcPill('Index','index')}${srcPill('Course','course')}</div>
+        ${nudge}
+        <div style="display:flex;gap:0.5rem;margin-top:0.9rem;">
+          <button class="fp-cancel" data-fi="${fi}" style="flex:1;padding:0.7rem;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-weight:700;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">Cancel</button>
+          <button class="fp-add" data-fi="${fi}" style="flex:1.4;padding:0.7rem;border-radius:10px;border:none;background:var(--green);color:#fff;font-weight:800;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">✓ Add</button>
+        </div></div>`;
     }).join('') + `</div>`;
 
     _applyFpMultiFilter();
-    // Update add button
-    const count = _friendsPickerSelected.length;
-    addBtn.textContent = count ? `✓ Add Selected (${count})` : 'Add Selected (0)';
-    addBtn.disabled    = count === 0;
-    addBtn.style.opacity = count ? '1' : '0.4';
+    listEl.scrollTop = prevScroll;
 
-    // Update "Add N more" hint
-    const pickerHintEl = document.getElementById('friends-picker-hint');
-    if (pickerHintEl) {
-      const alreadyAdded = setup.players.filter(p => p.name).length;
+    // Header button becomes "Done"; hint shows how many more are needed
+    const count = setup.players.filter(p => p.name).length;
+    if (doneBtn) {
+      doneBtn.textContent = count ? `Done (${count} in game)` : 'Done';
+      doneBtn.disabled = false; doneBtn.style.opacity = '1';
+    }
+    const hintEl = document.getElementById('friends-picker-hint');
+    if (hintEl) {
       const minNeeded = setup.scoring === 'split6' ? 3
         : ['betterball','csm','foursomes','greensomes'].includes(setup.scoring) ? 4
-        : setup.scoring === 'match' ? 2
-        : 0;
-      const remaining = Math.max(0, minNeeded - alreadyAdded - count);
-      if (remaining > 0) {
-        pickerHintEl.textContent = `Add ${remaining} more player${remaining > 1 ? 's' : ''}${remaining === 1 ? '…' : ''}`;
-        pickerHintEl.style.display = '';
-      } else {
-        pickerHintEl.style.display = 'none';
-      }
+        : setup.scoring === 'match' ? 2 : 0;
+      const remaining = Math.max(0, minNeeded - count);
+      if (remaining > 0) { hintEl.textContent = `Add ${remaining} more player${remaining > 1 ? 's' : ''}${remaining === 1 ? '…' : ''}`; hintEl.style.display = ''; }
+      else hintEl.style.display = 'none';
     }
 
-    // Row click — toggle selection
-    listEl.querySelectorAll('.fp-row').forEach(row => {
-      row.addEventListener('click', (e) => {
-        if (e.target.closest('.fp-pill') || e.target.closest('.fp-nudge') ||
-            e.target.closest('.fp-nudge-update')) return;
-        const fi = parseInt(row.dataset.fi);
-        const f  = friends[fi];
-        const idx2 = _friendsPickerSelected.findIndex(s=>s.profileId===f.profileId);
-        if (idx2 === -1) {
-          // Check format player cap (already-added + currently selected + this one)
-          const capMsg = playerCapAlert(1, _friendsPickerSelected.length);
-          if (capMsg) { alert(capMsg); return; }
-          f._pickerVals = f._pickerVals ?? initVals(f);
-          f._pickerSrc  = f._pickerSrc  ?? 'course';
-          _friendsPickerSelected.push(f);
-        } else {
-          _friendsPickerSelected.splice(idx2, 1);
-          f._nudgeOpen = false;
-        }
-        renderFriendsList();
+    // Expand a card
+    listEl.querySelectorAll('.fp-row:not(.fp-open)').forEach(row => {
+      const f = friends[parseInt(row.dataset.fi)];
+      if (isAdded(f)) return;
+      row.addEventListener('click', () => {
+        if (f._pickerTee == null) f._pickerTee = setup.teeIdx ?? 0;
+        f._pickerVals = calcVals(f);
+        f._pickerSrc  = f._pickerSrc ?? 'course';
+        f._nudgeOpen  = false;
+        _fpExpandedId = f.profileId;
+        render();
+        listEl.querySelector('.fp-open')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       });
     });
-
-    // Pill click — select source, second tap opens nudge
-    listEl.querySelectorAll('.fp-pill').forEach(pill => {
-      pill.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const fi  = parseInt(pill.dataset.fi);
-        const key = pill.dataset.key;
-        const f   = friends[fi];
-        if (!_friendsPickerSelected.find(s=>s.profileId===f.profileId)) {
-          f._pickerVals = f._pickerVals ?? initVals(f);
-          _friendsPickerSelected.push(f);
-        }
-        if (f._pickerSrc === key && key !== 'index') {
-          f._nudgeOpen = !f._nudgeOpen;
-        } else {
-          f._pickerSrc = key;
-          f._nudgeOpen = false;
-        }
-        renderFriendsList();
-      });
-    });
-
-    // Nudge +/- buttons
-    listEl.querySelectorAll('.fp-nudge').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const fi  = parseInt(btn.dataset.fi);
-        const dir = parseInt(btn.dataset.dir);
-        const f   = friends[fi];
-        f._pickerVals = f._pickerVals ?? initVals(f);
-        const src2 = f._pickerSrc ?? 'course';
-        f._pickerVals[src2] = Math.max(0, Math.min(54, (f._pickerVals[src2] ?? 0) + dir));
-        renderFriendsList();
-      });
-    });
-
-    // Guest: link email to real account
-    listEl.querySelectorAll('.fp-guest-link-btn').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const fi    = parseInt(btn.dataset.fi);
-        const f     = friends[fi];
-        const email = listEl.querySelectorAll('.fp-guest-email')[fi]?.value.trim();
-        if (!email) { alert('Enter an email address first.'); return; }
-        try {
-          await guestProfileLinkEmail(f.profileId, email);
-          f.email = email;
-          btn.textContent = '✓';
-          btn.style.background = 'var(--muted)';
-          setTimeout(() => renderFriendsList(), 1500);
-        } catch(err) {
-          alert('Could not link email: ' + err.message);
-        }
-      });
-    });
-
-    // Guest: delete guest friend
-    listEl.querySelectorAll('.fp-guest-delete-btn').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const fi = parseInt(btn.dataset.fi);
-        const f  = friends[fi];
-        if (!confirm(`Remove ${f.name} from your friends list?`)) return;
-        try {
-          await guestProfileDelete(currentUser?.id, f.profileId, f.friendshipId);
-          friends.splice(fi, 1);
-          allFriends = allFriends.filter(x => x.profileId !== f.profileId);
-          _friendsPickerSelected = _friendsPickerSelected.filter(x => x.profileId !== f.profileId);
-          renderFriendsList();
-        } catch(err) {
-          alert('Could not delete guest: ' + err.message);
-        }
-      });
-    });
-
-    // Update profile button — send in-app message to friend asking if they want to update
-    listEl.querySelectorAll('.fp-nudge-update').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const fi  = parseInt(btn.dataset.fi);
-        const f   = friends[fi];
-        const vals2 = f._pickerVals ?? initVals(f);
-        const src2  = f._pickerSrc ?? 'course';
-        const newVal = vals2[src2];
-        const myName = currentProfile
-          ? `${currentProfile.first_name ?? ''} ${currentProfile.last_name ?? ''}`.trim()
-          : 'Your playing partner';
-        const label = 'Course HCP';
-
-        // Send push notification to friend asking if they want to update
-        if (f.profileId) {
-          sendPushToUser(f.profileId, {
-            title: '⛳ Handicap update suggestion',
-            body:  `${myName} played you off ${label} ${newVal}. Want to save this to your profile?`,
-            tag:   `hcp-update-${f.profileId}`,
-            data:  { url: '/', hcpSuggestion: newVal, hcpLabel: label },
-          }).catch(() => {});
-        }
-
-        btn.textContent = '✓ Sent!';
-        btn.style.background = 'var(--muted)';
-        setTimeout(() => {
-          btn.textContent = 'Update profile';
-          btn.style.background = 'var(--green)';
-        }, 2000);
-      });
-    });
+    // Tee pills — recompute handicaps for that tee
+    listEl.querySelectorAll('.fp-tee').forEach(b => b.addEventListener('click', () => {
+      const f = friends[parseInt(b.dataset.fi)];
+      f._pickerTee = parseInt(b.dataset.ti); f._pickerVals = calcVals(f); f._nudgeOpen = false;
+      render();
+    }));
+    // Index / Course pills — second tap on Course opens the nudge
+    listEl.querySelectorAll('.fp-pill').forEach(b => b.addEventListener('click', () => {
+      const f = friends[parseInt(b.dataset.fi)]; const key = b.dataset.key;
+      if (f._pickerSrc === key && key !== 'index') f._nudgeOpen = !f._nudgeOpen;
+      else { f._pickerSrc = key; f._nudgeOpen = false; }
+      render();
+    }));
+    listEl.querySelectorAll('.fp-nudge').forEach(b => b.addEventListener('click', () => {
+      const f = friends[parseInt(b.dataset.fi)]; const src = f._pickerSrc ?? 'course';
+      f._pickerVals[src] = Math.max(0, Math.min(54, Math.round(f._pickerVals[src] ?? 0) + parseInt(b.dataset.dir)));
+      render();
+    }));
+    listEl.querySelectorAll('.fp-cancel').forEach(b => b.addEventListener('click', () => {
+      _fpExpandedId = null; render();
+    }));
+    listEl.querySelectorAll('.fp-add').forEach(b => b.addEventListener('click', async () => {
+      const f = friends[parseInt(b.dataset.fi)];
+      const capMsg = playerCapAlert(1);
+      if (capMsg) { alert(capMsg); return; }
+      b.disabled = true;
+      await _addFriendToSetup(f);
+      _fpExpandedId = null;
+      render();
+    }));
   };
 
-  renderFriendsList();
+  renderFriendsListPicker = render;
+  render();
   modal.classList.add('open');
 }
+let renderFriendsListPicker = () => {};
 
 // ================================================================
 // PLAYER HCP PICKER MODAL
 // ================================================================
 
 // Resolves the three base values for a player (before any manual adjustment)
-function playerHcpValues(p) {
+function playerHcpValues(p, teeIdxOverride) {
   const idx = p.hcpIndex ?? p.hcp ?? 0;
+  const _ti = teeIdxOverride ?? (p.teeIdx != null && p.teeCourseId === setup.courseId ? p.teeIdx : null) ?? setup.teeIdx ?? 0;
 
   // Check if player's home course matches current game course
   const gameCourseId  = setup.courseId;
-  const tee           = (() => { try { return allCourses?.find(c=>c.id===gameCourseId)?.tees?.[setup.teeIdx??0]; } catch{return null;} })();
+  const tee           = (() => { try { return allCourses?.find(c=>c.id===gameCourseId)?.tees?.[_ti]; } catch{return null;} })();
   const teeName       = tee?.name ?? null;
   const homeHcps      = p.home_course_handicaps ?? {};
   const homeCourseId  = p.home_course_id ?? null;
@@ -4307,58 +4254,8 @@ document.getElementById('btn-swap-friend-codes')?.addEventListener('click', () =
   openSwapFriendCodesModal();
 });
 
-// Add Selected Friends button
-document.getElementById('btn-add-selected-friends')?.addEventListener('click', async () => {
-  const capMsg = playerCapAlert(_friendsPickerSelected.length);
-  if (capMsg) { alert(capMsg); return; }
-  const selected = [..._friendsPickerSelected];
-  for (const f of selected) {
-    const fv   = f._pickerVals ?? {};
-    const src  = f._pickerSrc ?? 'course';
-    const idx  = fv.index  ?? f.hcp ?? 0;
-    const chcp = fv.course ?? f.hcp ?? 0;
-    const ply  = fv.playing ?? chcp;
-    const name = f.name || `${f.first_name ?? ''} ${f.last_name ?? ''}`.trim() || 'Friend';
-
-    addSetupPlayer(name, idx, chcp, f.profileId ?? null);
-
-    const addedP = setup.players.find(p => p.profileId === f.profileId);
-    if (addedP) {
-      addedP.hcpSource             = src;
-      addedP.gameHandicap          = Math.round(fv[src] ?? chcp);
-      addedP.home_course_id        = f.home_course_id ?? null;
-      addedP.home_course_handicaps = f.home_course_handicaps ?? {};
-      addedP.isGuest               = f.isGuestTable ?? f.is_guest ?? false;
-    }
-
-    // Auto-save HCPs if playing on their home course and values have changed
-    const isSameCourse = f.home_course_id && setup.courseId && f.home_course_id === setup.courseId;
-    if (isSameCourse && f.profileId && currentUser?.id) {
-      const gameTee  = allCourses?.find(c=>c.id===setup.courseId)?.tees?.[setup.teeIdx??0];
-      const teeName  = gameTee?.name;
-      if (teeName) {
-        const savedTee = f.home_course_handicaps?.[teeName] ?? {};
-        const savedCrs = typeof savedTee === 'object' ? (savedTee.course ?? null) : savedTee;
-        const hcpChanged = Math.round(idx) !== Math.round(f.hcp ?? 0);
-        const crsChanged = Math.round(chcp) !== Math.round(savedCrs ?? 0);
-        if (hcpChanged || crsChanged) {
-          try {
-            const updatedHcps = { ...(f.home_course_handicaps ?? {}), [teeName]: { course: Math.round(chcp) } };
-            if (MULTI_USER) {
-              // Supabase path: update remote profile directly
-              await sb.from('profiles').update({ hcp: idx, home_course_handicaps: updatedHcps }).eq('id', f.profileId);
-            } else {
-              // Local path: update the player record in IDB
-              await guestProfileUpdate(f.profileId, { hcp: idx, home_course_handicaps: updatedHcps });
-            }
-            f.hcp = idx; f.home_course_handicaps = updatedHcps;
-            console.log('[guest] Auto-saved HCPs for', name);
-          } catch(err) { console.warn('[guest] Auto-save failed:', err.message); }
-        }
-      }
-    }
-  }
-  _friendsPickerSelected = [];
+// Done button in the Add from Friends picker (players are added one at a time inside the picker)
+document.getElementById('btn-add-selected-friends')?.addEventListener('click', () => {
   document.getElementById('modal-add-from-friends').classList.remove('open');
   renderSetupPlayerList();
 });
@@ -16887,7 +16784,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261217e';
+const APP_BUILD = '20261219a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
