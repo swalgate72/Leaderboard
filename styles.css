@@ -5269,3 +5269,7 @@ html.light .no-profile-sheet {
   cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; }
 .fs-input:placeholder-shown + .fs-clear { display:none; }
 #friends-picker-list .pp-grid { align-content:start; align-items:start; }
+
+@keyframes ppFlash { 0%,100% { box-shadow:0 0 0 2px rgba(212,160,23,0.35),0 0 6px rgba(212,160,23,0.25); border-color:var(--gold,#d4a017); }
+  50% { box-shadow:0 0 0 3px rgba(212,160,23,0.9),0 0 20px rgba(212,160,23,0.85); border-color:var(--gold,#d4a017); } }
+.pp-flash { animation: ppFlash 1.2s ease-in-out infinite; }

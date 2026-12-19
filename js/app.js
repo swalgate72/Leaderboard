@@ -1,6 +1,8 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261219a';
+window.APP_BUILD = '20261219b';
+const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
+let _scorerOpen = false;
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -3510,6 +3512,36 @@ function renderSetupPlayerList() {
     }
     const gameHcp = p.gameHandicap ?? Math.round(vals[source] ?? vals.course);
 
+    // Scorer: must choose tee / play-off source — card flashes until confirmed, tap to expand
+    const _teesAvail = allCourses?.find(c => c.id === setup.courseId)?.tees ?? [];
+    const scorerChosen = !!(p.teeChosen && p.teeCourseId === setup.courseId);
+    const scorerNeeds  = !!(p.isScorer && _teesAvail.length > 1 && !scorerChosen);
+    if (p.isScorer && _scorerOpen && _teesAvail.length) {
+      const dTee = p._draftTee ?? ((p.teeIdx != null && p.teeCourseId === setup.courseId) ? p.teeIdx : (setup.teeIdx ?? 0));
+      const dSrc = p._draftSrc ?? (p.hcpSource ?? 'course');
+      const dv   = playerHcpValues(p, dTee);
+      const pc = (on) => on
+        ? 'border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(212,160,23,0.1);'
+        : 'border:1px solid var(--border);color:var(--muted);font-weight:600;background:transparent;';
+      const tp = _teesAvail.map((t, ti) => `<button class="sc-tee" data-ti="${ti}"
+        style="${pc(dTee === ti)}font-family:'Plus Jakarta Sans',sans-serif;font-size:0.8rem;padding:0.4rem 0.7rem;border-radius:999px;cursor:pointer;">${_teeDot(t.name)}${_esc(t.name)}</button>`).join('');
+      const sp = (label, key) => `<button class="sc-src" data-key="${key}"
+        style="${pc(dSrc === key)}font-family:'Plus Jakarta Sans',sans-serif;padding:0.35rem 0;border-radius:10px;cursor:pointer;flex:1;display:flex;flex-direction:column;align-items:center;line-height:1.2;">
+        <span style="font-size:0.6rem;letter-spacing:0.06em;text-transform:uppercase;">${label}</span>
+        <span style="font-size:1.2rem;font-variant-numeric:tabular-nums;">${fmtHandicap(dv[key])}</span></button>`;
+      const lbl = 'font-size:0.6rem;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);margin-bottom:0.3rem;';
+      return `<div class="pp-card pp-paired" style="grid-column:1 / -1;position:relative;">
+        <div class="pp-name" style="font-size:16px;margin-bottom:0.6rem;">${_esc(p.name)}</div>
+        <div style="${lbl}">Tee</div>
+        <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.7rem;">${tp}</div>
+        <div style="${lbl}">Play off</div>
+        <div style="display:flex;gap:0.5rem;">${sp('Index','index')}${sp('Course','course')}</div>
+        <div style="display:flex;gap:0.5rem;margin-top:0.9rem;">
+          <button class="sc-cancel" style="flex:1;padding:0.7rem;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-weight:700;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">Cancel</button>
+          <button class="sc-confirm" style="flex:1.4;padding:0.7rem;border-radius:10px;border:none;background:var(--green);color:#fff;font-weight:800;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">✓ Confirm</button>
+        </div></div>`;
+    }
+
     const pillStyle = (active) => active
       ? `border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(212,160,23,0.08);`
       : `border:1px solid var(--border);color:var(--muted);font-weight:600;background:transparent;`;
@@ -3547,7 +3579,7 @@ function renderSetupPlayerList() {
         <span style="font-size:0.65rem;color:var(--muted);">Game HCP</span>
       </div>` : '';
 
-    return `<div class="pp-card" style="position:relative;">
+    return `<div class="pp-card${scorerNeeds ? ' pp-flash' : ''}${p.isScorer && _teesAvail.length ? ' pp-scorer-tap' : ''}" style="position:relative;${p.isScorer && _teesAvail.length ? 'cursor:pointer;' : ''}">
       ${pi > 0 ? `<button class="btn btn-ghost" data-remove="${pi}"
         style="position:absolute;top:4px;right:4px;font-size:0.75rem;color:var(--red);
                padding:0.1rem 0.35rem;line-height:1;z-index:1;">✕</button>` : ''}
@@ -3565,6 +3597,29 @@ function renderSetupPlayerList() {
       ${nudgeHtml}
     </div>`;
   }).join('')}</div>`;
+
+  // Scorer card: tap to expand; tee / source pills; confirm / cancel
+  const _sc = setup.players.find(q => q.name && q.isScorer);
+  listEl.querySelector('.pp-scorer-tap')?.addEventListener('click', (e) => {
+    if (e.target.closest('.hcp-pill, .hcp-nudge-btn, [data-remove]')) return;
+    if (_sc) { _sc._draftTee = undefined; _sc._draftSrc = undefined; }
+    _scorerOpen = true; renderSetupPlayerList();
+  });
+  listEl.querySelectorAll('.sc-tee').forEach(b => b.addEventListener('click', () => { _sc._draftTee = parseInt(b.dataset.ti); renderSetupPlayerList(); }));
+  listEl.querySelectorAll('.sc-src').forEach(b => b.addEventListener('click', () => { _sc._draftSrc = b.dataset.key; renderSetupPlayerList(); }));
+  listEl.querySelector('.sc-cancel')?.addEventListener('click', () => { _scorerOpen = false; renderSetupPlayerList(); });
+  listEl.querySelector('.sc-confirm')?.addEventListener('click', () => {
+    const tees = allCourses?.find(c => c.id === setup.courseId)?.tees ?? [];
+    const ti  = _sc._draftTee ?? setup.teeIdx ?? 0;
+    _sc.teeIdx = ti; _sc.teeName = tees[ti]?.name ?? null; _sc.teeCourseId = setup.courseId; _sc.teeChosen = true;
+    _sc.hcpSource = _sc._draftSrc ?? _sc.hcpSource ?? 'course';
+    _sc._hcpNudgeOpen = false;
+    _sc.gameHandicap = Math.round(playerHcpValues(_sc)[_sc.hcpSource] ?? 0);
+    _sc._draftTee = undefined; _sc._draftSrc = undefined;
+    _scorerOpen = false;
+    saveSetupState('screen-setup-players'); saveSetupDraft();
+    renderSetupPlayerList();
+  });
 
   // HCP pill click: first tap selects source, second tap on course/playing opens nudge
   listEl.querySelectorAll('.hcp-pill').forEach(btn => {
@@ -3684,7 +3739,6 @@ document.getElementById('friends-search')   ?.addEventListener('input', _applyFr
 document.getElementById('fp-search')        ?.addEventListener('input', _applyFpSingleFilter);
 document.getElementById('fp-multi-search')  ?.addEventListener('input', e => { _fpMultiQuery = e.target.value; _applyFpMultiFilter(); });
 
-const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 function _teeDot(name) {
   const key = Object.keys(_TEE_COLOURS).find(k => String(name ?? '').toLowerCase().includes(k));
   return key ? `<span style="display:inline-block;width:0.7rem;height:0.7rem;border-radius:50%;background:${_TEE_COLOURS[key]};border:1px solid rgba(255,255,255,0.45);margin-right:0.3rem;vertical-align:-1px;"></span>` : '';
@@ -16784,7 +16838,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261219a';
+const APP_BUILD = '20261219b';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
