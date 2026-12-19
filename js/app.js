@@ -1,8 +1,8 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261219b';
+window.APP_BUILD = '20261219c';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
-let _scorerOpen = false;
+let _cardOpenPi = -1;
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -3516,7 +3516,7 @@ function renderSetupPlayerList() {
     const _teesAvail = allCourses?.find(c => c.id === setup.courseId)?.tees ?? [];
     const scorerChosen = !!(p.teeChosen && p.teeCourseId === setup.courseId);
     const scorerNeeds  = !!(p.isScorer && _teesAvail.length > 1 && !scorerChosen);
-    if (p.isScorer && _scorerOpen && _teesAvail.length) {
+    if (pi === _cardOpenPi && _teesAvail.length) {
       const dTee = p._draftTee ?? ((p.teeIdx != null && p.teeCourseId === setup.courseId) ? p.teeIdx : (setup.teeIdx ?? 0));
       const dSrc = p._draftSrc ?? (p.hcpSource ?? 'course');
       const dv   = playerHcpValues(p, dTee);
@@ -3579,7 +3579,7 @@ function renderSetupPlayerList() {
         <span style="font-size:0.65rem;color:var(--muted);">Game HCP</span>
       </div>` : '';
 
-    return `<div class="pp-card${scorerNeeds ? ' pp-flash' : ''}${p.isScorer && _teesAvail.length ? ' pp-scorer-tap' : ''}" style="position:relative;${p.isScorer && _teesAvail.length ? 'cursor:pointer;' : ''}">
+    return `<div class="pp-card${scorerNeeds ? ' pp-flash' : ''}${_teesAvail.length ? ' pp-scorer-tap' : ''}" data-cpi="${pi}" style="position:relative;${_teesAvail.length ? 'cursor:pointer;' : ''}">
       ${pi > 0 ? `<button class="btn btn-ghost" data-remove="${pi}"
         style="position:absolute;top:4px;right:4px;font-size:0.75rem;color:var(--red);
                padding:0.1rem 0.35rem;line-height:1;z-index:1;">✕</button>` : ''}
@@ -3599,15 +3599,16 @@ function renderSetupPlayerList() {
   }).join('')}</div>`;
 
   // Scorer card: tap to expand; tee / source pills; confirm / cancel
-  const _sc = setup.players.find(q => q.name && q.isScorer);
-  listEl.querySelector('.pp-scorer-tap')?.addEventListener('click', (e) => {
+  const _sc = setup.players[_cardOpenPi];
+  listEl.querySelectorAll('.pp-scorer-tap').forEach(card => card.addEventListener('click', (e) => {
     if (e.target.closest('.hcp-pill, .hcp-nudge-btn, [data-remove]')) return;
-    if (_sc) { _sc._draftTee = undefined; _sc._draftSrc = undefined; }
-    _scorerOpen = true; renderSetupPlayerList();
-  });
+    const q = setup.players[parseInt(card.dataset.cpi)];
+    if (q) { q._draftTee = undefined; q._draftSrc = undefined; }
+    _cardOpenPi = parseInt(card.dataset.cpi); renderSetupPlayerList();
+  }));
   listEl.querySelectorAll('.sc-tee').forEach(b => b.addEventListener('click', () => { _sc._draftTee = parseInt(b.dataset.ti); renderSetupPlayerList(); }));
   listEl.querySelectorAll('.sc-src').forEach(b => b.addEventListener('click', () => { _sc._draftSrc = b.dataset.key; renderSetupPlayerList(); }));
-  listEl.querySelector('.sc-cancel')?.addEventListener('click', () => { _scorerOpen = false; renderSetupPlayerList(); });
+  listEl.querySelector('.sc-cancel')?.addEventListener('click', () => { _cardOpenPi = -1; renderSetupPlayerList(); });
   listEl.querySelector('.sc-confirm')?.addEventListener('click', () => {
     const tees = allCourses?.find(c => c.id === setup.courseId)?.tees ?? [];
     const ti  = _sc._draftTee ?? setup.teeIdx ?? 0;
@@ -3616,7 +3617,7 @@ function renderSetupPlayerList() {
     _sc._hcpNudgeOpen = false;
     _sc.gameHandicap = Math.round(playerHcpValues(_sc)[_sc.hcpSource] ?? 0);
     _sc._draftTee = undefined; _sc._draftSrc = undefined;
-    _scorerOpen = false;
+    _cardOpenPi = -1;
     saveSetupState('screen-setup-players'); saveSetupDraft();
     renderSetupPlayerList();
   });
@@ -3826,7 +3827,7 @@ function openFriendsPickerModal() {
     listEl.innerHTML = `<div class="pp-grid">` + friends.map((f, fi) => {
       const nameStr = f.name || `${f.first_name ?? ''} ${f.last_name ?? ''}`.trim() || f.username || 'Friend';
       const added   = isAdded(f);
-      const open    = !added && _fpExpandedId === f.profileId;
+      const open    = _fpExpandedId === f.profileId;
       const vals    = f._pickerVals ?? calcVals(f);
       const src     = f._pickerSrc ?? 'course';
       const gameHcp = Math.round(vals[src] ?? vals.course);
@@ -3834,10 +3835,10 @@ function openFriendsPickerModal() {
         ? `<span style="font-size:0.55rem;color:var(--muted);margin-left:3px;font-weight:600;">⛳${f.playCount}</span>` : '';
       const dot = `<span class="dot" style="background:${f.cfProfileId ? 'var(--green)' : pHex(fi%8)};flex-shrink:0;margin-top:3px;"></span>`;
 
-      if (added) {
+      if (added && !open) {
         const ap = setup.players.find(p => p.profileId === f.profileId);
-        return `<div class="fp-row pp-card" data-fi="${fi}"
-          style="border:2px solid var(--gold);box-shadow:0 0 0 3px rgba(212,160,23,0.28),0 0 18px rgba(212,160,23,0.55);">
+        return `<div class="fp-row fp-edit pp-card" data-fi="${fi}"
+          style="cursor:pointer;border:2px solid var(--gold);box-shadow:0 0 0 3px rgba(212,160,23,0.28),0 0 18px rgba(212,160,23,0.55);">
           <div style="display:flex;align-items:flex-start;gap:4px;margin-bottom:2px;">${dot}
             <div class="pp-name" style="font-size:14px;flex:1;min-width:0;">${_esc(nameStr)}</div></div>
           <div style="margin-top:auto;font-size:0.75rem;font-weight:800;color:var(--gold);">✓ In game
@@ -3883,8 +3884,9 @@ function openFriendsPickerModal() {
         <div style="display:flex;gap:0.5rem;">${srcPill('Index','index')}${srcPill('Course','course')}</div>
         ${nudge}
         <div style="display:flex;gap:0.5rem;margin-top:0.9rem;">
+          ${added ? `<button class="fp-remove" data-fi="${fi}" style="flex:1;padding:0.7rem;border-radius:10px;border:1px solid var(--red,#c0392b);background:transparent;color:var(--red,#e0453a);font-weight:700;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">Remove</button>` : ''}
           <button class="fp-cancel" data-fi="${fi}" style="flex:1;padding:0.7rem;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-weight:700;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">Cancel</button>
-          <button class="fp-add" data-fi="${fi}" style="flex:1.4;padding:0.7rem;border-radius:10px;border:none;background:var(--green);color:#fff;font-weight:800;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">✓ Add</button>
+          <button class="fp-add" data-fi="${fi}" style="flex:1.4;padding:0.7rem;border-radius:10px;border:none;background:var(--green);color:#fff;font-weight:800;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">${added ? '✓ Update' : '✓ Add'}</button>
         </div></div>`;
     }).join('') + `</div>`;
 
@@ -3910,11 +3912,18 @@ function openFriendsPickerModal() {
     // Expand a card
     listEl.querySelectorAll('.fp-row:not(.fp-open)').forEach(row => {
       const f = friends[parseInt(row.dataset.fi)];
-      if (isAdded(f)) return;
       row.addEventListener('click', () => {
-        if (f._pickerTee == null) f._pickerTee = setup.teeIdx ?? 0;
-        f._pickerVals = calcVals(f);
-        f._pickerSrc  = f._pickerSrc ?? 'course';
+        const ap = isAdded(f) ? setup.players.find(p => p.name && p.profileId === f.profileId) : null;
+        if (ap) {
+          f._pickerTee = (ap.teeIdx != null && ap.teeCourseId === setup.courseId) ? ap.teeIdx : (setup.teeIdx ?? 0);
+          f._pickerSrc = ap.hcpSource ?? 'course';
+          f._pickerVals = calcVals(f);
+          if (ap.gameHandicap != null) f._pickerVals[f._pickerSrc] = ap.gameHandicap;
+        } else {
+          if (f._pickerTee == null) f._pickerTee = setup.teeIdx ?? 0;
+          f._pickerVals = calcVals(f);
+          f._pickerSrc  = f._pickerSrc ?? 'course';
+        }
         f._nudgeOpen  = false;
         _fpExpandedId = f.profileId;
         render();
@@ -3939,15 +3948,31 @@ function openFriendsPickerModal() {
       f._pickerVals[src] = Math.max(0, Math.min(54, Math.round(f._pickerVals[src] ?? 0) + parseInt(b.dataset.dir)));
       render();
     }));
+    listEl.querySelectorAll('.fp-remove').forEach(b => b.addEventListener('click', () => {
+      const f = friends[parseInt(b.dataset.fi)];
+      const idx = setup.players.findIndex(p => p.name && p.profileId === f.profileId);
+      if (idx > 0) setup.players[idx] = { name: '', hcpIndex: 0, courseHandicap: null, groupNumber: 1, profileId: null, isScorer: false };
+      saveSetupState('screen-setup-players'); saveSetupDraft(); renderSetupPlayerList();
+      _fpExpandedId = null; render();
+    }));
     listEl.querySelectorAll('.fp-cancel').forEach(b => b.addEventListener('click', () => {
       _fpExpandedId = null; render();
     }));
     listEl.querySelectorAll('.fp-add').forEach(b => b.addEventListener('click', async () => {
       const f = friends[parseInt(b.dataset.fi)];
-      const capMsg = playerCapAlert(1);
-      if (capMsg) { alert(capMsg); return; }
       b.disabled = true;
-      await _addFriendToSetup(f);
+      if (isAdded(f)) {
+        const ap = setup.players.find(p => p.name && p.profileId === f.profileId);
+        const fv = f._pickerVals ?? {}; const src = f._pickerSrc ?? 'course';
+        const tees = course()?.tees ?? []; const ti = teeOf(f);
+        Object.assign(ap, { hcpSource: src, gameHandicap: Math.round(fv[src] ?? ap.gameHandicap ?? 0),
+          teeIdx: ti, teeName: tees[ti]?.name ?? null, teeCourseId: setup.courseId, teeChosen: true, _hcpNudgeOpen: false });
+        saveSetupState('screen-setup-players'); saveSetupDraft(); renderSetupPlayerList();
+      } else {
+        const capMsg = playerCapAlert(1);
+        if (capMsg) { alert(capMsg); b.disabled = false; return; }
+        await _addFriendToSetup(f);
+      }
       _fpExpandedId = null;
       render();
     }));
@@ -16838,7 +16863,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261219b';
+const APP_BUILD = '20261219c';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
