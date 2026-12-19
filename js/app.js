@@ -1,8 +1,22 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261219c';
+window.APP_BUILD = '20261219d';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
+let _afterScorer = null, _scorerGateSkip = false;
+// If the scorer hasn't chosen their tee yet, open their card first and run `fn` after Confirm/Cancel
+function _gateScorer(fn) {
+  if (_scorerGateSkip) { _scorerGateSkip = false; return false; }
+  const pi = setup.players.findIndex(q => q.name && q.isScorer);
+  const sp = setup.players[pi];
+  const tees = allCourses?.find(c => c.id === setup.courseId)?.tees ?? [];
+  if (!sp || tees.length < 2 || (sp.teeChosen && sp.teeCourseId === setup.courseId)) return false;
+  sp._draftTee = undefined; sp._draftSrc = undefined;
+  _cardOpenPi = pi; _afterScorer = fn;
+  renderSetupPlayerList();
+  document.querySelector('#setup-player-list .pp-card.pp-paired')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  return true;
+}
 // Debug helper: window._navHist() prints screen navigation history
 window._navHist = () => {
   try {
@@ -3608,7 +3622,7 @@ function renderSetupPlayerList() {
   }));
   listEl.querySelectorAll('.sc-tee').forEach(b => b.addEventListener('click', () => { _sc._draftTee = parseInt(b.dataset.ti); renderSetupPlayerList(); }));
   listEl.querySelectorAll('.sc-src').forEach(b => b.addEventListener('click', () => { _sc._draftSrc = b.dataset.key; renderSetupPlayerList(); }));
-  listEl.querySelector('.sc-cancel')?.addEventListener('click', () => { _cardOpenPi = -1; renderSetupPlayerList(); });
+  listEl.querySelector('.sc-cancel')?.addEventListener('click', () => { _cardOpenPi = -1; renderSetupPlayerList(); if (_afterScorer) { const f = _afterScorer; _afterScorer = null; _scorerGateSkip = true; f(); _scorerGateSkip = false; } });
   listEl.querySelector('.sc-confirm')?.addEventListener('click', () => {
     const tees = allCourses?.find(c => c.id === setup.courseId)?.tees ?? [];
     const ti  = _sc._draftTee ?? setup.teeIdx ?? 0;
@@ -3620,6 +3634,7 @@ function renderSetupPlayerList() {
     _cardOpenPi = -1;
     saveSetupState('screen-setup-players'); saveSetupDraft();
     renderSetupPlayerList();
+    if (_afterScorer) { const f = _afterScorer; _afterScorer = null; f(); }
   });
 
   // HCP pill click: first tap selects source, second tap on course/playing opens nudge
@@ -4202,6 +4217,7 @@ function playerCapAlert(adding = 1, pending = 0) {
 }
 
 document.getElementById('btn-setup-add-new-player')?.addEventListener('click', () => {
+  if (_gateScorer(() => document.getElementById('btn-setup-add-new-player').click())) return;
   const capMsg = playerCapAlert(1);
   if (capMsg) { alert(capMsg); return; }
   // Pre-fill course/playing HCP from tee data if available
@@ -4276,6 +4292,7 @@ document.getElementById('modal-add-game-player-close')?.addEventListener('click'
 
 // From Friends button → open friends picker
 document.getElementById('btn-setup-add-from-friends')?.addEventListener('click', () => {
+  if (_gateScorer(() => document.getElementById('btn-setup-add-from-friends').click())) return;
   const capMsg = playerCapAlert(1);
   if (capMsg) { alert(capMsg); return; }
   openFriendsPickerModal();
@@ -16863,7 +16880,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261219c';
+const APP_BUILD = '20261219d';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
