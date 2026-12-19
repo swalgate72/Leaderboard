@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261219d';
+window.APP_BUILD = '20261219e';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -2919,7 +2919,228 @@ document.querySelectorAll('.fmt-btn:not(.wiz-fmt-btn)').forEach(btn => {
   if (tournTile) {
     holdTouch(tournTile, () => showTournamentHub());
   }
+  // Handicap Calculator tile — navigates directly
+  const hcpCalcTile = document.getElementById('cat-hcp-calc');
+  if (hcpCalcTile) {
+    holdTouch(hcpCalcTile, () => showHcpCalc());
+  }
 })();
+
+// ================================================================
+// HANDICAP CALCULATOR
+// Course HCP (WHS) = Index × Slope / 113 + (Course Rating − Par), kept
+// unrounded; Playing HCP = round(unrounded Course HCP × allowance %).
+// ================================================================
+const HCPC_PCTS = [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50];
+const _hcpc = { courseId: null, teeIdx: 0, friend: null, pct: 100 };
+
+// Parses an index typed as "12.4", "12,4", "+1.2" (plus handicap → negative)
+function _hcpcParseIndex(str) {
+  const t = String(str ?? '').trim().replace(',', '.');
+  if (!t) return null;
+  const plus = t.startsWith('+');
+  const n = parseFloat(plus ? t.slice(1) : t);
+  if (isNaN(n) || n > 54 || n < -10) return null;
+  return plus ? -Math.abs(n) : n;
+}
+
+// Whole-number handicap for display: negative = plus handicap
+function _hcpcFmtWhole(n) {
+  if (n == null || isNaN(n)) return '--';
+  return n < 0 ? `+${Math.abs(n)}` : String(n);
+}
+
+// Returns { course (unrounded or stored), source } or null if no index
+function _hcpcCourseHcp(idx, course, tee, teeName) {
+  if (idx == null) return null;
+  const f = _hcpc.friend;
+  // Friend's home course with a stored handicap for this tee, and index unchanged
+  if (f && course && f.home_course_id && f.home_course_id === course.id && teeName
+      && f.home_course_handicaps?.[teeName] != null && Number(f.hcp) === idx) {
+    const td = f.home_course_handicaps[teeName];
+    const crs = typeof td === 'object' ? td.course : Number(td);
+    if (crs != null && !isNaN(crs)) return { course: Number(crs), source: 'home' };
+  }
+  if (tee?.courseRating && tee?.slopeRating) {
+    const par = Array.isArray(tee.par) ? tee.par.reduce((a, b) => a + (Number(b) || 0), 0) : (Number(tee.par) || 72);
+    return { course: idx * tee.slopeRating / 113 + (tee.courseRating - par), source: 'calc' };
+  }
+  return { course: idx, source: 'index' };
+}
+
+function _hcpcRender() {
+  const course = allCourses.find(c => c.id === _hcpc.courseId) ?? null;
+  const tee    = course?.tees?.[_hcpc.teeIdx] ?? null;
+  const idx    = _hcpcParseIndex(document.getElementById('hcpc-index')?.value);
+  const res    = _hcpcCourseHcp(idx, course, tee, tee?.name ?? null);
+
+  // Tee info line
+  const info = document.getElementById('hcpc-tee-info');
+  if (info) {
+    if (tee) {
+      const par = Array.isArray(tee.par) ? tee.par.reduce((a, b) => a + (Number(b) || 0), 0) : null;
+      const bits = [];
+      if (tee.courseRating) bits.push(`CR ${tee.courseRating}`);
+      if (tee.slopeRating)  bits.push(`Slope ${tee.slopeRating}`);
+      if (par)              bits.push(`Par ${par}`);
+      info.textContent = bits.length ? bits.join(' · ') : '';
+    } else info.textContent = '';
+  }
+
+  document.getElementById('hcpc-pct-label').textContent = `${_hcpc.pct}%`;
+  const courseEl  = document.getElementById('hcpc-course-hcp');
+  const playingEl = document.getElementById('hcpc-playing-hcp');
+  const note      = document.getElementById('hcpc-note');
+  if (!res) {
+    courseEl.textContent = '--'; playingEl.textContent = '--';
+    note.textContent = course ? 'Pick a friend or enter a handicap index.' : 'Choose a course, then pick a friend or enter an index.';
+    return;
+  }
+  const courseWhole  = Math.round(res.course);
+  const playingWhole = Math.round(res.course * _hcpc.pct / 100);
+  courseEl.textContent  = _hcpcFmtWhole(courseWhole);
+  playingEl.textContent = _hcpcFmtWhole(playingWhole);
+  note.textContent = res.source === 'home'
+    ? 'Using the course handicap saved for this home course.'
+    : res.source === 'index'
+      ? (course ? 'This tee has no slope or rating, so the index is used.' : 'No course chosen, so the index is used.')
+      : '';
+}
+
+function _hcpcRenderTees() {
+  const course = allCourses.find(c => c.id === _hcpc.courseId) ?? null;
+  const field  = document.getElementById('hcpc-tee-field');
+  const wrap   = document.getElementById('hcpc-tees');
+  const tees   = course?.tees ?? [];
+  field.style.display = course && tees.length ? '' : 'none';
+  wrap.innerHTML = '';
+  tees.forEach((t, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'holes-btn' + (i === _hcpc.teeIdx ? ' active' : '');
+    b.textContent = t.name ?? `Tee ${i + 1}`;
+    b.addEventListener('click', () => { _hcpc.teeIdx = i; _hcpcRenderTees(); _hcpcRender(); });
+    wrap.appendChild(b);
+  });
+}
+
+function _hcpcSelectCourse(courseId) {
+  _hcpc.courseId = courseId || null;
+  const course = allCourses.find(c => c.id === _hcpc.courseId);
+  let ti = 0;
+  if (course) {
+    const lastTee = localStorage.getItem(`lb-last-tee-${course.id}`);
+    const li = lastTee ? (course.tees ?? []).findIndex(t => t.name === lastTee) : -1;
+    if (li >= 0) ti = li;
+  }
+  _hcpc.teeIdx = ti;
+  _hcpcRenderTees();
+  _hcpcRender();
+}
+
+function _hcpcSetFriend(f) {
+  _hcpc.friend = f;
+  const row = document.getElementById('hcpc-friend-row');
+  if (f) {
+    document.getElementById('hcpc-friend-name').textContent = f.name ?? '';
+    row.style.display = '';
+    const v = Number(f.hcp);
+    document.getElementById('hcpc-index').value = isNaN(v) ? '' : (v < 0 ? `+${Math.abs(v).toFixed(1)}` : v.toFixed(1));
+  } else {
+    row.style.display = 'none';
+  }
+  _hcpcRender();
+}
+
+function _hcpcBuildWheel() {
+  const wheel = document.getElementById('hcpc-wheel');
+  if (!wheel || wheel.dataset.built) return;
+  wheel.dataset.built = '1';
+  wheel.innerHTML = HCPC_PCTS.map((p, i) =>
+    `<div class="hcpc-wheel-item" role="option" data-i="${i}">${p}%</div>`).join('');
+  const itemH = () => wheel.querySelector('.hcpc-wheel-item')?.offsetHeight || 50;
+  const sync = () => {
+    const i = Math.max(0, Math.min(HCPC_PCTS.length - 1, Math.round(wheel.scrollTop / itemH())));
+    if (HCPC_PCTS[i] !== _hcpc.pct) { _hcpc.pct = HCPC_PCTS[i]; _hcpcRender(); }
+    wheel.querySelectorAll('.hcpc-wheel-item').forEach((el, j) => {
+      el.classList.toggle('active', j === i);
+      el.setAttribute('aria-selected', String(j === i));
+    });
+  };
+  wheel.addEventListener('scroll', sync, { passive: true });
+  wheel.addEventListener('click', e => {
+    const item = e.target.closest('.hcpc-wheel-item');
+    if (item) wheel.scrollTo({ top: Number(item.dataset.i) * itemH(), behavior: 'smooth' });
+  });
+  wheel.addEventListener('keydown', e => {
+    const i = HCPC_PCTS.indexOf(_hcpc.pct);
+    const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : null;
+    if (n == null || n < 0 || n >= HCPC_PCTS.length) return;
+    e.preventDefault();
+    wheel.scrollTo({ top: n * itemH(), behavior: 'smooth' });
+  });
+  wheel._hcpcSync = sync;
+}
+
+function _hcpcSetPct(pct) {
+  const wheel = document.getElementById('hcpc-wheel');
+  const i = Math.max(0, HCPC_PCTS.indexOf(pct));
+  _hcpc.pct = HCPC_PCTS[i];
+  const h = wheel.querySelector('.hcpc-wheel-item')?.offsetHeight || 50;
+  wheel.scrollTop = i * h;
+  wheel._hcpcSync?.();
+}
+
+function showHcpCalc() {
+  const sel = document.getElementById('hcpc-course');
+  sel.innerHTML = '<option value="">-- Select course --</option>';
+  allCourses.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    opt.textContent = c.name + (c.location ? ` (${c.location})` : '');
+    sel.appendChild(opt);
+  });
+  // Keep the last chosen course if it still exists, else the home/default course
+  const keep = _hcpc.courseId && allCourses.some(c => c.id === _hcpc.courseId) ? _hcpc.courseId : null;
+  const home = currentProfile?.home_course_id && allCourses.some(c => c.id === currentProfile.home_course_id)
+    ? currentProfile.home_course_id : null;
+  const dflt = allCourses.find(c => c.is_default)?.id ?? null;
+  const pick = keep ?? home ?? dflt ?? '';
+  sel.value = pick;
+  const keepTee = keep ? _hcpc.teeIdx : null;
+  _hcpcSelectCourse(pick);
+  if (keepTee != null) { _hcpc.teeIdx = keepTee; _hcpcRenderTees(); }
+
+  // Default the player to me (index only) when nothing entered yet
+  const idxEl = document.getElementById('hcpc-index');
+  if (!_hcpc.friend && !idxEl.value && currentProfile?.hcp != null) {
+    const v = Number(currentProfile.hcp);
+    if (!isNaN(v)) idxEl.value = v < 0 ? `+${Math.abs(v).toFixed(1)}` : v.toFixed(1);
+  }
+
+  _hcpcBuildWheel();
+  showScreen('screen-hcp-calc');
+  _hcpcSetPct(_hcpc.pct);
+  _hcpcRender();
+}
+
+document.getElementById('hcpc-back')?.addEventListener('click', () => showHome());
+document.getElementById('hcpc-course')?.addEventListener('change', e => _hcpcSelectCourse(e.target.value));
+document.getElementById('hcpc-index')?.addEventListener('input', () => _hcpcRender());
+document.getElementById('hcpc-friend-clear')?.addEventListener('click', () => {
+  _hcpcSetFriend(null);
+  document.getElementById('hcpc-index').value = '';
+  _hcpcRender();
+});
+document.getElementById('hcpc-pick-friend')?.addEventListener('click', () => {
+  openFriendPicker(0, ({ name, hcp, profileId }) => {
+    const f = allFriends.find(x => profileId && x.profileId === profileId)
+           ?? allFriends.find(x => x.name === name) ?? {};
+    _hcpcSetFriend({ ...f, name, hcp });
+  }, false);
+  const t = document.getElementById('fp-title');
+  if (t) t.textContent = 'Pick a Friend';
+});
 
 // ── 2v2 inline accordion — partner format → scoring mode ─────────
 (function init2v2Accordion() {
@@ -16880,7 +17101,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261219d';
+const APP_BUILD = '20261219e';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)

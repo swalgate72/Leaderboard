@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500;600;700;800&family=Lato:wght@300;400;700&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261219d">
+  <link rel="stylesheet" href="styles.css?v=20261219e">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -239,6 +239,15 @@
           <svg class="cat-tile-chevron cat-tile-chevron--go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
         </button>
 
+        <!-- Handicap Calculator -->
+        <button class="cat-tile cat-tile--hcpcalc" id="cat-hcp-calc">
+          <span class="cat-tile-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2"/><rect x="8" y="5.5" width="8" height="4" rx="0.8"/><circle cx="9" cy="13" r="0.6" fill="currentColor"/><circle cx="12" cy="13" r="0.6" fill="currentColor"/><circle cx="15" cy="13" r="0.6" fill="currentColor"/><circle cx="9" cy="16" r="0.6" fill="currentColor"/><circle cx="12" cy="16" r="0.6" fill="currentColor"/><circle cx="15" cy="16" r="0.6" fill="currentColor"/><circle cx="9" cy="19" r="0.6" fill="currentColor"/><circle cx="12" cy="19" r="0.6" fill="currentColor"/><circle cx="15" cy="19" r="0.6" fill="currentColor"/></svg>
+          </span>
+          <span class="cat-tile-text"><span class="cat-tile-label">Handicap Calculator</span><span class="cat-tile-sub">Playing HCP · Allowance %</span></span>
+          <svg class="cat-tile-chevron cat-tile-chevron--go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+        </button>
+
       </div><!-- /cat-grid -->
 
     </div>
@@ -339,6 +348,75 @@
      SETUP — FORMAT PICKER
      ══════════════════════════════════════════ -->
 
+
+<!-- ══════════════════════════════════════════
+     HANDICAP CALCULATOR
+     ══════════════════════════════════════════ -->
+<div id="screen-hcp-calc" class="screen">
+  <div style="padding: 0 0 2rem; max-width: 480px; margin: 0 auto;">
+
+    <div class="home-hero">
+      <div class="home-hero-top">
+        <button class="btn btn-ghost" id="hcpc-back" style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+      </div>
+      <div class="home-hero-title">Handicap Calculator</div>
+    </div>
+
+    <div class="page-pad-sm" style="padding-top:1rem;">
+
+      <div class="card">
+        <div class="card-title">Course</div>
+        <div class="field">
+          <label for="hcpc-course">Select Course</label>
+          <select id="hcpc-course"></select>
+        </div>
+        <div class="field" id="hcpc-tee-field" style="display:none;">
+          <label>Tee</label>
+          <div id="hcpc-tees" class="hcpc-tees"></div>
+          <div class="hint mt-sm" id="hcpc-tee-info"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Player</div>
+        <button class="btn btn-outline btn-full" id="hcpc-pick-friend" type="button" style="margin-bottom:0.75rem;">👥 Add from Friends</button>
+        <div id="hcpc-friend-row" class="hcpc-friend-row" style="display:none;">
+          <span id="hcpc-friend-name"></span>
+          <button type="button" id="hcpc-friend-clear" class="hcpc-friend-clear" aria-label="Clear player">✕</button>
+        </div>
+        <div class="field">
+          <label for="hcpc-index">Handicap Index</label>
+          <input id="hcpc-index" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 12.4 or +1.2">
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Allowance</div>
+        <div class="hcpc-wheel-wrap">
+          <div class="hcpc-wheel-band" aria-hidden="true"></div>
+          <div id="hcpc-wheel" class="hcpc-wheel" role="listbox" aria-label="Handicap allowance" tabindex="0"></div>
+        </div>
+      </div>
+
+      <div class="card hcpc-result">
+        <div class="hcpc-result-grid">
+          <div>
+            <div class="hcpc-result-label">Course HCP</div>
+            <div class="hcpc-result-sub">100%</div>
+            <div class="hcpc-result-value" id="hcpc-course-hcp">--</div>
+          </div>
+          <div>
+            <div class="hcpc-result-label">Playing HCP</div>
+            <div class="hcpc-result-sub" id="hcpc-pct-label">100%</div>
+            <div class="hcpc-result-value hcpc-result-value--gold" id="hcpc-playing-hcp">--</div>
+          </div>
+        </div>
+        <div class="hint mt-sm" id="hcpc-note" style="text-align:center;"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
 
 <!-- ══════════════════════════════════════════
      SETUP — STEP 1: COURSE
@@ -1988,7 +2066,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261219d"></script>
+<script type="module" src="js/app.js?v=20261219e"></script>
 
 
 <!-- ══════════════════════════════════════════
