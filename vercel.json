@@ -1,6 +1,9 @@
 {
   "rewrites": [
-    { "source": "/live", "destination": "/live.html" }
+    {
+      "source": "/live",
+      "destination": "/live.html"
+    }
   ],
   "functions": {
     "api/send-push.js": {
@@ -12,9 +15,22 @@
     {
       "source": "/sw.js",
       "headers": [
-        { "key": "Service-Worker-Allowed", "value": "/" },
-        { "key": "Cache-Control", "value": "no-cache" }
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/f/:code",
+      "destination": "/?f=:code",
+      "permanent": false
     }
   ]
 }

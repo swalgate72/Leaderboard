@@ -33,7 +33,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261219f';
+const CACHE_NAME = 'leaderboard-v20261221a';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -69,13 +69,14 @@ const PASSTHROUGH_PREFIXES = [
 const ESSENTIAL_URLS = [
   '/',
   '/index.html',
-  '/styles.css?v=20261219f',
+  '/styles.css?v=20261221a',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261219f',
+  '/js/app.js?v=20261221a',
+  '/js/cloud.js?v=20261221a',
   '/game.js?v=20260704l',
   '/db.js?v=20261128a',
-  '/provider.js?v=20261021a',
-  '/local.js?v=20261128a',
+  '/provider.js?v=20261221a',
+  '/local.js?v=20261221a',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not
@@ -163,6 +164,14 @@ self.addEventListener('fetch', event => {
 
   // Never cache external origins (Cloudflare, Google Fonts, CDNs).
   if (url.origin !== self.location.origin) return;
+
+  // Friend invite short links (/f/CODE) → app shell with ?f=CODE. Works offline too,
+  // so the page never loads at /f/… where its relative asset paths would break.
+  const inviteMatch = url.pathname.match(/^\/f\/([A-Za-z0-9\-]{1,12})\/?$/);
+  if (inviteMatch && request.mode === 'navigate') {
+    event.respondWith(Response.redirect(new URL('/?f=' + encodeURIComponent(inviteMatch[1]), self.location.origin).href, 302));
+    return;
+  }
 
   // Never cache known passthrough paths.
   if (PASSTHROUGH_PREFIXES.some(prefix => url.pathname.startsWith(prefix))) return;

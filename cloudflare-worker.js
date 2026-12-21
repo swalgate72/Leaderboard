@@ -28,14 +28,27 @@
 //   POST /friend-code          — generate 5-digit swap code (10-min TTL)
 //   POST /friend-swap          — { myId, theirCode } → resolve both profiles
 //
+// New routes added in Phase 1 of the Cloudflare spec (D1, under /api/*):
+//   D1 binding required: DB  (database "leaderboard",
+//   schema in cloudflare/migrations/0001_identity_invites.sql)
+//   POST   /api/players                — create player + device token (returned once)
+//   GET    /api/me                     — current player + devices        (Bearer token)
+//   PATCH  /api/me                     — update name / handicap          (Bearer token)
+//   POST   /api/invites/friend         — create/reuse 6-char friend code (Bearer token)
+//   GET    /api/invites/:code          — resolve code for confirm screen (token optional)
+//   POST   /api/invites/:code/accept   — accept friend invite, idempotent (Bearer token)
+//   POST   /api/invites/:code/revoke   — owner revokes an invite         (Bearer token)
+//   GET    /api/friends                — list cloud friends              (Bearer token)
+//   DELETE /api/friends/:playerId      — remove a friendship             (Bearer token)
+//
 // Admin routes require the header: X-Admin-Key: <ADMIN_SECRET env var>
 // ================================================================
 
 // ── CORS headers ─────────────────────────────────────────────────
 const CORS = {
   'Access-Control-Allow-Origin':  '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Key, X-Organiser-Secret',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key, X-Organiser-Secret',
 };
 
 function json(data, status = 200) {
@@ -140,6 +153,16 @@ export default {
     // Handle CORS preflight
     if (method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS });
+    }
+
+    // ── Phase 1: D1-backed identity + invite API ─────────────────
+    if (path.startsWith('/api/')) {
+      try {
+        return await handleApi(request, env, ctx, url, path, method);
+      } catch (e) {
+        console.error('[api]', method, path, e && e.message);
+        return apiErr('server_error', 'Something went wrong. Please try again.', 500);
+      }
     }
 
     // ── NEW: Course library routes ────────────────────────────────
@@ -1429,4 +1452,458 @@ async function handleRosterClaimedGet(code, roundNum, env) {
   const claimKey = `claimed:${code}:${roundNum}`;
   const claimed  = (await env.GAMES.get(claimKey, { type: 'json' })) ?? {};
   return json({ claimed });
+}
+
+// ================================================================
+// PHASE 1 API — identity, device tokens, invite codes, friendships
+// Storage: D1 (binding DB). See cloudflare/migrations/.
+// Responses: { ok: true, data } or { ok: false, error: { code, message } }
+// Device tokens are never logged or stored; only their SHA-256 hash.
+// ================================================================
+
+const INVITE_ALPHABET   = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // 31 chars, no 0/O/1/I/L
+const INVITE_CODE_LEN   = 6;
+const FRIEND_INVITE_TTL = 24 * 3600;      // seconds
+const FRIEND_REUSE_MIN  = 3600;           // reuse an open code if it has >1h left
+const APP_ORIGIN        = 'https://ldrbd.app';
+
+const API_HEADERS = {
+  'Content-Type': 'application/json',
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  ...CORS,
+};
+
+function apiOk(data, status = 200) {
+  return new Response(JSON.stringify({ ok: true, data }), { status, headers: API_HEADERS });
+}
+
+function apiErr(code, message, status = 400, extra = null) {
+  const error = { code, message };
+  if (extra) Object.assign(error, extra);
+  return new Response(JSON.stringify({ ok: false, error }), { status, headers: API_HEADERS });
+}
+
+const nowIso = () => new Date().toISOString();
+
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function base64url(bytes) {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function newDeviceToken() {
+  const b = new Uint8Array(32);
+  crypto.getRandomValues(b);
+  return base64url(b);
+}
+
+// Unbiased 6-char code: reject bytes >= 248 (8 × 31) so every char is equally likely.
+function newInviteCode() {
+  let out = '';
+  while (out.length < INVITE_CODE_LEN) {
+    const buf = new Uint8Array(16);
+    crypto.getRandomValues(buf);
+    for (const b of buf) {
+      if (b >= 248) continue;
+      out += INVITE_ALPHABET[b % 31];
+      if (out.length === INVITE_CODE_LEN) break;
+    }
+  }
+  return out;
+}
+
+/** Uppercase, drop spaces/hyphens. Returns null unless it is a valid 6-char code. */
+function normaliseInviteCode(raw) {
+  const c = String(raw ?? '').toUpperCase().replace(/[\s\-]/g, '');
+  if (c.length !== INVITE_CODE_LEN) return null;
+  for (const ch of c) if (!INVITE_ALPHABET.includes(ch)) return null;
+  return c;
+}
+
+function cleanDisplayName(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  return s.length >= 1 && s.length <= 60 ? s : null;
+}
+
+/** null/undefined/'' → null (no handicap); otherwise a number from +10 (−10) to 54, 1 dp. */
+function cleanHandicap(v) {
+  if (v === null || v === undefined || v === '') return { ok: true, value: null };
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n) || n < -10 || n > 54) return { ok: false };
+  return { ok: true, value: Math.round(n * 10) / 10 };
+}
+
+async function readJson(request, maxBytes = 16 * 1024) {
+  const text = await request.text();
+  if (text.length > maxBytes) return { tooLarge: true };
+  if (!text) return { body: {} };
+  try {
+    const body = JSON.parse(text);
+    return { body: body && typeof body === 'object' && !Array.isArray(body) ? body : null };
+  } catch { return { body: null }; }
+}
+
+async function clientKey(request) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  return 'ip:' + (await sha256Hex('lb-rl:' + ip)).slice(0, 32);
+}
+
+/**
+ * Fixed-window counter in D1. Returns true if this hit is within the limit.
+ * peek=true reads the counter without counting a hit.
+ */
+async function rateLimit(env, key, limit, windowSecs, { peek = false } = {}) {
+  const t = Math.floor(Date.now() / 1000);
+  const winStart = t - (t % windowSecs);
+  if (peek) {
+    const row = await env.DB.prepare('SELECT window_start, count FROM rate_limits WHERE key = ?').bind(key).first();
+    return !row || row.window_start < winStart || row.count < limit;
+  }
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count        = CASE WHEN rate_limits.window_start < ?2 THEN 1 ELSE rate_limits.count + 1 END,
+       window_start = CASE WHEN rate_limits.window_start < ?2 THEN ?2 ELSE rate_limits.window_start END
+     RETURNING count`
+  ).bind(key, winStart).first();
+  return (row?.count ?? 1) <= limit;
+}
+
+const tooMany = () => apiErr('rate_limited', 'Too many attempts. Please wait a few minutes and try again.', 429);
+
+/** Resolve the Bearer token to { player, deviceId } or null. */
+async function authenticate(request, env, ctx) {
+  const h = request.headers.get('Authorization') || '';
+  const m = h.match(/^Bearer\s+([A-Za-z0-9_\-]{32,128})$/);
+  if (!m) return null;
+  const hash = await sha256Hex(m[1]);
+  const row = await env.DB.prepare(
+    `SELECT d.id AS device_id, d.last_seen_at, p.id, p.display_name, p.handicap_index, p.status, p.created_at
+       FROM devices d JOIN players p ON p.id = d.player_id
+      WHERE d.token_hash = ? AND d.revoked_at IS NULL AND p.status = 'active'`
+  ).bind(hash).first();
+  if (!row) return null;
+  // Touch last_seen_at at most once an hour, off the response path.
+  const last = row.last_seen_at ? Date.parse(row.last_seen_at) : 0;
+  if (Date.now() - last > 3600 * 1000) {
+    const p = env.DB.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').bind(nowIso(), row.device_id).run();
+    if (ctx?.waitUntil) ctx.waitUntil(p.catch(() => {})); else await p.catch(() => {});
+  }
+  return { deviceId: row.device_id, player: row };
+}
+
+const publicPlayer = p => ({
+  id: p.id,
+  displayName: p.display_name,
+  handicapIndex: p.handicap_index ?? null,
+});
+
+const friendPair = (a, b) => (a < b ? [a, b] : [b, a]);
+
+// ── Router ───────────────────────────────────────────────────────
+async function handleApi(request, env, ctx, url, path, method) {
+  if (!env.DB) return apiErr('not_configured', 'Cloud features are not set up yet.', 503);
+
+  const parts = path.split('/').filter(Boolean); // ['api', ...]
+  const seg = parts.slice(1);
+
+  if (method === 'GET' && seg[0] === 'health') return apiOk({ db: true });
+
+  if (seg[0] === 'players' && seg.length === 1 && method === 'POST') return apiCreatePlayer(request, env);
+
+  if (seg[0] === 'invites' && seg.length === 2 && seg[1] !== 'friend' && method === 'GET') {
+    return apiResolveInvite(request, env, ctx, seg[1]);
+  }
+
+  // Everything below needs a device token.
+  const auth = await authenticate(request, env, ctx);
+  if (!auth) return apiErr('unauthorised', 'This device is not signed in.', 401);
+
+  if (seg[0] === 'me' && seg.length === 1) {
+    if (method === 'GET')   return apiGetMe(env, auth);
+    if (method === 'PATCH') return apiPatchMe(request, env, auth);
+  }
+  if (seg[0] === 'invites') {
+    if (seg.length === 2 && seg[1] === 'friend' && method === 'POST') return apiCreateFriendInvite(request, env, auth, url);
+    if (seg.length === 3 && seg[2] === 'accept' && method === 'POST') return apiAcceptFriendInvite(request, env, auth, seg[1]);
+    if (seg.length === 3 && seg[2] === 'revoke' && method === 'POST') return apiRevokeInvite(env, auth, seg[1]);
+  }
+  if (seg[0] === 'friends') {
+    if (seg.length === 1 && method === 'GET')    return apiListFriends(env, auth);
+    if (seg.length === 2 && method === 'DELETE') return apiRemoveFriend(env, auth, seg[1]);
+  }
+  return apiErr('not_found', 'Not found.', 404);
+}
+
+// ── POST /api/players ────────────────────────────────────────────
+async function apiCreatePlayer(request, env) {
+  if (!(await rateLimit(env, 'create_player:' + (await clientKey(request)), 20, 3600))) return tooMany();
+  const { body, tooLarge } = await readJson(request);
+  if (tooLarge) return apiErr('payload_too_large', 'Request too large.', 413);
+  if (!body) return apiErr('invalid_json', 'Request body must be JSON.', 400);
+
+  const displayName = cleanDisplayName(body.displayName);
+  if (!displayName) return apiErr('invalid_name', 'Please enter your name (up to 60 characters).', 422);
+  const hcp = cleanHandicap(body.handicapIndex);
+  if (!hcp.ok) return apiErr('invalid_handicap', 'Handicap index must be between +10 and 54.', 422);
+  const label = typeof body.deviceLabel === 'string' ? body.deviceLabel.slice(0, 40) : null;
+  const legacyAlias = typeof body.legacyAlias === 'string' && /^[A-Z]{1,12}-\d{4}$/.test(body.legacyAlias)
+    ? body.legacyAlias : null;
+
+  const playerId = crypto.randomUUID();
+  const deviceId = crypto.randomUUID();
+  const token    = newDeviceToken();
+  const ts       = nowIso();
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO players (id, display_name, handicap_index, status, legacy_alias, created_at, updated_at)
+       VALUES (?, ?, ?, 'active', ?, ?, ?)`
+    ).bind(playerId, displayName, hcp.value, legacyAlias, ts, ts),
+    env.DB.prepare(
+      `INSERT INTO devices (id, player_id, token_hash, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(deviceId, playerId, await sha256Hex(token), label, ts, ts),
+  ]);
+
+  return apiOk({
+    player: { id: playerId, displayName, handicapIndex: hcp.value },
+    deviceId,
+    deviceToken: token,
+  }, 201);
+}
+
+// ── GET /api/me ──────────────────────────────────────────────────
+async function apiGetMe(env, auth) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, label, created_at, last_seen_at FROM devices
+      WHERE player_id = ? AND revoked_at IS NULL ORDER BY created_at`
+  ).bind(auth.player.id).all();
+  return apiOk({
+    player: publicPlayer(auth.player),
+    deviceId: auth.deviceId,
+    devices: results.map(d => ({
+      id: d.id, label: d.label, createdAt: d.created_at, lastSeenAt: d.last_seen_at,
+      thisDevice: d.id === auth.deviceId,
+    })),
+  });
+}
+
+// ── PATCH /api/me ────────────────────────────────────────────────
+async function apiPatchMe(request, env, auth) {
+  const { body, tooLarge } = await readJson(request);
+  if (tooLarge) return apiErr('payload_too_large', 'Request too large.', 413);
+  if (!body) return apiErr('invalid_json', 'Request body must be JSON.', 400);
+  let name = auth.player.display_name;
+  let hcpVal = auth.player.handicap_index ?? null;
+  if ('displayName' in body) {
+    name = cleanDisplayName(body.displayName);
+    if (!name) return apiErr('invalid_name', 'Please enter your name (up to 60 characters).', 422);
+  }
+  if ('handicapIndex' in body) {
+    const h = cleanHandicap(body.handicapIndex);
+    if (!h.ok) return apiErr('invalid_handicap', 'Handicap index must be between +10 and 54.', 422);
+    hcpVal = h.value;
+  }
+  await env.DB.prepare('UPDATE players SET display_name = ?, handicap_index = ?, updated_at = ? WHERE id = ?')
+    .bind(name, hcpVal, nowIso(), auth.player.id).run();
+  return apiOk({ player: { id: auth.player.id, displayName: name, handicapIndex: hcpVal } });
+}
+
+// ── POST /api/invites/friend ─────────────────────────────────────
+// Body (optional): { fresh: true } revokes any open code and issues a new one.
+async function apiCreateFriendInvite(request, env, auth, url) {
+  const { body } = await readJson(request);
+  const fresh = !!body?.fresh;
+  const me = auth.player.id;
+  const ts = nowIso();
+
+  if (!fresh) {
+    const open = await env.DB.prepare(
+      `SELECT code, expires_at FROM invites
+        WHERE created_by_player_id = ? AND type = 'friend' AND status = 'active' AND expires_at > ?
+        ORDER BY created_at DESC LIMIT 1`
+    ).bind(me, new Date(Date.now() + FRIEND_REUSE_MIN * 1000).toISOString()).first();
+    if (open) return apiOk(inviteView('friend', open.code, open.expires_at));
+  } else {
+    await env.DB.prepare(
+      `UPDATE invites SET status = 'revoked', revoked_at = ?
+        WHERE created_by_player_id = ? AND type = 'friend' AND status = 'active'`
+    ).bind(ts, me).run();
+  }
+
+  if (!(await rateLimit(env, 'friend_invite:' + me, 20, 86400))) return tooMany();
+
+  const expiresAt = new Date(Date.now() + FRIEND_INVITE_TTL * 1000).toISOString();
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const code = newInviteCode();
+    // Free the code if an old row still says 'active' but has expired.
+    await env.DB.prepare(
+      `UPDATE invites SET status = 'expired' WHERE code = ? AND status = 'active' AND expires_at <= ?`
+    ).bind(code, ts).run();
+    try {
+      await env.DB.prepare(
+        `INSERT INTO invites (id, code, type, created_by_player_id, status, max_uses, use_count, expires_at, created_at)
+         VALUES (?, ?, 'friend', ?, 'active', 1, 0, ?, ?)`
+      ).bind(crypto.randomUUID(), code, me, expiresAt, ts).run();
+      return apiOk(inviteView('friend', code, expiresAt), 201);
+    } catch (e) {
+      if (!/UNIQUE/i.test(e?.message ?? '')) throw e; // collision with an active code: try another
+    }
+  }
+  return apiErr('server_busy', 'Could not create a code. Please try again.', 503);
+}
+
+function inviteView(type, code, expiresAt) {
+  const prefix = { friend: 'f', tournament: 't', guest_claim: 'c' }[type] ?? 'f';
+  return { type, code, url: `${APP_ORIGIN}/${prefix}/${code}`, expiresAt };
+}
+
+/** Find the most relevant invite row for a code (active first, else the latest). */
+async function findInvite(env, code) {
+  return env.DB.prepare(
+    `SELECT i.*, p.display_name AS inviter_name, p.status AS inviter_status
+       FROM invites i JOIN players p ON p.id = i.created_by_player_id
+      WHERE i.code = ?
+      ORDER BY (i.status = 'active') DESC, i.created_at DESC LIMIT 1`
+  ).bind(code).first();
+}
+
+function inviteProblem(inv) {
+  if (!inv) return apiErr('invite_not_found', "We couldn't find that code. Check it and try again.", 404);
+  if (inv.inviter_status !== 'active') return apiErr('invite_not_found', "We couldn't find that code. Check it and try again.", 404);
+  if (inv.status === 'revoked') return apiErr('invite_revoked', 'This code has been cancelled. Ask for a new one.', 410);
+  if (inv.status === 'used')    return apiErr('invite_used', 'This code has already been used. Ask for a new one.', 410);
+  if (inv.status === 'expired' || Date.parse(inv.expires_at) <= Date.now()) {
+    return apiErr('invite_expired', 'This code has expired. Ask for a new one.', 410);
+  }
+  return null;
+}
+
+// ── GET /api/invites/:code ───────────────────────────────────────
+async function apiResolveInvite(request, env, ctx, rawCode) {
+  const rlKey = 'invite_fail:' + (await clientKey(request));
+  if (!(await rateLimit(env, rlKey, 20, 600, { peek: true }))) return tooMany();
+
+  const code = normaliseInviteCode(rawCode);
+  const inv = code ? await findInvite(env, code) : null;
+  const problem = inviteProblem(inv);
+  // Used codes are not "guesses": the person may simply be re-opening their own link.
+  if (problem && (!inv || inv.status !== 'used')) await rateLimit(env, rlKey, 20, 600);
+
+  const auth = await authenticate(request, env, ctx);
+
+  // Re-opening a friend link you already accepted: show it as connected, not as an error.
+  if (inv && inv.type === 'friend' && inv.status === 'used' && auth && inv.used_by_player_id === auth.player.id) {
+    return apiOk({ type: 'friend', inviter: { displayName: inv.inviter_name }, expiresAt: inv.expires_at,
+                   alreadyConnected: true, isOwn: false });
+  }
+  if (problem) return problem;
+  if (inv.type !== 'friend') return apiErr('invite_unsupported', 'Please update Leaderboard to use this code.', 422);
+
+  let alreadyConnected = false;
+  const isOwn = !!auth && auth.player.id === inv.created_by_player_id;
+  if (auth && !isOwn) {
+    const [lo, hi] = friendPair(auth.player.id, inv.created_by_player_id);
+    alreadyConnected = !!(await env.DB.prepare(
+      'SELECT 1 FROM friendships WHERE player_low_id = ? AND player_high_id = ?').bind(lo, hi).first());
+  }
+  return apiOk({
+    type: 'friend',
+    inviter: { displayName: inv.inviter_name },
+    expiresAt: inv.expires_at,
+    alreadyConnected,
+    isOwn,
+  });
+}
+
+// ── POST /api/invites/:code/accept ───────────────────────────────
+async function apiAcceptFriendInvite(request, env, auth, rawCode) {
+  const code = normaliseInviteCode(rawCode);
+  if (!code) return apiErr('invite_not_found', "We couldn't find that code. Check it and try again.", 404);
+  const inv = await findInvite(env, code);
+  const me = auth.player.id;
+
+  if (inv && inv.type !== 'friend' && !inviteProblem(inv)) {
+    return apiErr('invite_unsupported', 'Please update Leaderboard to use this code.', 422);
+  }
+
+  const inviterView = async () => {
+    const p = await env.DB.prepare('SELECT id, display_name, handicap_index FROM players WHERE id = ?')
+      .bind(inv.created_by_player_id).first();
+    return publicPlayer(p);
+  };
+
+  // Idempotent retry by the same person (double-tap, flaky network).
+  if (inv && inv.status === 'used' && inv.used_by_player_id === me) {
+    return apiOk({ friend: await inviterView(), alreadyConnected: true });
+  }
+  const problem = inviteProblem(inv);
+  if (problem) return problem;
+  if (inv.created_by_player_id === me) {
+    return apiErr('own_invite', "That's your own code. Show it to your friend so they can scan it.", 409);
+  }
+
+  const [lo, hi] = friendPair(me, inv.created_by_player_id);
+  const existing = await env.DB.prepare(
+    'SELECT 1 FROM friendships WHERE player_low_id = ? AND player_high_id = ?').bind(lo, hi).first();
+  if (existing) return apiOk({ friend: await inviterView(), alreadyConnected: true });
+
+  const ts = nowIso();
+  // One transaction: consume the code only if still active, and add the friendship only if we consumed it.
+  const [upd] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE invites SET status = 'used', use_count = use_count + 1, used_by_player_id = ?, used_at = ?
+        WHERE id = ? AND status = 'active' AND expires_at > ?`
+    ).bind(me, ts, inv.id, ts),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO friendships (player_low_id, player_high_id, created_at)
+       SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM invites WHERE id = ? AND status = 'used' AND used_by_player_id = ?)`
+    ).bind(lo, hi, ts, inv.id, me),
+  ]);
+  if (!upd?.meta?.changes) {
+    // Someone else used it a moment ago.
+    return apiErr('invite_used', 'This code has already been used. Ask for a new one.', 410);
+  }
+  return apiOk({ friend: await inviterView(), alreadyConnected: false });
+}
+
+// ── POST /api/invites/:code/revoke ───────────────────────────────
+async function apiRevokeInvite(env, auth, rawCode) {
+  const code = normaliseInviteCode(rawCode);
+  if (!code) return apiErr('invite_not_found', 'Invite not found.', 404);
+  const res = await env.DB.prepare(
+    `UPDATE invites SET status = 'revoked', revoked_at = ?
+      WHERE code = ? AND status = 'active' AND created_by_player_id = ?`
+  ).bind(nowIso(), code, auth.player.id).run();
+  if (!res.meta?.changes) return apiErr('invite_not_found', 'Invite not found.', 404);
+  return apiOk({ revoked: true });
+}
+
+// ── GET /api/friends ─────────────────────────────────────────────
+async function apiListFriends(env, auth) {
+  const me = auth.player.id;
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.display_name, p.handicap_index, f.created_at AS since
+       FROM friendships f
+       JOIN players p ON p.id = CASE WHEN f.player_low_id = ?1 THEN f.player_high_id ELSE f.player_low_id END
+      WHERE (f.player_low_id = ?1 OR f.player_high_id = ?1) AND p.status = 'active'
+      ORDER BY p.display_name COLLATE NOCASE`
+  ).bind(me).all();
+  return apiOk({ friends: results.map(r => ({ ...publicPlayer(r), since: r.since })) });
+}
+
+// ── DELETE /api/friends/:playerId ────────────────────────────────
+async function apiRemoveFriend(env, auth, otherId) {
+  if (!/^[0-9a-f\-]{36}$/i.test(otherId)) return apiErr('not_found', 'Friend not found.', 404);
+  const [lo, hi] = friendPair(auth.player.id, otherId.toLowerCase());
+  await env.DB.prepare('DELETE FROM friendships WHERE player_low_id = ? AND player_high_id = ?').bind(lo, hi).run();
+  return apiOk({ removed: true });
 }

@@ -516,6 +516,7 @@ export async function friendsLoad(userId) {
       isGuestTable:           p.isGuest    ?? false,
       cfProfileId:            p.cfProfileId ?? null,
       cfAlias:                p.cfAlias    ?? null,
+      cloudPlayerId:          p.cloudPlayerId ?? null,
     }));
 }
 
@@ -535,7 +536,7 @@ export async function friendRemove(friendshipId) {
 // ================================================================
 
 export async function guestProfileCreate(userId, guestData) {
-  const { first_name, last_name, hcp, home_course_id, home_course_handicaps, cfProfileId, cfAlias } = guestData;
+  const { first_name, last_name, hcp, home_course_id, home_course_handicaps, cfProfileId, cfAlias, cloudPlayerId } = guestData;
   const id = crypto.randomUUID();
   await playersStore.put({
     id,
@@ -551,6 +552,7 @@ export async function guestProfileCreate(userId, guestData) {
     playCount:    0,
     cfProfileId:  cfProfileId ?? null,
     cfAlias:      cfAlias     ?? null,
+    cloudPlayerId: cloudPlayerId ?? null,
     createdAt:    now(),
     updatedAt:    now(),
   });
@@ -560,7 +562,7 @@ export async function guestProfileCreate(userId, guestData) {
 export async function guestProfileUpdate(guestId, data) {
   const existing = await playersStore.get(guestId);
   if (!existing) throw new Error('Player not found: ' + guestId);
-  const { first_name, last_name, hcp, email, home_course_id, home_course_handicaps, cfProfileId, cfAlias } = data;
+  const { first_name, last_name, hcp, email, home_course_id, home_course_handicaps, cfProfileId, cfAlias, cloudPlayerId } = data;
   await playersStore.put({
     ...existing,
     firstName:    first_name?.trim()    ?? existing.firstName,
@@ -572,6 +574,7 @@ export async function guestProfileUpdate(guestId, data) {
     teeHandicaps: home_course_handicaps ?? existing.teeHandicaps,
     cfProfileId:  cfProfileId  ?? existing.cfProfileId  ?? null,
     cfAlias:      cfAlias      ?? existing.cfAlias      ?? null,
+    cloudPlayerId: cloudPlayerId ?? existing.cloudPlayerId ?? null,
     updatedAt:    now(),
   });
 }
