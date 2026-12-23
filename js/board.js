@@ -14,8 +14,8 @@
 import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
   usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed,
-  combinedScoreUsesNet, best2Counting, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole,
-} from '../scoring.js?v=20261223j';
+  combinedScoreUsesNet, best2Counting, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState,
+} from '../scoring.js?v=20261223n';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = a => a.reduce((t, v) => t + (v ?? 0), 0);
@@ -175,6 +175,18 @@ const VIEWS = {
       right: { label: 'Wolf', cell: e => (e.open ? `${tag[e.wolf]} ?` : `${tag[e.wolf]}${e.lone ? ' alone' : ''}`) },
       cell: (e, pi) => ({ v: e.holePts[pi], pickup: false, text: `${e.holePts[pi]}${e.pickups?.[pi] ? '<sup>P</sup>' : ''}`, win: e.holePts[pi] > 0 }),
       legend: `Points. Shaded = won the hole. Alone = Lone Wolf.${now ? ` Next Wolf: ${first(now.wolf)}.` : ''}`,
+    };
+  },
+
+  // Net scores, with where the game stood after each hole on the right
+  rowan(gs, { first }) {
+    const { solo } = rowanBefore(gs), tag = shortInitials(gs.names), two = gs.rowanTwoUp;
+    const cols = playerCols(gs, first, rowanScores(gs), { show: n => (solo == null ? (two ? String(n) : 'AS') : n ? `${n} UP` : '–') });
+    const order = cols.map(c => c.key.player);
+    return {
+      cols, right: { label: 'State', cell: e => rowanState(e, tag, two, order) },
+      cell: (e, pi) => ({ v: net(e, pi), pickup: e.pickups?.[pi], win: e.winners.includes(pi) }),
+      legend: `${gs.rowanGross ? 'Gross' : 'Net'} scores. Shaded = won the hole. State = who is ahead after it${two ? ', or points in the order shown' : ''}.`,
     };
   },
 
@@ -377,6 +389,18 @@ export function holeDetail(gs, h, names) {
       return {
         name: names.first(i) + (role ? `, ${role}` : ''), on: !!e && e.holePts[i] > 0, value: e ? pts(e.holePts[i]) : '',
         sub: e ? work(e.grosses[i], extra, null, e.pickups?.[i]) : extra ? `Gets ${shots(extra)}` : 'No shots here',
+      };
+    });
+  }
+
+  // Rowan: the solo player first, then the two against them
+  if (fmt === 'rowan') {
+    const { solo } = rowanBefore(gs, h), known = h <= gs.log.length && solo != null;
+    return (known ? [solo, ...[0, 1, 2].filter(i => i !== solo)] : [0, 1, 2]).map(i => {
+      const extra = shotsOnHole(gs, i, h);
+      return {
+        name: names.first(i) + (known && i === solo ? ', on their own' : ''), on: !!e?.winners.includes(i), value: e ? String(e.nets[i]) : '',
+        sub: e ? work(e.grosses[i], extra, null, e.pickups?.[i]) + (e.counted?.includes(i) ? '. Counts' : '') : extra ? `Gets ${shots(extra)}` : 'No shots here',
       };
     });
   }
