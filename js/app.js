@@ -52,7 +52,7 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261021a';
+} from '../provider.js?v=20261223b';
 
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
@@ -67,6 +67,11 @@ import {
   combinedScoreUsesNet,
 } from '../scoring.js?v=20261223c';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
+import {
+  ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
+  acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
+  inviteFromLocation, setPendingInvite, takePendingInvite,
+} from './cloud.js?v=20261223b';
 
 
 // ================================================================
@@ -1358,6 +1363,284 @@ window.openShareProfileModal = openShareProfileModal;
 window.openAddFriendByCodeModal = openAddFriendByCodeModal;
 
 // ================================================================
+// CLOUD IDENTITY + FRIEND INVITES (Phase 1, js/cloud.js)
+// Local-first: every step here is best-effort and never blocks play.
+// ================================================================
+
+function _myDisplayName() {
+  return currentProfile
+    ? `${currentProfile.first_name ?? ''} ${currentProfile.last_name ?? ''}`.trim()
+    : '';
+}
+
+function _cloudToast(msg, ok = true) {
+  const t = document.createElement('div');
+  t.textContent = msg;
+  t.setAttribute('role', 'status');
+  t.style.cssText = `position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:${ok ? 'var(--green)' : 'var(--red,#c53030)'};color:#fff;padding:0.65rem 1.25rem;border-radius:20px;font-weight:800;font-size:0.9rem;z-index:10000;pointer-events:none;max-width:90vw;text-align:center;`;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2800);
+}
+
+/**
+ * Ensure a cloud identity exists (silent migration of an existing local
+ * profile), push name/handicap, pull cloud friends, then show any invite
+ * that arrived by link. Safe to call repeatedly.
+ */
+let _cloudStartupRunning = null;
+function _cloudStartup() {
+  if (_cloudStartupRunning) return _cloudStartupRunning;
+  _cloudStartupRunning = (async () => {
+    try {
+      const name = _myDisplayName();
+      if (!name) return; // no local profile yet — a pending invite waits until one is made
+      const hcp = currentProfile?.hcp ?? null;
+      const id = await ensureCloudIdentity({
+        displayName: name,
+        handicapIndex: hcp,
+        legacyAlias: _cfProfileLoad()?.alias ?? null,
+      });
+      if (id) {
+        await syncCloudProfile({ displayName: name, handicapIndex: hcp });
+        await _syncCloudFriends().catch(e => console.warn('[cloud] friends sync:', e.code ?? e.message));
+      }
+      const pending = takePendingInvite();
+      if (pending?.code) await openInviteConfirm(pending.code, { fromLink: true });
+    } catch (e) {
+      console.warn('[cloud] startup:', e.code ?? e.message);
+    }
+  })().finally(() => { _cloudStartupRunning = null; });
+  return _cloudStartupRunning;
+}
+
+function _splitName(raw) {
+  const parts = (raw ?? '').trim().split(/\s+/).filter(Boolean);
+  return { first_name: parts[0] ?? null, last_name: parts.slice(1).join(' ') || null };
+}
+
+/** Store or refresh one cloud friend in the local players list. Returns true if newly added. */
+async function _upsertCloudFriend(cf) {
+  if (!cf?.id) return false;
+  const uid = currentUser?.id ?? null;
+  let linked = allFriends.find(f => f.cloudPlayerId === cf.id);
+  if (!linked) {
+    // Link an existing local player with exactly the same name rather than duplicating them.
+    const want = (cf.displayName ?? '').trim().toLowerCase();
+    linked = allFriends.find(f => !f.cloudPlayerId && f.profileId && (f.name ?? '').trim().toLowerCase() === want);
+  }
+  if (linked?.profileId) {
+    const nameChanged = (linked.name ?? '').trim() !== (cf.displayName ?? '').trim();
+    const hcpChanged  = cf.handicapIndex != null && cf.handicapIndex !== linked.hcp;
+    if (nameChanged || hcpChanged || !linked.cloudPlayerId) {
+      await guestProfileUpdate(linked.profileId, {
+        ...(nameChanged ? _splitName(cf.displayName) : {}),
+        hcp: hcpChanged ? cf.handicapIndex : undefined,
+        cloudPlayerId: cf.id,
+      });
+    }
+    return false;
+  }
+  await guestProfileCreate(uid, { ..._splitName(cf.displayName), name: cf.displayName, hcp: cf.handicapIndex ?? null, cloudPlayerId: cf.id });
+  return true;
+}
+
+async function _syncCloudFriends() {
+  if (!cloudIdentity()) return;
+  const friends = await listCloudFriends();
+  const added = [];
+  for (const cf of friends) {
+    if (await _upsertCloudFriend(cf)) added.push(cf.displayName);
+    allFriends = await friendsLoad(currentUser?.id ?? null);
+  }
+  if (added.length) {
+    _cloudToast(`✅ Friend added: ${added.join(', ')}`);
+    if (document.getElementById('screen-friends')?.classList.contains('active')) renderFriendsList().catch(() => {});
+  }
+}
+
+// ── Invite modal: QR + share link + code, and "enter a code" ─────
+let _fiInvite = null;
+
+function _fiSetStatus(msg) {
+  const el = document.getElementById('fi-status');
+  if (el) el.textContent = msg ?? '';
+}
+
+function _fiExpiryText(iso) {
+  const ms = Date.parse(iso) - Date.now();
+  if (!(ms > 0)) return 'Expired';
+  const h = Math.floor(ms / 3600000);
+  if (h >= 1) return `Works for the next ${h} hour${h === 1 ? '' : 's'}, once`;
+  return `Works for the next ${Math.max(1, Math.round(ms / 60000))} min, once`;
+}
+
+async function _fiRender(inv) {
+  _fiInvite = inv;
+  const qrEl = document.getElementById('fi-qr');
+  document.getElementById('fi-code').textContent = inv ? inv.code : '······';
+  document.getElementById('fi-expiry').textContent = inv ? _fiExpiryText(inv.expiresAt) : '';
+  ['btn-fi-share', 'btn-fi-copy', 'btn-fi-new'].forEach(id => {
+    const b = document.getElementById(id); if (b) b.disabled = !inv;
+  });
+  if (!inv) { if (qrEl) qrEl.textContent = '…'; return; }
+  try {
+    const qr  = await getQRMod();
+    // The QR holds only the short link — never names, ids or tokens.
+    const svg = await qr.toSVG(inv.url, { errorCorrectionLevel: 'M', margin: 2, width: 220, color: { dark: '#000000', light: '#ffffff' } });
+    if (qrEl && _fiInvite === inv) qrEl.innerHTML = svg;
+  } catch {
+    if (qrEl) qrEl.textContent = 'QR unavailable — share the link or code instead';
+  }
+}
+
+async function _fiLoad({ fresh = false } = {}) {
+  _fiSetStatus(fresh ? 'Making a new code…' : 'Getting your code…');
+  try {
+    if (!cloudIdentity()) {
+      await ensureCloudIdentity({ displayName: _myDisplayName(), handicapIndex: currentProfile?.hcp ?? null, legacyAlias: _cfProfileLoad()?.alias ?? null });
+    }
+    if (!cloudIdentity()) {
+      await _fiRender(null);
+      _fiSetStatus(_myDisplayName() ? "Couldn't connect. Check your signal and try again." : 'Set up your profile first.');
+      return;
+    }
+    await _fiRender(await createFriendInvite({ fresh }));
+    _fiSetStatus('');
+  } catch (e) {
+    await _fiRender(null);
+    _fiSetStatus(e.message || "Couldn't connect. Check your signal and try again.");
+  }
+}
+
+function openFriendInviteModal() {
+  const modal = document.getElementById('modal-friend-invite');
+  if (!modal) return;
+  if (!modal._wired) {
+    modal._wired = true;
+    const close = () => modal.classList.remove('open');
+    document.getElementById('btn-fi-close')?.addEventListener('click', close);
+    modal.addEventListener('click', e => { if (e.target === modal) close(); });
+
+    document.getElementById('btn-fi-share')?.addEventListener('click', async () => {
+      if (!_fiInvite) return;
+      const text = `Connect with me on Leaderboard — tap the link, or enter code ${_fiInvite.code} in Friends → Add Friend.`;
+      try {
+        if (navigator.share) { await navigator.share({ title: 'Leaderboard', text, url: _fiInvite.url }); return; }
+      } catch (e) { if (e?.name === 'AbortError') return; }
+      try { await navigator.clipboard.writeText(`${text}\n${_fiInvite.url}`); _fiSetStatus('Link copied — paste it into a message.'); }
+      catch { prompt('Copy this link:', _fiInvite.url); }
+    });
+    document.getElementById('btn-fi-copy')?.addEventListener('click', async () => {
+      if (!_fiInvite) return;
+      try { await navigator.clipboard.writeText(_fiInvite.code); _fiSetStatus('Code copied.'); }
+      catch { prompt('Your code:', _fiInvite.code); }
+    });
+    document.getElementById('btn-fi-new')?.addEventListener('click', () => _fiLoad({ fresh: true }));
+
+    const input = document.getElementById('fi-enter-code');
+    const go    = document.getElementById('btn-fi-enter');
+    const st    = document.getElementById('fi-enter-status');
+    input?.addEventListener('input', () => {
+      input.value = input.value.toUpperCase().replace(/[^A-Z0-9 \-]/g, '');
+      go.disabled = !normaliseInviteCode(input.value);
+      if (st) st.textContent = '';
+    });
+    const submit = async () => {
+      const code = normaliseInviteCode(input.value);
+      if (!code) { if (st) st.textContent = 'Codes are 6 letters and numbers, like K7P4QX.'; return; }
+      go.disabled = true;
+      const ok = await openInviteConfirm(code, { statusEl: st });
+      go.disabled = false;
+      if (ok) input.value = '';
+    };
+    go?.addEventListener('click', submit);
+    input?.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+    document.getElementById('btn-fi-old-swap')?.addEventListener('click', () => { close(); openSwapFriendCodesModal(); });
+  }
+  const input = document.getElementById('fi-enter-code');
+  if (input) input.value = '';
+  const st = document.getElementById('fi-enter-status');
+  if (st) st.textContent = '';
+  document.getElementById('btn-fi-enter').disabled = true;
+  modal.classList.add('open');
+  _fiLoad();
+}
+
+// ── Confirm screen for a friend invite (link or typed code) ──────
+/**
+ * Resolve a code and show "X wants to connect" with Accept / Not now.
+ * Nothing irreversible happens until Accept is tapped.
+ * Returns true once the confirm screen is shown.
+ */
+async function openInviteConfirm(code, { fromLink = false, statusEl = null } = {}) {
+  const say = msg => { if (statusEl) statusEl.textContent = msg; else _cloudToast(msg, false); };
+  if (statusEl) statusEl.textContent = 'Looking up code…';
+  let info;
+  try {
+    info = await resolveInvite(code);
+  } catch (e) {
+    if (e.code === 'offline' && fromLink) setPendingInvite({ type: 'friend', code }); // retry next time we're online
+    say(e.message || "We couldn't find that code.");
+    return false;
+  }
+  if (statusEl) statusEl.textContent = '';
+
+  const modal  = document.getElementById('modal-invite-confirm');
+  const title  = document.getElementById('ic-title');
+  const sub    = document.getElementById('ic-sub');
+  const accept = document.getElementById('btn-ic-accept');
+  const cancel = document.getElementById('btn-ic-cancel');
+  const who    = info?.inviter?.displayName ?? 'A golfer';
+  const close  = () => modal.classList.remove('open');
+
+  title.textContent = `${who} wants to connect on Leaderboard`;
+  sub.textContent = '';
+  accept.disabled = false;
+  accept.style.display = '';
+  cancel.textContent = 'Not now';
+
+  if (info.isOwn) {
+    title.textContent = "That's your own code";
+    sub.textContent = 'Show it to your friend so they can scan it or type it in.';
+    accept.style.display = 'none';
+    cancel.textContent = 'OK';
+  } else if (info.alreadyConnected) {
+    title.textContent = `You're already connected with ${who}`;
+    accept.style.display = 'none';
+    cancel.textContent = 'OK';
+  } else {
+    sub.textContent = 'You’ll each appear in the other’s Friends list.';
+  }
+
+  accept.onclick = async () => {
+    accept.disabled = true;
+    accept.textContent = 'Connecting…';
+    try {
+      if (!cloudIdentity()) {
+        await ensureCloudIdentity({ displayName: _myDisplayName(), handicapIndex: currentProfile?.hcp ?? null, legacyAlias: _cfProfileLoad()?.alias ?? null });
+      }
+      const res = await acceptFriendInvite(code);
+      await _upsertCloudFriend(res.friend);
+      allFriends = await friendsLoad(currentUser?.id ?? null);
+      close();
+      _cloudToast(res.alreadyConnected ? `You're already connected with ${res.friend.displayName}` : `✅ You're now connected with ${res.friend.displayName}`);
+      document.getElementById('modal-friend-invite')?.classList.remove('open');
+      if (document.getElementById('screen-friends')?.classList.contains('active')) renderFriendsList().catch(() => {});
+    } catch (e) {
+      sub.textContent = e.message || "Couldn't connect. Try again.";
+      accept.disabled = false;
+    } finally {
+      accept.textContent = 'Accept';
+    }
+  };
+  cancel.onclick = close;
+  modal.onclick = e => { if (e.target === modal) close(); };
+  modal.classList.add('open');
+  return true;
+}
+window.openFriendInviteModal = openFriendInviteModal;
+
+// ================================================================
 // TOURNAMENT MODE
 // ================================================================
 
@@ -2349,6 +2632,16 @@ async function boot() {
   const groupParam  = params.get('group');
   const fromAlias   = params.get('from');
 
+  // /f/CODE or ?f=CODE — friend invite link; keep it until a profile exists, then confirm
+  const linkInvite = inviteFromLocation();
+  if (linkInvite) {
+    if (linkInvite.code) setPendingInvite(linkInvite);
+    const p2 = new URLSearchParams(window.location.search);
+    p2.delete('f');
+    const qs = p2.toString();
+    history.replaceState(null, '', '/' + (qs ? '?' + qs : '') + window.location.hash);
+  }
+
   // ?from=ALIAS — someone shared their friend link; store for after sign-in
   if (fromAlias) {
     try { sessionStorage.setItem('lb-from-alias', fromAlias.toUpperCase()); } catch {}
@@ -2539,6 +2832,7 @@ async function onSignedIn(user) {
               await profileSave({ ...currentProfile, hcp: newVal });
               currentProfile = await profileLoad(user.id);
               syncHcpToCF(newVal).catch(() => {});
+              _cloudStartup().catch(() => {});
               // ── Refresh header stat immediately ──────────────────
               const _hcpEl = document.getElementById('home-stat-hcp');
               if (_hcpEl) _hcpEl.textContent = currentProfile?.hcp != null ? fmtHandicap(currentProfile.hcp) : '--';
@@ -2568,6 +2862,8 @@ async function onSignedIn(user) {
     if (MULTI_USER) subscribeToGameInvites();
     // Ensure this device has a CF player profile (non-blocking)
     ensureCFProfile().catch(() => {});
+    // Cloud identity (silent migration), cloud friends, pending invite link (non-blocking)
+    _cloudStartup().catch(() => {});
 
     // Check for pending reverse-friend entries (added by the other person via swap)
     // Fire-and-forget: silently add any pending friends without blocking sign-in.
@@ -4606,8 +4902,8 @@ document.getElementById('btn-add-guest-friend')?.addEventListener('click', () =>
 });
 
 // Swap Friend Codes button
-document.getElementById('btn-swap-friend-codes')?.addEventListener('click', () => {
-  openSwapFriendCodesModal();
+document.getElementById('btn-friend-invite')?.addEventListener('click', () => {
+  openFriendInviteModal();
 });
 
 // Done button in the Add from Friends picker (players are added one at a time inside the picker)
@@ -15213,6 +15509,7 @@ document.getElementById('btn-save-profile')?.addEventListener('click', async () 
   try {
     await profileSave(profile);
     currentProfile = { ...currentProfile, ...profile };
+    _cloudStartup().catch(() => {});
     // ── Refresh header stat immediately ──────────────────────────
     const _hcpEl2 = document.getElementById('home-stat-hcp');
     if (_hcpEl2) _hcpEl2.textContent = currentProfile?.hcp != null ? fmtHandicap(currentProfile.hcp) : '--';
@@ -15491,6 +15788,8 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
       if (createForm) createForm.style.display = 'none';
       // Refresh home hero with the new name
       await showHome();
+      // Create the cloud identity and show any invite link that brought them here
+      _cloudStartup().catch(() => {});
     } catch (err) {
       alert('Could not save profile: ' + (err.message ?? err));
       if (btn) { btn.disabled = false; btn.textContent = 'Save Profile'; }
@@ -15720,6 +16019,9 @@ async function renderFriendsList() {
       const row = btn.closest('[data-fid]');
       const gid = row.dataset.gid;
       const fid = row.dataset.fid;
+      // A cloud-connected friend: end the cloud friendship too, so the next sync doesn't re-add them.
+      const cloudId = allFriends.find(x => x.profileId === gid)?.cloudPlayerId;
+      if (cloudId) removeCloudFriend(cloudId).catch(e => console.warn('[cloud] remove friend:', e.code));
       if (gid) {
         await guestProfileDelete(currentUser.id, gid, fid);
       } else {

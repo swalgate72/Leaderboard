@@ -72,11 +72,12 @@ const ESSENTIAL_URLS = [
   '/styles.css?v=20261223c',
   '/jsQR.min.js?v=1.4.0',
   '/js/app.js?v=20261223c',
+  '/js/cloud.js?v=20261223b',
   '/scoring.js?v=20261223c',
   '/game.js?v=20260704l',
   '/db.js?v=20261128a',
-  '/provider.js?v=20261021a',
-  '/local.js?v=20261128a',
+  '/provider.js?v=20261223b',
+  '/local.js?v=20261223b',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not
@@ -164,6 +165,14 @@ self.addEventListener('fetch', event => {
 
   // Never cache external origins (Cloudflare, Google Fonts, CDNs).
   if (url.origin !== self.location.origin) return;
+
+  // Friend invite short links (/f/CODE) → app shell with ?f=CODE. Works offline too,
+  // so the page never loads at /f/… where its relative asset paths would break.
+  const inviteMatch = url.pathname.match(/^\/f\/([A-Za-z0-9\-]{1,12})\/?$/);
+  if (inviteMatch && request.mode === 'navigate') {
+    event.respondWith(Response.redirect(new URL('/?f=' + encodeURIComponent(inviteMatch[1]), self.location.origin).href, 302));
+    return;
+  }
 
   // Never cache known passthrough paths.
   if (PASSTHROUGH_PREFIXES.some(prefix => url.pathname.startsWith(prefix))) return;
