@@ -27,3 +27,22 @@ until the Worker is updated.
 - Billing alerts: Manage account → Notifications → add a usage alert (spec §16.1).
 - Testing the Worker locally needs no Cloudflare account: `node tests/worker-api.test.mjs`
   (Node 22 or later).
+
+# Phase 2 — cloud backup and recovery codes
+
+Two steps, both in the Cloudflare dashboard, **before** merging the app PR.
+No new bucket or binding is needed: backups are stored in the same `leaderboard`
+D1 database (in chunks of up to 1 MB), behind functions that can move to R2 later.
+
+1. **Add the backup tables.** Storage & Databases → D1 SQL Database → `leaderboard` → Console.
+   Paste the whole of `cloudflare/migrations/0002_cloud_backup.sql` and run it (safe to run again).
+   Check: `SELECT version, name FROM schema_migrations;` should list `1 identity_invites` and `2 cloud_backup`.
+2. **Update the Worker code.** Workers & Pages → `leaderboardsync` → Edit code. Replace everything with
+   `cloudflare-worker.js` from this branch → Deploy. All earlier routes are unchanged.
+
+Then merge the PR. If the app goes live first, Profile shows "Backup failed" until step 2 is done;
+nothing is lost, because local data is never changed by a backup.
+
+What each player's backup costs: one row in `backups`, up to about a dozen rows in
+`backup_versions` (newest 5 plus the last one of each of the past 7 days), and their chunks.
+A typical backup is a few KB gzipped. The D1 free plan allows 500 MB per database.

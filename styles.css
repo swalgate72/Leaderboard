@@ -4284,3 +4284,23 @@ button.su-row { cursor: pointer; }
   .wolf-pick { min-height: 46px; }
   .wolf-alone { min-height: 46px; margin-top: 8px; }
 }
+
+/* ── Cloud backup card (Profile) ─────────────────────────────── */
+.cb-status { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; color: var(--text); line-height: 1.35; }
+.cb-status::before { content: ""; flex: 0 0 10px; height: 10px; border-radius: 50%; background: var(--text-muted); }
+.cb-status[data-tone="ok"]::before   { background: #1f9d55; }
+.cb-status[data-tone="warn"]::before { background: #d69e2e; }
+.cb-status[data-tone="bad"]::before  { background: #c53030; }
+.cb-status[data-tone="busy"]::before { background: var(--text-muted); }
+.cb-note { margin: 8px 0 12px; }
+.cb-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cb-recovery { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--mint-line); }
+.cb-recovery small { display: block; color: var(--text-muted); font-size: 12.5px; line-height: 1.4; margin-top: 2px; }
+.cb-advanced summary { cursor: pointer; font-weight: 700; color: var(--text-muted); font-size: 14px; }
+.cb-advanced[open] summary { margin-bottom: 8px; }
+.cb-msg { font-size: 13px; color: var(--text-muted); min-height: 1.2em; margin-top: 8px; text-align: center; }
+.cr-code, .rc-code { width: 100%; box-sizing: border-box; text-align: center; font-weight: 800; letter-spacing: 0.08em; font-size: 20px; }
+.cr-code { padding: 12px; border: 1.5px solid var(--mint-line); border-radius: 12px; background: var(--surface2, #fff); color: var(--text); text-transform: uppercase; }
+.rc-code { margin: 12px 0 14px; padding: 14px 8px; border-radius: 12px; background: var(--tint); color: var(--text); font-size: 22px; user-select: all; -webkit-user-select: all; }
+/* Restore and recovery sheets open from the first-visit screen too, so sit above it */
+#modal-cloud-restore, #modal-recovery-code { z-index: 10001; }
