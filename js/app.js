@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223l';
+window.APP_BUILD = '20261223n';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -69,10 +69,10 @@ import {
   isOwnBallPairs, isShamblePairs, isBestTwoTeam, usesFullHandicap, drivesUsed,
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
-} from '../scoring.js?v=20261223j';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223j';
-import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223j';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223l';
+} from '../scoring.js?v=20261223n';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223n';
+import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223n';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223n';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -10214,7 +10214,8 @@ async function recordHole() {
   if (_matchLead(gameState) != null) {
     const played = gameState.log.length;
     const total  = gameState.numHoles ?? 18;
-    if (matchPlayIsOver(_matchLead(gameState), played, total) && !gameState.matchDecided) {
+    // On the last hole the round summary says who won
+    if (played < total && matchPlayIsOver(_matchLead(gameState), played, total) && !gameState.matchDecided) {
       gameState.matchDecided = true;
       showMatchWonModal();
       // Persist state at match end
@@ -11312,7 +11313,7 @@ function _buildPlayerHolesHtml(gs, ent) {
   } else {
     title = names[pi] ?? 'Player';
     showPts = ['stableford','best2','split6','csm','shamble','wolf'].includes(fmt);
-    extraHdr = { rowan:'Hole', wolf:'Side', itc:'Chair', skins:'Skin', match:'Hole', betterball:'Hole', csm:'Hole', best2:'Counts', shamble:'Counts' }[fmt] ?? null;
+    extraHdr = { rowan:'Result', wolf:'Side', itc:'Chair', skins:'Skin', match:'Hole', betterball:'Hole', csm:'Hole', best2:'Counts', shamble:'Counts' }[fmt] ?? null;
   }
 
   const sgn = mySide === 0 ? 1 : -1;
@@ -12081,14 +12082,14 @@ function showMatchWonModal() {
     : (isPairs ? `${gameState.names[2]} & ${gameState.names[3]}` : gameState.names[1]);
   document.getElementById('mw-winner').textContent = winner;
   document.getElementById('mw-score').textContent  = left ? `${up}&${left}` : `${up} up`;
-  show('modal-match-won');
+  document.getElementById('modal-match-won').classList.add('open');
 }
 
 document.getElementById('mw-keep-playing')?.addEventListener('click', () => {
-  hide('modal-match-won'); renderScoreHeader(); renderHolePanel();
+  document.getElementById('modal-match-won').classList.remove('open'); renderScoreHeader(); renderHolePanel();
 });
 document.getElementById('mw-end-match')?.addEventListener('click', () => {
-  hide('modal-match-won'); showEndRound();
+  document.getElementById('modal-match-won').classList.remove('open'); showEndRound();
 });
 
 // ----------------------------------------------------------------
@@ -14173,7 +14174,7 @@ function drawScorecardToCanvas(canvas, state, title) {
   dispNames.forEach((nm, i) => {
     ctx.fillStyle = playerColors[i] ?? C.gold;
     ctx.font      = 'bold 14px Inter, Arial';
-    ctx.fillText(shortName(nm), PAD + i * 160, 76);
+    ctx.fillText(shortName(nm), PAD + i * Math.min(160, (totalW - PAD * 2) / dispNames.length), 76);
   });
 
   // ── Build column x positions ──────────────────────────────────────
@@ -16591,7 +16592,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223l';
+const APP_BUILD = '20261223n';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)

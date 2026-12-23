@@ -4328,5 +4328,7 @@ button.su-row { cursor: pointer; }
 .po-holes b { display: block; font-size: 18px; font-weight: 900; }
 .po-holes small { color: var(--text-muted); }
 .su-sheet .gi-card { margin-bottom: 0; }
+/* The score picker also opens from the play-off sheet, so sits above it */
+#modal-score-picker { z-index: 700; }
 #er-playoff .stack { margin-top: 11px; }
 @media (max-height: 700px) { .rowan-note { margin-bottom: 7px; padding: 6px 14px; } .rowan-vs { margin: -3px 0 4px; } }
