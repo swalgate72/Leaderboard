@@ -24,15 +24,30 @@ export {
 //   2      — Combined Score Match Play: the lower combined net wins the hole
 //   3      — rounds from the new setup carry their own options: pairTotals, scramblePairs,
 //            skinsCarry and skinsLast (a round without them scores as it did before)
-export const RULES_VERSION = 3;
+//   4      — Daytona and Shamble added; both are scored entirely in this file
+export const RULES_VERSION = 4;
 
 // Setup options that this file understands and the engine does not
-const OPTIONS = ['pairTotals', 'scramblePairs', 'skinsCarry', 'skinsLast'];
+const OPTIONS = [
+  'pairTotals', 'scramblePairs', 'skinsCarry', 'skinsLast',
+  'daytonaFlip', 'daytonaCap', 'daytonaGross',                 // birdie flip on/off, most a score can count as, gross not net
+  'shamblePairs', 'shambleCount', 'minDrives', 'relief',       // 2 vs 2, scores counted per pair, drives each, drop from the drive
+];
+
+// ── What kind of game a round is ─────────────────────────────────
+// Everyone plays their own ball, in two pairs: players 0+1 against 2+3
+export const isShamblePairs = state => state?.format === 'shamble' && state.shamblePairs === true;
+export const isOwnBallPairs = state => ['betterball', 'csm', 'daytona'].includes(state?.format) || isShamblePairs(state);
+// One team whose two best points scores count on each hole
+export const isBestTwoTeam  = state => state?.format === 'best2' || (state?.format === 'shamble' && !state.shamblePairs);
+// Shots come from the full playing handicap, not the difference from the lowest
+export const usesFullHandicap = format => ['stableford', 'stroke', 'best2', 'shamble'].includes(format);
 
 export function buildInitialState(opts) {
   const state = { ...engine.buildInitialState(opts), rulesVersion: RULES_VERSION };
   if (opts.format === 'texas' && opts.texasScoringFmt) state.texasScoringFmt = opts.texasScoringFmt; // the engine always starts on Stableford
   OPTIONS.forEach(k => { if (opts[k] != null) state[k] = opts[k]; });
+  if (OWN_SCORING[state.format]) return { ...state, ...OWN_SCORING[state.format].start(state) };
   const mode = pairTotalsMode(state) ?? (isScramblePairTotals(state) ? state.texasScoringFmt : null);
   if (mode) state[mode === 'stroke' ? 'teamNets' : 'teamPts'] = [0, 0];
   return state;
@@ -53,9 +68,10 @@ export function isScramblePairTotals(state) {
   return state?.format === 'texas' && state.scramblePairs === true && state.texasScoringFmt !== 'match';
 }
 
-// Better Ball or Combined Score scored on running totals rather than holes won:
-// 'stableford', 'stroke', or null for match play.
+// Two own-ball pairs scored on running totals rather than holes won:
+// 'stableford' (points), 'stroke', or null for match play.
 export function pairTotalsMode(state) {
+  if (state?.format === 'daytona' || isShamblePairs(state)) return 'stableford';
   if (!state?.pairTotals || !['betterball', 'csm'].includes(state.format)) return null;
   return ['stableford', 'stroke'].includes(state.teamScoringMode) ? state.teamScoringMode : null;
 }
@@ -157,8 +173,109 @@ function applySkinsOptions(state) {
 
 const applyRules = state => applySkinsOptions(applyPairTotals(applyCombinedNet(state)));
 
+// ================================================================
+// DAYTONA AND SHAMBLE
+// The engine does not know these games. Each has start() for a new round's totals and
+// hole() for everything about one hole; the totals are always rebuilt from the log.
+// ================================================================
+const SIDES = [[0, 1], [2, 3]];
+
+// Two scores side by side as one number: lower first, unless only one is in double figures,
+// which then goes first. 4 and 5 are 45; 10 and 4 are 104.
+export function daytonaDigits(a, b) {
+  const lo = Math.max(0, Math.min(a, b)), hi = Math.max(0, a, b);
+  return hi >= 10 && lo < 10 ? [hi, lo] : [lo, hi];
+}
+const joined = digits => Number(digits.join(''));
+
+function daytonaHole(state, grosses, si, par) {
+  const extras  = state.names.map((_, i) => engine.strokesOnHole(state.matchHandicaps?.[i] ?? 0, si));
+  const nets    = extras.map((x, i) => grosses[i] - x);
+  const counts  = nets.map(n => (state.daytonaCap ? Math.min(n, state.daytonaCap) : n));
+  const birdies = state.names.map((_, i) => grosses[i] < par);
+  const digits  = SIDES.map(([a, b]) => daytonaDigits(counts[a], counts[b]));
+  const before  = digits.map(joined);
+  // One pair with a gross birdie, the other without: the other pair's two single figures swap
+  const made = SIDES.map(two => two.some(i => birdies[i]));
+  let flipped = null;
+  if (state.daytonaFlip !== false && made[0] !== made[1]) {
+    const other = made[0] ? 1 : 0, [x, y] = digits[other];
+    if (x < 10 && y < 10 && x !== y) { digits[other] = [y, x]; flipped = other; }
+  }
+  const numbers = digits.map(joined), gap = Math.abs(numbers[0] - numbers[1]);
+  const result = Math.sign(numbers[1] - numbers[0]) || 0;
+  return {
+    extras, nets, counts, birdies, flipped, numbersBefore: before, sideScores: numbers, result,
+    holePtsA: result > 0 ? gap : 0, holePtsB: result < 0 ? gap : 0,
+  };
+}
+
+// grosses: one score per player, then whose drive was used for each team (-1 = not recorded)
+function shambleHole(state, grosses, si, par) {
+  const n = state.names.length, pairs = isShamblePairs(state);
+  const extras  = state.names.map((_, i) => engine.indivStrokesOnHole(state.playingHandicaps?.[i] ?? 0, si));
+  const nets    = extras.map((x, i) => grosses[i] - x);
+  const holePts = extras.map((x, i) => engine.stablefordPoints(grosses[i], x, par));
+  const drives  = (pairs ? [0, 1] : [0]).map(t => grosses[n + t] ?? -1);
+  const own = { extras, nets, holePts, drives };
+  if (!pairs) {
+    const counted = best2Counting(holePts);
+    return { ...own, counted, holeB2: counted.reduce((t, i) => t + holePts[i], 0) };
+  }
+  // Best 1 on equal points counts the first partner, so one score is marked in each pair
+  const counted = SIDES.flatMap(([a, b]) => (state.shambleCount === 2 ? [a, b] : [holePts[b] > holePts[a] ? b : a]));
+  const sideScores = SIDES.map(two => two.reduce((t, i) => t + (counted.includes(i) ? holePts[i] : 0), 0));
+  return { ...own, counted, sideScores, result: Math.sign(sideScores[0] - sideScores[1]) || 0, holePtsA: sideScores[0], holePtsB: sideScores[1] };
+}
+
+const OWN_SCORING = {
+  daytona: { start: () => ({ teamScoringMode: 'stableford', teamPts: [0, 0] }), hole: daytonaHole },
+  shamble: {
+    start: s => ({ totals: s.names.map(() => 0), ...(isShamblePairs(s) ? { teamScoringMode: 'stableford', teamPts: [0, 0] } : { groupTotal: 0 }) }),
+    hole: shambleHole,
+  },
+};
+
+// Shamble: how many times each player's drive has been used so far
+export function drivesUsed(state) {
+  return state.names.map((_, i) => (state.log ?? []).filter(e => e.drives?.includes(i)).length);
+}
+
+function addOwnHole(state, grosses) {
+  const h = state.hole, si = state.si[h], par = state.par[h];
+  const entry = { h1: h + 1 + (state.holeOffset ?? 0), hIdx: h, si, par, grosses: [...grosses], ...OWN_SCORING[state.format].hole(state, grosses, si, par) };
+  const next = { ...state, hole: h + 1 };
+  if (state.teamPts)            entry.teamPtsAfter    = next.teamPts    = [state.teamPts[0] + entry.holePtsA, state.teamPts[1] + entry.holePtsB];
+  if (state.totals)             entry.totalsAfter     = next.totals     = state.totals.map((t, i) => t + entry.holePts[i]);
+  if (state.groupTotal != null) entry.groupTotalAfter = next.groupTotal = state.groupTotal + entry.holeB2;
+  next.log = [...state.log, entry];
+  return next;
+}
+
+// Change one hole and play the whole round through again, keeping what the scorer noted on each hole.
+function editOwnHole(state, holeIdx, newGrosses) {
+  const fresh = { ...state, ...OWN_SCORING[state.format].start(state), log: [], hole: 0 };
+  return state.log.reduce((s, was, i) => {
+    const out = addOwnHole(s, i === holeIdx ? newGrosses : was.grosses);
+    ['ldResult', 'ntpResult', 'pickups'].forEach(k => { if (was[k]) out.log[i][k] = was[k]; });
+    return out;
+  }, fresh);
+}
+
+function ownScorecardRows(state) {
+  return state.log.map(e => ({
+    holeDisplay: e.h1, par: e.par, si: e.si, matchStr: null,
+    players: state.names.map((_, i) => ({
+      gross: e.grosses[i], extras: e.extras[i], net: e.nets[i], pts: e.holePts?.[i],
+      isBest: e.counted?.includes(i) ?? false, pickup: e.pickups?.[i] ?? false,
+    })),
+    extra: e.sideScores ? e.sideScores.join('–') : `Best 2: ${e.holeB2} pts`,
+  }));
+}
+
 // Rows for the shared scorecard. A 2 vs 2 Scramble has a score per pair, like Foursomes.
 export function buildScorecardRows(state) {
+  if (OWN_SCORING[state.format]) return ownScorecardRows(state);
   const pairs = state.format === 'texas' && (state.texasScoringFmt === 'match' || isScramblePairTotals(state));
   const rows  = engine.buildScorecardRows(pairs ? { ...state, format: 'foursomes' } : state);
   if (pairTotalsMode(state) || isScramblePairTotals(state)) rows.forEach(r => { r.matchStr = null; });
@@ -171,6 +288,7 @@ export function buildScorecardRows(state) {
 }
 
 export function processHole(state, grosses) {
+  if (OWN_SCORING[state.format]) return addOwnHole(state, grosses);
   return applyRules(withRules(state, s => engine.processHole(s, grosses)));
 }
 
@@ -189,6 +307,7 @@ function zeroTeamTotals(state) {
 
 export function editHole(state, holeIdx, newGrosses) {
   if (!state.log?.[holeIdx]) return state;
+  if (OWN_SCORING[state.format]) return editOwnHole(state, holeIdx, newGrosses);
   return applyRules(withRules(state, s => engine.editHole(zeroTeamTotals(s), holeIdx, newGrosses)));
 }
 
@@ -216,9 +335,10 @@ const roundHalfUp = n => Math.round(n + 1e-9) || 0;
 //   format  engine format; mode 'stableford' | 'stroke' | 'match' for pairs and scrambles
 //   from    each player's course handicap (or index), unrounded, pairs in order
 //   pct     allowance; method the Scramble team handicap; twoTeams for 2 vs 2 Scramble
+//   gross   gross scores are compared, so everyone plays off nothing
 // Returns playing (one per player) and units: who receives shots together, their playing
 // handicap, and the shots they get. relative = shots are the difference from the lowest.
-export function roundHandicaps({ format, mode, from, pct = 100, method = 'average', twoTeams = false }) {
+export function roundHandicaps({ format, mode, from, pct = 100, method = 'average', twoTeams = false, gross = false }) {
   const whole = from.map(roundHalfUp);
   const everyone = from.map((_, i) => i);
   const units = (groups, hcps, relative) => {
@@ -242,8 +362,8 @@ export function roundHandicaps({ format, mode, from, pct = 100, method = 'averag
     return { playing: whole, relative, team: true, units: units(sides, hcps, relative) };
   }
 
-  const playing  = from.map(h => roundHalfUp(h * pct / 100));
-  const relative = ['match', 'skins', 'itc', 'split6'].includes(format) || (['betterball', 'csm'].includes(format) && mode === 'match');
+  const playing  = from.map(h => (gross ? 0 : roundHalfUp(h * pct / 100)));
+  const relative = ['match', 'skins', 'itc', 'split6', 'daytona'].includes(format) || (['betterball', 'csm'].includes(format) && mode === 'match');
   return { playing, relative, team: false, units: units(everyone.map(i => [i]), playing, relative) };
 }
 

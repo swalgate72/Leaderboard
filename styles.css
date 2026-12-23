@@ -3636,8 +3636,28 @@ html.light .holes-btn.active {
 .pair-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 14px; font-size: 14px; font-weight: 900; }
 .pair-total { flex: none; font-size: 12px; font-weight: 800; color: var(--text-muted); }
 .pair-card.is-winning, .gi-card.is-winning { border-color: var(--mint-line); }
-.pair-card.is-winning .pair-head, .gi-card.is-winning { background: var(--mint); }
+.pair-card.is-winning .pair-head { background: var(--mint); }
+.gi-card.is-winning { background: var(--tint); }
 .pair-card.is-winning .pair-total { color: var(--accent); }
+
+/* Daytona: the pair's number under its two scores. Shamble: whose drive, above them. */
+.pair-number { display: flex; align-items: center; justify-content: flex-end; gap: 9px; min-height: 46px; padding: 5px 16px 6px 14px; border-top: 1px solid var(--border); }
+.pair-number span { flex: 1; font-size: 12px; font-weight: 700; line-height: 1.35; color: var(--text-muted); }
+.pair-number s { font-size: 17px; font-weight: 800; color: var(--text-muted); }
+.pair-number b { font-size: 29px; font-weight: 900; letter-spacing: -1px; line-height: 1; }
+.pair-drive { padding: 0 10px 9px 14px; }
+.pair-drive .drive-head { margin-top: 0; }
+.pair-card.has-drive .pair-head { padding: 7px 14px 4px; }
+.pair-card.has-drive .drive-head { margin-bottom: 4px; }
+.pair-card.has-drive .drive-btn { padding: 6px 4px; }
+.pair-card.has-drive .pair-drive { padding-bottom: 6px; }
+.pair-card.has-drive .gi-card { padding-top: 5px; padding-bottom: 5px; }
+.pair-card.has-drive .gi-arr { min-height: 46px; }
+.pair-card.has-drive .gi-num b { font-size: 30px; }
+.pair-card.has-drive .gi-tag { margin-top: 3px; }
+.team-drive { margin-bottom: 10px; }
+.team-drive .drive-head { margin: 0 3px 6px; }
+.team-drive .drive-row { margin-right: 0; }
 
 /* Whose drive? */
 .drive-head { display: flex; justify-content: space-between; gap: 8px; margin: 11px 4px 6px 0; font-size: 12px; font-weight: 800; }
@@ -3969,6 +3989,7 @@ button.hb-h:not(:disabled) { cursor: pointer; }
 .hb-p small { min-width: 13px; font-size: 10px; font-weight: 500; text-align: left; color: var(--text-muted); }
 .hb-c i { display: grid; place-items: center; width: calc(100% - 10px); max-width: 76px; height: calc(100% - 3px); border-radius: 7px; font-style: normal; }
 .hb-c i sup { position: absolute; margin: -7px 0 0 17px; font-size: 8px; color: var(--text-muted); }
+.hb-c i sup.is-flip { margin-left: 28px; font-weight: 800; }
 .hb-c.is-win i { background: var(--lime); font-weight: 900; color: var(--ink); }
 .hb-c.is-drop i { font-weight: 500; color: var(--text-muted); }
 .hb-c.is-empty { color: var(--border2); }
@@ -4124,6 +4145,13 @@ button.su-row { cursor: pointer; }
 .su-toggle i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
 .su-toggle[aria-checked="true"] i { background: var(--accent); }
 .su-toggle[aria-checked="true"] i::after { transform: translateX(20px); }
+.su-card > .su-toggle { padding: 11px 0; border-width: 0; background: none; }
+.su-card > .su-toggle + .su-toggle { border-top-width: 1px; }
+.su-gap { margin-top: 12px; }
+.su-count { flex: none; display: grid; grid-template-columns: 44px 40px 44px; align-items: center; text-align: center; }
+.su-count b { font-size: 21px; font-weight: 900; }
+.su-count button { height: 44px; border: 0; border-radius: 13px; background: var(--mint); color: var(--accent); font: 900 22px/1 var(--font-ui); cursor: pointer; }
+.su-count button:disabled { background: #e8eee9; color: #93a69a; cursor: default; }
 .su-table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
 .su-table th, .su-table td { padding: 9px 0 9px 6px; border-top: 1px solid var(--border); text-align: right; font-weight: 400; }
 .su-table th:first-child { padding-left: 0; text-align: left; font-weight: 700; overflow-wrap: anywhere; }

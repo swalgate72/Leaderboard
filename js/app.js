@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223f';
+window.APP_BUILD = '20261223g';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -66,10 +66,11 @@ import {
   gpsDistanceYards, buildSideCompResults,
   combinedScoreUsesNet, best2Counting, split6Totals,
   pairTotalsMode, isScramblePairTotals,
-} from '../scoring.js?v=20261223f';
-import { boardModel, boardHtml, holeDetail } from './board.js?v=20261223f';
-import { gameById, gameOfRound } from './formats.js?v=20261223f';
-import { createSetup, openRules, settingsLine } from './setup.js?v=20261223f';
+  isOwnBallPairs, isShamblePairs, isBestTwoTeam, usesFullHandicap, drivesUsed,
+} from '../scoring.js?v=20261223g';
+import { boardModel, boardHtml, holeDetail } from './board.js?v=20261223g';
+import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223g';
+import { createSetup, openRules, settingsLine } from './setup.js?v=20261223g';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -547,7 +548,7 @@ async function pushScoresToCloud(btn) {
         const log      = gs.log ?? [];
         const grosses  = log.map(e => e.grosses?.[pi] ?? 0);
         const nets     = log.map(e => e.nets?.[pi] ?? e.grosses?.[pi] ?? 0);
-        const pts      = log.reduce((sum, e) => sum + (e.holePts?.[pi] ?? e.sbPts?.[pi] ?? 0), 0);
+        const pts      = log.reduce((sum, e) => sum + (e.holePts?.[pi] ?? e.sbPts?.[pi] ?? (gs.format === 'daytona' ? (pi < 2 ? e.holePtsA : e.holePtsB) : 0)), 0);
         const grossTot = grosses.reduce((s, v) => s + v, 0);
         const netTot   = nets.reduce((s, v) => s + v, 0);
         const holesPlayed = log.length; // one entry per hole logged
@@ -2507,7 +2508,7 @@ function holeRange(holes) {
   return                         { offset: 0,  count: 18 };
 }
 
-const _LOCAL_FORMAT_LABELS = { groupscramble: 'Group Scramble' };
+const _LOCAL_FORMAT_LABELS = { groupscramble: 'Group Scramble', daytona: 'Daytona', shamble: 'Shamble' };
 function fmtLabel(fmt) { return FORMAT_LABELS[fmt] ?? _LOCAL_FORMAT_LABELS[fmt] ?? fmt; }
 
 // Small inline cowboy hat icon for Texas Scramble labels (text-height, inline)
@@ -3401,7 +3402,7 @@ function openRoundRules(gs) {
   if (!game) return;
   const holes = (gs.numHoles ?? 18) === 18 ? '18 holes' : gs.holeOffset ? 'Back 9' : 'Front 9';
   const mode  = !game.modes ? null : gs.format === 'groupscramble' ? 'stableford' : _teamModeOf(gs);
-  openRules(game, settingsLine({ game, holes, mode, ...(gs.casual ? { pct: gs.allowancePct, basis: gs.hcpBasis, method: gs.texasMode, carry: gs.skinsCarry, last: gs.skinsLast } : {}) }));
+  openRules(game, settingsLine({ game, holes, mode, ...(gs.casual ? { pct: gs.allowancePct, basis: gs.hcpBasis, method: gs.texasMode, carry: gs.skinsCarry, last: gs.skinsLast, ...choicesOf(gs) } : {}) }));
 }
 document.getElementById('btn-game-rules')?.addEventListener('click', () => openRoundRules(gameState));
 
@@ -7484,7 +7485,7 @@ function _standing(gs) {
     const side = (stroke ? a < b : a > b) ? 0 : 1;
     return { title: `${_sideName(gs, side)} ${done ? 'won' : 'lead'} by ${_pl(Math.abs(a - b), unit)}`, sub: thru, side };
   }
-  if (fmt === 'best2')        return { title: `Team total ${_pl(gs.groupTotal ?? 0, 'pt')}`, sub: `${thru}, best 2 scores count` };
+  if (isBestTwoTeam(gs))      return { title: `Team total ${_pl(gs.groupTotal ?? 0, 'pt')}`, sub: `${thru}, ${gs.names.length > 2 ? 'best 2' : 'both'} scores count` };
   if (_isTeamScramble(gs)) {
     const gross = fmt === 'texas' && (gs.texasScoringFmt ?? 'stableford') === 'stroke';
     if (!gross) return { title: `Team total ${_pl(gs.texasPts ?? 0, 'pt')}`, sub: thru };
@@ -7526,6 +7527,8 @@ function _holeOutcome(gs, entry) {
     return 'Tied, so the chair is empty';
   }
   if (fmt === 'best2') return `${entry.holeB2 ?? 0} team pts on this hole`;
+  if (isBestTwoTeam(gs)) return `Team scores ${entry.holeB2}, total ${entry.groupTotalAfter}`;
+  if (fmt === 'daytona') return entry.result ? `${_sideName(gs, entry.result > 0 ? 0 : 1)} win ${_pl(entry.holePtsA + entry.holePtsB, 'pt')}` : `Level on ${entry.sideScores[0]}, no points`;
   if (_isTeamScramble(gs)) {
     return fmt === 'texas' && (gs.texasScoringFmt ?? 'stableford') === 'stroke' ? `Net ${entry.net} on this hole` : `${_pl(entry.pts ?? 0, 'pt')} on this hole`;
   }
@@ -7553,7 +7556,7 @@ function _holeOutcome(gs, entry) {
 function _roundResult(gs, groups = []) {
   const fmt = gs.format, log = gs.log ?? [];
   const isMatch = _isMatchFormat(gs);
-  if (groups.length > 1 && (isMatch || _isPairScored(gs) || _isTeamScramble(gs) || fmt === 'best2')) {
+  if (groups.length > 1 && (isMatch || _isPairScored(gs) || _isTeamScramble(gs) || isBestTwoTeam(gs))) {
     return { label: 'Result', name: `${groups.length} groups`, value: '', unit: '', rows: [] };
   }
 
@@ -7582,9 +7585,9 @@ function _roundResult(gs, groups = []) {
     return _rankResult([0, 1].map(s => ({ name: _sideName(gs, s), score: sc[s] ?? 0, side: s, sub: `${_pl(log.length, 'hole')} played` })), stroke, stroke ? 'net' : 'pts');
   }
 
-  if (fmt === 'best2' || _isTeamScramble(gs)) {
+  if (isBestTwoTeam(gs) || _isTeamScramble(gs)) {
     const stroke = fmt === 'texas' && (gs.texasScoringFmt ?? 'stableford') === 'stroke';
-    const score  = fmt === 'best2' ? gs.groupTotal ?? 0 : stroke ? gs.grossTotal ?? 0 : gs.texasPts ?? 0;
+    const score  = isBestTwoTeam(gs) ? gs.groupTotal ?? 0 : stroke ? gs.grossTotal ?? 0 : gs.texasPts ?? 0;
     const name   = gs.teamName || _listNames((gs.names ?? []).map((_, i) => _firstName(gs, i)));
     const unit   = stroke ? 'gross' : 'pts';
     return { label: 'Team total', name, value: score, unit, rows: [{ name, sub: _listNames((gs.names ?? []).map((_, i) => _firstName(gs, i))), score, unit, pos: 1, first: true }] };
@@ -7662,6 +7665,43 @@ function _applyEdit(state, h, grosses) {
   return out;
 }
 
+// Shamble: whose drive is chosen for each team on the hole being scored, -1 when not recorded
+const _shambleTeams = gs => (gs.format !== 'shamble' ? [] : isShamblePairs(gs) ? [[0, 1], [2, 3]] : [gs.names.map((_, i) => i)]);
+function _chosenDrives(gs) {
+  return _shambleTeams(gs).map((_, t) => parseInt(document.querySelector(`.shamble-drive-btn.active[data-pair-driver="${t}"]`)?.dataset.pi ?? '-1', 10));
+}
+
+// Daytona and Shamble: repaint what the entered scores make. state and entry are the hole
+// as previewed; ahead = the running totals already include it.
+function _paintOwnGames(gs, { state, entry: e }, ahead) {
+  const shamble = gs.format === 'shamble';
+  const el = (sel, fn) => { const n = document.querySelector(sel); if (n) fn(n); };
+  gs.names.forEach((_, i) => {
+    const counts = shamble && e.counted.includes(i), birdie = !shamble && gs.daytonaFlip !== false && e.birdies[i];
+    const shots = e.extras[i] ? _pl(e.extras[i], 'shot') : 'no shot';
+    el(`[data-counts="${i}"]`, t => { t.hidden = !(counts || birdie); t.textContent = birdie ? 'Birdie' : `${_pl(e.holePts?.[i] ?? 0, 'pt')}, counts`; });
+    el(`[data-sub="${i}"]`, t => {
+      t.hidden = counts || birdie;
+      t.textContent = shamble ? `${_pl(e.holePts[i], 'pt')}, ${shots}` : shots[0].toUpperCase() + shots.slice(1);
+    });
+    if (isBestTwoTeam(gs)) el(`.gi-card[data-pi="${i}"]`, c => c.classList.toggle('is-winning', counts));
+  });
+  if (!isOwnBallPairs(gs)) return;
+  [0, 1].forEach(s => el(`.pair-card[data-side="${s}"]`, card => {
+    card.classList.toggle('is-winning', (s ? -1 : 1) * e.result > 0);
+    card.querySelector('.pair-total').textContent = _pl((ahead ? state : gs).teamPts[s], 'pt');
+    const foot = card.querySelector('.pair-number');
+    if (!foot) return;
+    const two = [s * 2, s * 2 + 1], [a, b] = two.map(i => e.counts[i]).sort((x, y) => (Math.max(x, y) >= 10 && Math.min(x, y) < 10 ? y - x : x - y));
+    const by  = e.birdies.findIndex((on, i) => on && !two.includes(i));
+    const why = e.flipped === s ? `, flipped by ${_esc(_firstName(gs, by))}’s birdie`
+      : a >= 10 && b < 10 ? '<br>Double figures go first'
+      : two.some(i => e.counts[i] !== e.nets[i]) ? `<br>No score counts over ${gs.daytonaCap}` : '';
+    const show = n => String(n).padStart(2, '0');
+    foot.innerHTML = `<span>${gs.daytonaGross ? 'Gross' : 'Net'} ${a} and ${b}${why}</span>${e.flipped === s ? `<s>${show(e.numbersBefore[s])}</s>` : ''}<b>${show(e.sideScores[s])}</b>`;
+  }));
+}
+
 let _giTouched = false;
 function _previewHole() {
   const gs = gameState, h = gs.hole;
@@ -7669,7 +7709,7 @@ function _previewHole() {
   let grosses;
   if (_isPairScored(gs))        grosses = [val('cv-pair-A'), val('cv-pair-B')];
   else if (_isTeamScramble(gs)) grosses = [val('cv-team'), 0];
-  else                          grosses = gs.names.map((_, i) => val(`cv${i}`));
+  else                          grosses = [...gs.names.map((_, i) => val(`cv${i}`)), ..._chosenDrives(gs)];
   if (grosses.some(g => !Number.isFinite(g))) return null;
   try {
     const swap = gs.format === 'groupscramble';
@@ -7691,7 +7731,9 @@ function _refreshHoleSummary() {
 
   if (pv) {
     const e = pv.entry, fmt = gameState.format;
-    if (fmt === 'betterball' || fmt === 'csm') {
+    if (fmt === 'daytona' || fmt === 'shamble') {
+      _paintOwnGames(gameState, pv, _giTouched || gameState.hole < (gameState.log?.length ?? 0));
+    } else if (fmt === 'betterball' || fmt === 'csm') {
       const nets = e.nets ?? [];
       const totals = pairTotalsMode(gameState);
       const useNet = totals ? totals === 'stroke' : fmt === 'betterball' || combinedScoreUsesNet(gameState);
@@ -7723,16 +7765,24 @@ function _refreshHoleSummary() {
     const after   = _standing(pv.state);
     const outcome = _holeOutcome(pv.state, pv.entry);
     titleEl.textContent = outcome || after.title;
-    subEl.textContent   = editing ? 'Editing a played hole' : outcome ? after.title : `After this hole`;
+    subEl.textContent   = editing ? 'Editing a played hole' : _ownGameSub(pv) ?? (outcome ? after.title : `After this hole`);
   } else {
     titleEl.textContent = now.title;
     subEl.textContent   = now.sub;
   }
 }
 
+// The line under the hole's outcome where the game has something better to say than the standing
+function _ownGameSub({ state, entry: e }) {
+  if (state.format === 'daytona') return e.result ? [...e.sideScores].sort((a, b) => b - a).map(n => String(n).padStart(2, '0')).join(' minus ') : null;
+  if (!isBestTwoTeam(state) || state.format !== 'shamble') return null;
+  const owed = state.minDrives ? drivesUsed(state).map((n, i) => [i, state.minDrives - n]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]) : [];
+  return owed.length ? `Drives to find: ${owed.map(([i, n]) => `${_firstName(state, i)} ${n}`).join(', ')}` : _standing(state).sub;
+}
+
 function renderGameTopBar() {
   document.getElementById('game-course-name').textContent = _gameTitle(gameState);
-  document.getElementById('game-sub').textContent = [gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
+  document.getElementById('game-sub').textContent = [_gameNote(gameState), gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
 
   // Show game code pill if we have one
   const codePill = document.getElementById('game-code-pill');
@@ -7744,7 +7794,15 @@ function renderGameTopBar() {
   }
 }
 
+// The setup choice that matters most while scoring
+function _gameNote(gs) {
+  if (gs.format === 'daytona') return `Birdie flip ${gs.daytonaFlip === false ? 'off' : 'on'}`;
+  if (gs.format !== 'shamble') return '';
+  return isShamblePairs(gs) ? (gs.shambleCount === 2 ? 'Both count' : 'Best 1 counts') : gs.names.length > 2 ? 'Best 2 count' : 'Both count';
+}
+
 function _gameTitle(gs) {
+  if (gs.format === 'shamble') return isShamblePairs(gs) ? 'Shamble 2 vs 2' : 'Shamble';
   const mode = { match: 'Match Play', stableford: 'Stableford', stroke: 'Stroke Play' };
   if (gs.format === 'texas') return `Scramble${_is2v2Scramble(gs) ? ' 2 vs 2' : ''} · ${mode[gs.texasScoringFmt ?? 'stableford']}`;
   if (['foursomes', 'greensomes'].includes(gs.format) || gs.pairTotals) return `${fmtLabel(gs.format).replace(/^(Pairs|Team)\s*—\s*/, '')} · ${mode[_teamMode(gs)]}`;
@@ -7762,7 +7820,9 @@ function renderScoreHeader() {
   const lastTxt = last ? `Hole ${last.h1 ?? gs.log.length}: ${_holeOutcome(gs, last)}` : '';
   let title = '', sub = '';
 
-  if (['match', 'betterball', 'csm'].includes(fmt) || _isPairScored(gs)) {
+  if (fmt === 'daytona' || fmt === 'shamble') {
+    // The pair cards and the summary bar already carry the running totals
+  } else if (['match', 'betterball', 'csm'].includes(fmt) || _isPairScored(gs)) {
     const st = _standing(gs);
     title = st.title; sub = st.sub;
   } else if (fmt === 'skins') {
@@ -7891,6 +7951,7 @@ function renderHolePanel() {
   const isGroupScramble = fmt === 'groupscramble';
 
   if (!editing) inputsEl.insertAdjacentHTML('beforeend', _driveWarning(gameState));
+  const shambleDrive = t => _drivePickerHtml('shamble-drive-btn', _shambleTeams(gameState)[t], gameState.log?.[h]?.drives?.[t] ?? -1, par, String(t));
 
   if (isGroupScramble || (isTexas && !isFoursome)) {
     // One ball per team: one score, then whose drive was used
@@ -8003,23 +8064,30 @@ function renderHolePanel() {
       showNext();
     });
 
-  } else if (fmt === 'betterball' || fmt === 'csm') {
+  } else if (isOwnBallPairs(gameState)) {
     // Two pairs: one card per pair, both players inside
     [0, 1].forEach(side => {
       const card = document.createElement('div');
-      card.className = 'pair-card';
+      card.className = `pair-card${fmt === 'shamble' ? ' has-drive' : ''}`;
       card.dataset.side = String(side);
-      card.innerHTML = `<div class="pair-head"><b>${_esc(_sideName(gameState, side))}</b><span class="pair-total"></span></div>`;
+      card.innerHTML = `<div class="pair-head"><b>${_esc(_sideName(gameState, side))}</b><span class="pair-total"></span></div>${fmt === 'shamble' ? `<div class="pair-drive">${shambleDrive(side)}</div>` : ''}`;
       [side * 2, side * 2 + 1].forEach(pi => {
         if (gameState.names[pi]) card.appendChild(makePlayerInputRow(pi, h, par));
       });
+      if (fmt === 'daytona') card.insertAdjacentHTML('beforeend', '<div class="pair-number"></div>');
       inputsEl.appendChild(card);
     });
   } else {
+    if (fmt === 'shamble') inputsEl.insertAdjacentHTML('beforeend', `<div class="team-drive">${shambleDrive(0)}</div>`);
     gameState.names.forEach((_, pi) => {
       inputsEl.appendChild(makePlayerInputRow(pi, h, par));
     });
   }
+  inputsEl.querySelectorAll('.shamble-drive-btn').forEach(btn => btn.addEventListener('click', () => {
+    btn.closest('.drive-row').querySelectorAll('.shamble-drive-btn').forEach(b => b.classList.toggle('active', b === btn));
+    _giTouched = true;
+    _refreshHoleSummary();
+  }));
 
   if (!roomy) {
     const hint = document.createElement('div');
@@ -8412,17 +8480,21 @@ function _driveCounts(gs) {
   (gs.log ?? []).forEach((e, i) => {
     if (!e) return;
     const isPar3 = (e.par ?? gs.par?.[i]) === 3;
-    if (_isPairScored(gs)) { add(e.grosses?.[2], isPar3); add(e.grosses?.[3], isPar3); }
+    if (e.drives) e.drives.forEach(d => add(d, isPar3));
+    else if (_isPairScored(gs)) { add(e.grosses?.[2], isPar3); add(e.grosses?.[3], isPar3); }
     else add(e.driverIdx, isPar3);
   });
   return { total, par3 };
 }
 
+// The fewest drives each player must have used, if the round sets one
+const _minDrives = gs => (gs.format === 'shamble' ? gs.minDrives : _isTeamScramble(gs) || _is2v2Scramble(gs) ? gs.texasDrivesTotal : null) ?? null;
+
 function _drivePickerHtml(cls, players, chosen, par, pairLabel) {
   const gs = gameState;
   const scramble = _isTeamScramble(gs) || _is2v2Scramble(gs);
   const counts = _driveCounts(gs);
-  const minAll = scramble ? gs.texasDrivesTotal ?? null : null;
+  const minAll = _minDrives(gs);
   const min3   = scramble && par === 3 ? gs.texasDrivesPar3 ?? null : null;
   const rule   = min3 != null ? `At least ${min3} each on par 3s` : minAll != null ? `At least ${minAll} each` : '';
   const btns = players.map(pi => {
@@ -8432,16 +8504,20 @@ function _drivePickerHtml(cls, players, chosen, par, pairLabel) {
     return `<button type="button" class="drive-btn ${cls}${chosen === pi ? ' active' : ''}" data-pi="${pi}"
       ${pairLabel ? `data-pair-driver="${pairLabel}"` : ''}>${_esc(_firstName(gs, pi))}<small>${sub}</small></button>`;
   }).join('');
+  // With no minimum a Shamble drive can be left out, but the scorer sees that it was
+  const skip = gs.format === 'shamble' && minAll == null
+    ? `<button type="button" class="drive-btn ${cls}${chosen < 0 ? ' active' : ''}" data-pi="-1" data-pair-driver="${pairLabel}">Not recorded</button>` : '';
+  if (skip) return `<div class="drive-head"><span>Whose drive?</span></div><div class="drive-row" style="grid-template-columns:repeat(${players.length + 1},minmax(0,1fr))">${btns}${skip}</div>`;
   return `<div class="drive-head"><span>Whose drive?</span><span>${rule}</span></div><div class="drive-row">${btns}</div>`;
 }
 
 // Warn when the drives still owed use up every hole that is left.
 function _driveWarning(gs) {
-  const min = gs.texasDrivesTotal;
-  if (min == null || !(_isTeamScramble(gs) || _is2v2Scramble(gs))) return '';
+  const min = _minDrives(gs);
+  if (min == null) return '';
   const left  = (gs.numHoles ?? 18) - (gs.log?.length ?? 0);
   const { total } = _driveCounts(gs);
-  const teams = _is2v2Scramble(gs) ? [[0, 1], [2, 3]] : [gs.names.map((_, i) => i)];
+  const teams = gs.format === 'shamble' ? _shambleTeams(gs) : _is2v2Scramble(gs) ? [[0, 1], [2, 3]] : [gs.names.map((_, i) => i)];
   for (const t of teams) {
     const owed = t.map(pi => [pi, Math.max(0, min - (total[pi] ?? 0))]).filter(([, n]) => n > 0);
     const sum  = owed.reduce((s, [, n]) => s + n, 0);
@@ -8454,19 +8530,20 @@ function _driveWarning(gs) {
 }
 
 function _giCaptionIsPts() {
+  if (['daytona', 'shamble'].includes(gameState?.format)) return false; // net under the number, points beside the name
   return ['stableford', 'best2'].includes(gameState?.format) || pairTotalsMode(gameState) === 'stableford';
 }
 
 function _shotsOnHole(pi, h) {
-  return ['stableford', 'stroke', 'best2'].includes(gameState.format)
+  return usesFullHandicap(gameState.format)
     ? indivStrokesOnHole(gameState.playingHandicaps[pi], gameState.si[h])
     : strokesOnHole(gameState.matchHandicaps[pi], gameState.si[h]);
 }
 
 function makePlayerInputRow(pi, h, par) {
   const fmt     = gameState.format;
-  const isIndiv = ['stableford','stroke','best2'].includes(fmt);
-  const isPair  = fmt === 'betterball' || fmt === 'csm';
+  const isIndiv = usesFullHandicap(fmt);
+  const isPair  = isOwnBallPairs(gameState);
   const extra   = _shotsOnHole(pi, h);
   const inChair = fmt === 'itc' && gameState.chair === pi;
   const entry   = gameState.log?.[h];
@@ -8477,7 +8554,8 @@ function makePlayerInputRow(pi, h, par) {
   const total = _playerTotals(gameState)[pi];
   const unit  = fmt === 'skins' ? (total === 1 ? 'skin' : 'skins') : fmt === 'stroke' ? 'net' : 'pts';
   const hcp   = isIndiv ? gameState.playingHandicaps[pi] : gameState.matchHandicaps[pi];
-  const hasTotal = !isPair && fmt !== 'match';
+  const hasTotal = !isPair && fmt !== 'match' && (fmt !== 'shamble' || roomy);
+  const live = fmt === 'daytona' || fmt === 'shamble'; // the line beside the name follows the score
 
   const row = document.createElement('div');
   row.className = `gi-row gi-card${inChair ? ' in-chair' : ''}${roomy ? ' gi-big' : ''}`;
@@ -8502,7 +8580,7 @@ function makePlayerInputRow(pi, h, par) {
     <div class="gi-main">
       <div class="gi-id">
         <div class="gi-name">${_esc(isPair ? _firstName(gameState, pi) : shortName(gameState.names[pi]))}</div>
-        <div class="gi-hcp">${hasTotal ? `<b>${total} ${unit}</b> · ` : ''}${extra > 0 ? _pl(extra, 'shot') : extra < 0 ? `Gives ${-extra}` : 'No shot'}</div>${tags}
+        <div class="gi-hcp"${live ? ` data-sub="${pi}"` : ''}>${hasTotal ? `<b>${total} ${unit}</b> · ` : ''}${extra > 0 ? _pl(extra, 'shot') : extra < 0 ? `Gives ${-extra}` : 'No shot'}</div>${tags}
       </div>
       ${stepper}
     </div>`;
@@ -8765,7 +8843,7 @@ function _renderAmendScorecard() {
   // ── Determine columns ──────────────────────────────────────────
   // For pair formats the columns show pair nets; for individual formats one col per player.
   const isTexas   = fmt === 'texas';
-  const isPairFmt = ['betterball','csm','foursomes','greensomes'].includes(fmt);
+  const isPairFmt = isOwnBallPairs(gameState) || ['foursomes','greensomes'].includes(fmt);
   const isMatch   = fmt === 'match';
 
   // Player columns: array of { label, color, getValue(entry) → { gross, shots, net, pts } }
@@ -8793,9 +8871,9 @@ function _renderAmendScorecard() {
           }
           return {
             p0: { gross: e.grosses?.[0], shots: e.extras?.[0] ?? 0,
-                  net: e.nets?.[0], counted: e.bbA?.pi === 0 },
+                  net: e.nets?.[0], counted: e.bbA?.pi === 0 || e.counted?.includes(0) },
             p1: { gross: e.grosses?.[1], shots: e.extras?.[1] ?? 0,
-                  net: e.nets?.[1], counted: e.bbA?.pi === 1 },
+                  net: e.nets?.[1], counted: e.bbA?.pi === 1 || e.counted?.includes(1) },
           };
         },
         getResult: (e) => {
@@ -8803,7 +8881,7 @@ function _renderAmendScorecard() {
           const result = e.result ?? 0; // +1 = pair A won, -1 = pair B won
           const won = result > 0;
           const halved = result === 0;
-          if (pairTotals) return { score: e.sideScores?.[0], label: pairPts ? 'pts' : 'net', won, halved };
+          if (pairTotals) return { score: e.sideScores?.[0], label: fmt === 'daytona' ? (e.flipped === 0 ? 'flipped' : '') : pairPts ? 'pts' : 'net', won, halved };
           if (fmt === 'betterball') return { score: e.bbA?.net, label: 'net', won, halved };
           if (fmt === 'csm')        return { score: e.totalA,  label: combinedScoreUsesNet(gameState) ? 'net' : 'pts', won, halved };
           // foursomes/greensomes
@@ -8825,9 +8903,9 @@ function _renderAmendScorecard() {
           }
           return {
             p0: { gross: e.grosses?.[2], shots: e.extras?.[2] ?? 0,
-                  net: e.nets?.[2], counted: e.bbA?.pi === 2 || e.bbB?.pi === 2 },
+                  net: e.nets?.[2], counted: e.bbA?.pi === 2 || e.bbB?.pi === 2 || e.counted?.includes(2) },
             p1: { gross: e.grosses?.[3], shots: e.extras?.[3] ?? 0,
-                  net: e.nets?.[3], counted: e.bbA?.pi === 3 || e.bbB?.pi === 3 },
+                  net: e.nets?.[3], counted: e.bbA?.pi === 3 || e.bbB?.pi === 3 || e.counted?.includes(3) },
           };
         },
         getResult: (e) => {
@@ -8835,7 +8913,7 @@ function _renderAmendScorecard() {
           const result = e.result ?? 0;
           const won = result < 0; // pair B wins when result < 0
           const halved = result === 0;
-          if (pairTotals) return { score: e.sideScores?.[1], label: pairPts ? 'pts' : 'net', won, halved };
+          if (pairTotals) return { score: e.sideScores?.[1], label: fmt === 'daytona' ? (e.flipped === 1 ? 'flipped' : '') : pairPts ? 'pts' : 'net', won, halved };
           if (fmt === 'betterball') return { score: e.bbB?.net, label: 'net', won, halved };
           if (fmt === 'csm')        return { score: e.totalB,  label: combinedScoreUsesNet(gameState) ? 'net' : 'pts', won, halved };
           const net = e.nets?.[1] ?? e.grosses?.[1];
@@ -9306,7 +9384,7 @@ function _openAmendScorePicker(hIdx, colIdx) {
   if (!entry) return;
 
   const par = gameState.par[hIdx];
-  const isPairFmt = ['betterball','csm','foursomes','greensomes'].includes(fmt);
+  const isPairFmt = isOwnBallPairs(gameState) || ['foursomes','greensomes'].includes(fmt);
   const isTexas   = fmt === 'texas';
 
   if (isPairFmt || isTexas) {
@@ -9445,6 +9523,12 @@ async function recordHole() {
       if (!v || v < 1) { alert(`Please enter a score for ${gameState.names[i]}.`); return; }
       grosses.push(v);
     }
+    const drives = _chosenDrives(gameState);
+    if (gameState.minDrives && drives.some(d => d < 0)) {
+      alert('Please select whose drive was used for this hole.');
+      return;
+    }
+    grosses.push(...drives);
   }
 
   // Collect pickup flags from DOM before processHole overwrites the panel
@@ -10593,7 +10677,7 @@ window.openPlayerHoles = function(label, sub, forced) {
     }
   }
   if (!gs) gs = states.find(s => s.names.some(n => n && (lab.includes(norm(shortName(n))) || sb.includes(norm(shortName(n)))))) ?? states[0] ?? gameState;
-  if (!ent && gs.format === 'best2') {
+  if (!ent && isBestTwoTeam(gs)) {
     const bodyP = document.getElementById('player-holes-body');
     document.getElementById('player-holes-title').textContent = 'Choose a player';
     bodyP.innerHTML = gs.names.map((n, i) => n ? `<button class="btn btn-ghost" style="width:100%;margin-bottom:.5rem;font-size:1.1rem;" onclick="openPlayerHoles(${JSON.stringify(n).replace(/"/g,'&quot;')}, '')">${_esc(n)}</button>` : '').join('');
@@ -10605,7 +10689,7 @@ window.openPlayerHoles = function(label, sub, forced) {
     ent = { side: (lab.includes(n2) || sb.includes(n2)) ? 1 : 0 };
   }
   if (ent.side != null && gs.format === 'match') ent = { player: ent.side };
-  if (['betterball','csm'].includes(gs.format)) {
+  if (isOwnBallPairs(gs)) {
     const s = ent.side ?? (ent.player != null ? (ent.player < 2 ? 0 : 1) : 0);
     const r2 = _buildPairPlayersHtml(gs, s);
     document.getElementById('player-holes-title').textContent = r2.title;
@@ -10652,8 +10736,8 @@ function _buildPlayerHolesHtml(gs, ent) {
     extraHdr = 'Hole';
   } else {
     title = names[pi] ?? 'Player';
-    showPts = ['stableford','best2','split6','csm'].includes(fmt);
-    extraHdr = { itc:'Chair', skins:'Skin', match:'Hole', betterball:'Hole', csm:'Hole', best2:'Counts' }[fmt] ?? null;
+    showPts = ['stableford','best2','split6','csm','shamble'].includes(fmt);
+    extraHdr = { itc:'Chair', skins:'Skin', match:'Hole', betterball:'Hole', csm:'Hole', best2:'Counts', shamble:'Counts' }[fmt] ?? null;
   }
 
   const sgn = mySide === 0 ? 1 : -1;
@@ -10700,6 +10784,8 @@ function _buildPlayerHolesHtml(gs, ent) {
         if (r * sgn > 0) won++; else if (r * sgn < 0) lost++; else halved++;
       } else if (fmt === 'best2') {
         extra_ = best2Counting(e.holePts).includes(pi) ? '✓' : '';
+      } else if (fmt === 'shamble') {
+        extra_ = [e.counted.includes(pi) ? '✓' : '', e.drives.includes(pi) ? 'Drive' : ''].filter(Boolean).join(' ');
       }
     }
     const col = scoreColorForRelToPar((net ?? 0) - par, 99);
@@ -10738,7 +10824,7 @@ function _buildPlayerHolesHtml(gs, ent) {
 // Pair view for betterball / combined score: both players' gross + net per hole
 function _buildPairPlayersHtml(gs, s) {
   const log = gs.log ?? [], names = gs.names ?? [], total = gs.numHoles ?? 18, off = gs.holeOffset ?? 0;
-  const isCsm = gs.format === 'csm', totals = pairTotalsMode(gs);
+  const isCsm = gs.format === 'csm', totals = pairTotalsMode(gs), daytona = gs.format === 'daytona';
   const i0 = s * 2, i1 = s * 2 + 1;
   const title = [names[i0], names[i1]].filter(Boolean).map(shortName).join(' & ');
   const sgn = s === 0 ? 1 : -1;
@@ -10752,11 +10838,12 @@ function _buildPairPlayersHtml(gs, s) {
     const n = [e.nets?.[i0] ?? g[0] - x[0], e.nets?.[i1] ?? g[1] - x[1]];
     const dot = k => x[k] > 0 ? `<sup style="color:var(--gold);font-weight:800;">•</sup>` : '';
     let pair;
-    if (totals) { const p = e.sideScores[s]; pair = p; tP += p; }
+    if (daytona) { pair = `${e.sideScores[s]}${e.flipped === s ? '<sup>F</sup>' : ''}`; tP += s ? e.holePtsB : e.holePtsA; }
+    else if (totals) { const p = e.sideScores[s]; pair = p; tP += p; }
     else if (isCsm) { const p = s === 0 ? e.totalA : e.totalB; pair = p ?? '–'; tP += p ?? 0; }
     else { const b = (s === 0 ? e.bbA : e.bbB)?.net ?? Math.min(n[0], n[1]); pair = chip(b, par); tB += b; }
     const r = e.result ?? 0;
-    const [t, c] = r === 0 ? ['Halved', 'var(--muted2)'] : (r * sgn > 0 ? ['Won', 'var(--green)'] : ['Lost', '#d64545']);
+    const [t, c] = r === 0 ? [daytona ? '0' : 'Halved', 'var(--muted2)'] : (r * sgn > 0 ? [daytona ? `+${e.holePtsA + e.holePtsB}` : 'Won', 'var(--green)'] : [daytona ? '0' : 'Lost', daytona ? 'var(--muted2)' : '#d64545']);
     if (r * sgn > 0) won++; else if (r * sgn < 0) lost++; else halved++;
     rows += `<tr><td class="ph-h">${hn}</td><td>${par}</td><td>${si}</td>`
       + `<td><b>${g[0] ?? '–'}</b>${dot(0)} <span style="color:var(--muted)">|</span> <b>${g[1] ?? '–'}</b>${dot(1)}</td>`
@@ -10771,8 +10858,8 @@ function _buildPairPlayersHtml(gs, s) {
       .ph-tbl td{padding:.5rem .15rem;border-bottom:1px solid var(--border);}
       .ph-tbl .ph-h{font-weight:800;color:var(--muted2);}
     </style>
-    <table class="ph-tbl"><thead><tr><th>Hole</th><th>Par</th><th>SI</th><th>Gross<br>${_esc(shortName(names[i0] ?? ''))} | ${_esc(shortName(names[i1] ?? ''))}</th><th>Net</th><th>${totals === 'stableford' ? 'Pts' : !isCsm ? 'Best' : totals || combinedScoreUsesNet(gs) ? 'Pair' : 'Pts'}</th><th>Hole</th></tr></thead>
-    <tbody>${rows}<tr style="border-top:2px solid var(--border2);font-weight:800;"><td class="ph-h">Tot</td><td></td><td></td><td></td><td></td><td>${isCsm || totals ? tP : tB}</td><td></td></tr></tbody></table>
+    <table class="ph-tbl"><thead><tr><th>Hole</th><th>Par</th><th>SI</th><th>Gross<br>${_esc(shortName(names[i0] ?? ''))} | ${_esc(shortName(names[i1] ?? ''))}</th><th>Net</th><th>${daytona ? 'Number' : totals === 'stableford' ? 'Pts' : !isCsm ? 'Best' : totals || combinedScoreUsesNet(gs) ? 'Pair' : 'Pts'}</th><th>${daytona ? 'Pts' : 'Hole'}</th></tr></thead>
+    <tbody>${rows}<tr style="border-top:2px solid var(--border2);font-weight:800;"><td class="ph-h">Tot</td><td></td><td></td><td></td><td></td><td>${daytona ? '' : isCsm || totals ? tP : tB}</td><td>${daytona ? tP : ''}</td></tr></tbody></table>
     <div style="margin-top:.9rem;padding:.7rem .9rem;border:1px solid var(--border);border-radius:10px;color:var(--muted2);display:flex;flex-direction:column;gap:.25rem;">
       <div>Won <b>${won}</b> · Halved <b>${halved}</b> · Lost <b>${lost}</b></div>
       ${m != null && !totals ? `<div>Match: <b>${m === 0 ? 'All square' : (m > 0 ? m + ' up' : -m + ' down')}</b></div>` : ''}
@@ -10828,10 +10915,12 @@ function _buildGameSummaryHtml(gs) {
   const modeLabel = scoreMode === 'stroke' ? 'Stroke Play' : scoreMode === 'match' ? 'Match Play' : scoreMode === 'stableford' ? 'Stableford' : null;
   const holesTxt  = nHoles === 18 ? '18' : (offset === 0 ? 'Front 9' : 'Back 9');
 
+  const choices = gameChoices(gameOfRound(gs), choicesOf(gs)).join(', ');
   let html = `<div style="display:grid;gap:0.45rem;font-size:1.02rem;font-weight:700;margin-bottom:1rem;">
     ${gs.courseName ? row('Course', _esc(gs.courseName)) : ''}
     ${gs.teeName ? row('Tees', _esc(gs.teeName)) : ''}
-    ${row('Format', fmtLabel(fmt))}
+    ${row('Format', _gameTitle(gs) === 'Shamble 2 vs 2' ? 'Shamble 2 vs 2' : fmtLabel(fmt))}
+    ${choices ? row('Options', _esc(choices[0].toUpperCase() + choices.slice(1))) : ''}
     ${modeLabel ? row('Scoring', modeLabel) : ''}
     ${row('Holes', holesTxt)}
   </div>
@@ -10879,8 +10968,8 @@ function _buildGameSummaryHtml(gs) {
   } else {
     // Individual-handicap formats. Stableford/stroke/best2 use full playing HCP;
     // match-style formats use the scratch-reduced match handicap.
-    const useIndiv = ['stableford', 'stroke', 'best2'].includes(fmt);
-    const isPairBB = fmt === 'betterball' || fmt === 'csm';
+    const useIndiv = usesFullHandicap(fmt);
+    const isPairBB = isOwnBallPairs(gs);
     const groups = isPairBB ? [[0, 1], [2, 3]] : [names.map((_, i) => i)];
     groups.forEach((g, gi) => {
       const inner = g.map(i => {
@@ -10932,6 +11021,7 @@ document.getElementById('btn-close-scorecard')?.addEventListener('click', () => 
 // Which score modes a format supports
 function scorecardModesFor(fmt, gs = null) {
   // betterball, csm, best2: own-ball formats — add Players tab for individual scores
+  if (['daytona','shamble'].includes(fmt)) return ['points','players'];
   if (['betterball','csm','best2'].includes(fmt)) return ['points','strokes','detail','players'];
   if (fmt === 'texas' && gs && _is2v2Scramble(gs)) return ['strokes','detail'];
   if (['stableford','split6','texas'].includes(fmt)) return ['points','strokes','detail'];
@@ -10964,7 +11054,7 @@ function scorecardColumns(state) {
       if (mode === 'detail') {
         // Show gross / shots-dot + net / pts stacked
         const hcp    = state.playingHandicaps?.[pi] ?? state.matchHandicaps?.[pi] ?? 0;
-        const shots  = indivStrokesOnHole(hcp, entry.si);
+        const shots  = entry.extras?.[pi] ?? indivStrokesOnHole(hcp, entry.si);
         const net    = gross - shots;
         const pts    = entry.holePts?.[pi] ?? entry.sbPts?.[pi];
         const fmt2   = state.format;
@@ -10975,7 +11065,14 @@ function scorecardColumns(state) {
     },
   });
 
-  switch (_is2v2Scramble(state) ? 'foursomes' : fmt) {
+  if (isShamblePairs(state) || fmt === 'daytona') {
+    return [0, 1].map(s => ({
+      label: _sideName(state, s), dotColor: pHex(s * 2),
+      getCell: entry => (!entry ? { text: '' } : { text: String(s ? entry.holePtsB : entry.holePtsA), sub: fmt === 'daytona' ? `Number ${entry.sideScores[s]}` : null }),
+    }));
+  }
+
+  switch (_is2v2Scramble(state) ? 'foursomes' : isBestTwoTeam(state) ? 'best2' : fmt) {
     case 'stableford':
     case 'split6':
     case 'stroke':
@@ -11107,7 +11204,7 @@ function buildVerticalScorecard(state, mode) {
   log.forEach(e => { byHole[e.hIdx] = e; });
 
   // Players mode: show every player's individual gross score regardless of format
-  const INDIV_FORMATS = ['betterball','csm','best2','match','foursomes','greensomes'];
+  const INDIV_FORMATS = ['betterball','csm','best2','daytona','shamble','match','foursomes','greensomes'];
   const useIndivCols = mode === 'players' && INDIV_FORMATS.includes(state.format);
 
   let columns;
@@ -11316,6 +11413,7 @@ function renderScorecardOverlay() {
     modeRow.classList.remove('hidden');
     modeRow.querySelectorAll('.sc-mode-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.mode === scState.mode);
+      btn.style.display = modes.includes(btn.dataset.mode) ? '' : 'none';
     });
   } else {
     modeRow.classList.add('hidden');
@@ -12380,6 +12478,8 @@ async function showEndRound() {
   }
 
   showScreen('screen-end-round');
+  // The last round saved in this sitting leaves the button switched off
+  Object.assign(document.getElementById('btn-confirm-end'), { disabled: false, textContent: 'Save and finish' });
 
   // Merge all group states for full-round results
   const allStates   = gameState.allGroupStates?.length > 1
@@ -13064,7 +13164,8 @@ function buildLandscapeScorecard(state, opts = {}) {
 
   const isStableford = fmt === 'stableford';
   const isStroke     = fmt === 'stroke';
-  const isBest2      = fmt === 'best2';
+  const isBest2      = isBestTwoTeam(state);
+  const ranked       = isStroke || isStableford; // other games are not won on a player's gross total
   const showPts      = isStableford || isBest2;
 
   // For Best2 — use team layout
@@ -13107,7 +13208,7 @@ function buildLandscapeScorecard(state, opts = {}) {
     };
   });
 
-  const sorted = [...playerRows].sort((a, b) =>
+  const sorted = !ranked ? playerRows : [...playerRows].sort((a, b) =>
     isStroke ? a.netTotal - b.netTotal : b.score - a.score
   );
 
@@ -13142,14 +13243,14 @@ function buildLandscapeScorecard(state, opts = {}) {
 
     // Player rows
     sorted.forEach((row, rank) => {
-      const isLead = rank === 0 && log.length > 0;
+      const isLead = ranked && rank === 0 && log.length > 0;
       const bg = isLead ? 'rgba(6,122,69,0.07)' : '';
       const nameCol = pHex(row.pi);
 
       // Gross row
       t += `<tr style="background:${bg};border-top:1px solid var(--border);">
         <td style="padding:0.45rem 0.5rem;font-weight:700;color:${nameCol};font-size:0.82rem;white-space:nowrap;">
-          ${rank + 1}. ${row.name.split(' ')[0]}
+          ${ranked ? `${rank + 1}. ` : ''}${row.name.split(' ')[0]}
         </td>`;
       holes.forEach(i => {
         const g = row.grosses[i] ?? null;
@@ -13208,12 +13309,12 @@ function buildLandscapeScorecard(state, opts = {}) {
       </tr></thead><tbody>`;
 
     sorted.forEach((row, rank) => {
-      const isLead = rank === 0 && log.length > 0;
+      const isLead = ranked && rank === 0 && log.length > 0;
       const bg = isLead ? 'rgba(6,122,69,0.07)' : '';
       const nameCol = pHex(row.pi);
       t += `<tr style="background:${bg};border-top:1px solid var(--border);">
         <td style="padding:0.45rem 0.5rem;font-weight:700;color:${nameCol};font-size:0.82rem;">
-          ${rank + 1}. ${row.name.split(' ')[0]}
+          ${ranked ? `${rank + 1}. ` : ''}${row.name.split(' ')[0]}
         </td>
         ${isFull18 ? `<td style="text-align:center;padding:0.4rem 0.3rem;font-weight:600;">${row.front9Gross||''}</td><td style="text-align:center;padding:0.4rem 0.3rem;font-weight:600;">${row.back9Gross||''}</td>` : ''}
         <td style="text-align:center;padding:0.4rem 0.5rem;font-weight:700;color:${nameCol};">${row.grossTotal||''}</td>
@@ -13401,7 +13502,10 @@ function drawScorecardToCanvas(canvas, state, title) {
     if (isStableford) colWidths.push(COL_PTS);
     if (isStroke)     colWidths.push(COL_PTS);
   });
-  if (isMatch) colWidths.push(COL_MATCH);
+  // Last column: the match score, or what each pair or team made of the hole
+  const lastCol = isMatch ? 'Match' : fmt === 'daytona' ? 'Numbers' : fmt === 'shamble' ? 'Team pts' : '';
+  const teamHole = i => { const e = state.log[i]; return e.sideScores?.join('–') ?? String(e.holeB2 ?? ''); };
+  if (lastCol) colWidths.push(COL_MATCH);
 
   const totalW = colWidths.reduce((a, b) => a + b, 0) + PAD * 2;
   const numHoles = rows.length;
@@ -13432,6 +13536,9 @@ function drawScorecardToCanvas(canvas, state, title) {
     white:   '#fff',
   };
   const playerColors = P_HEX;
+
+  ctx.fillStyle = C.surface;
+  ctx.fillRect(0, 0, totalW, totalH);
 
   // ── Hero background ───────────────────────────────────────────────
   ctx.fillStyle = C.green;
@@ -13529,7 +13636,7 @@ function drawScorecardToCanvas(canvas, state, title) {
     if (isStableford) headerCells.push({ text: 'Pts', color: playerColors[i], size: 11 });
     if (isStroke)     headerCells.push({ text: 'Net', color: playerColors[i], size: 11 });
   });
-  if (isMatch) headerCells.push({ text: 'Match', color: C.muted, size: 11 });
+  if (lastCol) headerCells.push({ text: lastCol, color: C.muted, size: 11 });
   drawRow(headerCells, true, false);
 
   // Data rows
@@ -13545,14 +13652,14 @@ function drawScorecardToCanvas(canvas, state, title) {
     if (hasFrontBack && ri === 9) {
       const subCells = [
         { text: 'Out', color: C.muted, bold: true, size: 12 },
-        { text: frontPts.map((_, i) => par.slice(0,9).reduce((a,b)=>a+b,0)).join(''), color: C.muted, size: 11 },
+        { text: par.slice(0, 9).reduce((a, b) => a + b, 0), color: C.muted, size: 11 },
         { text: '', color: C.muted, size: 11 },
       ];
       dispNames.forEach((_, i) => {
         subCells.push({ text: frontHas ? frontPts[i] : '', color: playerColors[i], bold: true, size: 13 });
         if (isStableford || isStroke) subCells.push({ text: '', size: 11 });
       });
-      if (isMatch) subCells.push({ text: frontMatchStr, color: C.muted, size: 11 });
+      if (lastCol) subCells.push({ text: frontMatchStr, color: C.muted, size: 11 });
       drawRow(subCells, false, true);
     }
 
@@ -13581,6 +13688,7 @@ function drawScorecardToCanvas(canvas, state, title) {
       else        { backPts[pi]  += (typeof val === 'number' ? val : 0); backHas  = true; }
     });
 
+    if (lastCol && !isMatch) cells.push({ text: teamHole(ri), color: C.dark, bold: true, size: 12 });
     if (row.matchStr) {
       cells.push({ text: row.matchStr, color: C.muted, size: 12 });
       if (ri === 8) frontMatchStr = row.matchStr;
@@ -13599,7 +13707,7 @@ function drawScorecardToCanvas(canvas, state, title) {
       backCells.push({ text: backHas ? backPts[i] : '', color: playerColors[i], bold: true, size: 13 });
       if (isStableford || isStroke) backCells.push({ text: '', size: 11 });
     });
-    if (isMatch) backCells.push({ text: backMatchStr, color: C.muted, size: 11 });
+    if (lastCol) backCells.push({ text: backMatchStr, color: C.muted, size: 11 });
     drawRow(backCells, false, true);
   }
 
@@ -13621,6 +13729,7 @@ function drawScorecardToCanvas(canvas, state, title) {
       : `${dispNames[1]?.split(' ')[0]} ${up}up`;
     totalCells.push({ text: txt, color: ms === 0 ? C.green : ms > 0 ? C.gold : C.blue, bold: true, size: 12 });
   }
+  if (lastCol && !isMatch) totalCells.push({ text: state.teamPts?.join('–') ?? String(state.groupTotal ?? ''), color: C.dark, bold: true, size: 12 });
   drawRow(totalCells, false, true);
 
   // ── Footer ────────────────────────────────────────────────────────
@@ -15903,7 +16012,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223f';
+const APP_BUILD = '20261223g';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -16031,7 +16140,7 @@ function _holeEditReadGrosses(entry) {
   const val  = i => parseInt(document.getElementById(`edit-cv-${i}`)?.textContent ?? '0');
   if (mode === 'team')  return [val(0), entry.driverIdx ?? entry.grosses?.[1] ?? 0];
   if (mode === 'pairs') return [val(0), val(1), ...(entry.grosses ?? []).slice(2)]; // keep recorded drivers
-  return gameState.names.map((_, pi) => val(pi));
+  return [...gameState.names.map((_, pi) => val(pi)), ...(entry.grosses ?? []).slice(gameState.names.length)]; // keep Shamble's chosen drives
 }
 
 function openHoleEdit(holeNumber) {

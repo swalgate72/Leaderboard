@@ -8,9 +8,10 @@
 
 import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
-  gameById, gamesFor, isPairsGame, isScramble, driveChoices,
-} from './formats.js?v=20261223f';
-import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole } from '../scoring.js?v=20261223f';
+  gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
+  usualDrives, mostDrives, gameChoices, DAYTONA_CAP, RELIEF,
+} from './formats.js?v=20261223g';
+import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole, usesFullHandicap } from '../scoring.js?v=20261223g';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -27,14 +28,17 @@ export function gameDefaults(game) {
   return {
     game: game.id, mode: game.modes?.[0] ?? null, pct: game.allowance, basis: 'course', method: 'average',
     carry: true, last: 'none', drives: null, drives3: null,
+    flip: true, cap: false, gross: false,              // Daytona
+    count: 1, minDrives: null, relief: 'club1',        // Shamble
   };
 }
 
 // Handicaps for the choices made so far, exactly as the round will be scored.
 export function flowHandicaps(flow, from) {
   const game = gameById(flow.game);
-  return roundHandicaps({ format: game.format, mode: flow.mode, from, pct: flow.pct, method: flow.method, twoTeams: game.id === 'scramble2' });
+  return roundHandicaps({ format: game.format, mode: flow.mode, from, pct: flow.pct, method: flow.method, twoTeams: game.id === 'scramble2', gross: isGross(flow) });
 }
+const isGross = flow => flow.game === 'daytona' && !!flow.gross;
 
 // What the round is started with: the engine's options and the handicap fields of its state.
 export function roundPlan(flow, from) {
@@ -44,13 +48,15 @@ export function roundPlan(flow, from) {
   else if (pairs && !isScramble(game)) options.teamScoringMode = flow.mode;
   if (isScramble(game)) Object.assign(options, { texasScoringFmt: flow.mode, ...(pairs && totals ? { scramblePairs: true } : {}) });
   if (game.id === 'skins') Object.assign(options, { skinsCarry: flow.carry, skinsLast: flow.last });
+  if (game.id === 'daytona') Object.assign(options, { daytonaFlip: flow.flip, daytonaGross: flow.gross, daytonaCap: flow.cap ? DAYTONA_CAP : null });
+  if (isShamble(game)) Object.assign(options, { shamblePairs: pairs, shambleCount: pairs ? flow.count : 2, minDrives: flow.minDrives, relief: flow.relief });
   return { game, h, pairs, options, state: handicapState(h, { format: game.format, twoTeams: game.id === 'scramble2' }) };
 }
 
 // Shots each player or side gets on each hole played: [{ players, total, on: { 1: [holes], 2: [holes] }, none: [holes] }]
 export function shotsByHole(flow, from, si, offset = 0) {
   const game = gameById(flow.game), h = flowHandicaps(flow, from);
-  const full = ['stableford', 'stroke', 'best2'].includes(game.format);
+  const full = usesFullHandicap(game.format);
   return h.units.map(u => {
     const on = {}, none = [];
     let total = 0;
@@ -107,10 +113,11 @@ export function closeRules() {
 }
 
 // A round's choices in one line, for the "Your settings" strip.
-export function settingsLine({ holes, mode, pct, basis, game, carry, last, method }) {
+export function settingsLine({ holes, mode, pct, basis, game, carry, last, method, ...own }) {
   return [
     holes, mode ? MODE_LABELS[mode] : '',
-    pct != null ? `${pct}% of ${basis === 'index' ? 'index' : 'course handicap'}` : '',
+    ...gameChoices(game, own),
+    pct != null && !(game?.id === 'daytona' && own.gross) ? `${pct}% of ${basis === 'index' ? 'index' : 'course handicap'}` : '',
     isScramble(game) && method ? `${method === 'weighted' ? 'weighted' : 'average'} team handicap` : '',
     game?.id === 'skins' ? (carry === false ? 'no carry-over' : 'carry-over on') : '',
     game?.id === 'skins' && last === 'split' ? 'last hole shared' : '',
@@ -155,6 +162,13 @@ export function createSetup(app) {
   const holesTxt = () => ({ front9: 'Front 9', back9: 'Back 9' }[setup.holes] ?? '18 holes');
   const mySettings = () => settingsLine({ ...flow(), holes: holesTxt(), game: game() });
   const isoToday = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+  // Shamble's minimum drives, back to the usual number when the players or holes change
+  const teamSize = () => (isPairsGame(game()) ? 2 : flow().size);
+  function refitDrives() {
+    const f = flow();
+    if (f.minDrives != null) f.minDrives = usualDrives(app.holeRange(setup.holes).count, teamSize());
+  }
 
   // Keep the fields the rest of the app reads in step with the flow
   function mirror() {
@@ -265,6 +279,7 @@ export function createSetup(app) {
     if (g && !g.sizes.includes(size)) { f.game = null; f.tab = 'solo'; app.clear(); showGames(); return; }
     if (g && ['pairs', 'course', 'options', 'review'].includes(f.step)) f.step = 'players';
     f.drives = f.drives3 = null;
+    refitDrives();
     save();
     if (onList || !g) showGames(); else render();
   }
@@ -524,7 +539,7 @@ export function createSetup(app) {
         on(el, '[data-tee]', b => pickTee(Number(b.dataset.tee)));
         el.querySelector('#wd-date')?.addEventListener('change', e => { setup.gameDate = e.target.value || null; redraw(); });
         wireSeg(el, {
-          holes: v => { setup.holes = v === '18' ? 18 : v; flow().drives = flow().drives3 = null; redraw(); },
+          holes: v => { setup.holes = v === '18' ? 18 : v; flow().drives = flow().drives3 = null; refitDrives(); redraw(); },
           date: v => { flow().otherDay = v === 'other'; if (v === 'today') setup.gameDate = null; redraw(); },
           tee: v => { setup.teeIdx = Number(v); setup.players.forEach(p => { p.teeIdx = null; }); redraw(); },
         });
@@ -582,15 +597,25 @@ export function createSetup(app) {
     const hcp = p => (f.basis === 'index' ? '–' : whole(courseHcp(p)));
     const low = h.relative ? h.units.filter(u => u.shots === 0) : [];
     const who = u => list(u.players.map(first));
-    const toggle = (key, title, text, onNow) => `<button type="button" class="su-card su-row su-toggle" role="switch" aria-checked="${onNow}" data-toggle="${key}"><span class="su-id"><b>${title}</b><small>${text}</small></span><i></i></button>`;
+    const toggle = (key, title, text, onNow, inCard = false) => `<button type="button" class="${inCard ? '' : 'su-card '}su-row su-toggle" role="switch" aria-checked="${onNow}" data-toggle="${key}"><span class="su-id"><b>${title}</b><small>${text}</small></span><i></i></button>`;
     return {
       back: back('course'),
       body: `
         ${g.modes ? `${label('How do you want to score?')}${seg('mode', g.modes.map(m => [m, MODE_LABELS[m]]), f.mode)}` : ''}
         ${g.id === 'skins' ? `${label('Tied holes')}${toggle('carry', 'Carry-over', f.carry ? 'A tied skin is added to the next hole' : 'A tied hole awards no skin', f.carry)}
           ${label('If the last hole is tied')}${seg('last', [['none', 'Nobody wins'], ['split', 'Share the skins']], f.last)}` : ''}
+        ${g.id === 'daytona' ? `<div class="su-card">
+          ${toggle('flip', 'Birdie flip', 'If one pair makes a gross birdie and the other doesn’t, the other pair’s number is reversed. 56 becomes 65.', f.flip, true)}
+          ${toggle('cap', 'Maximum score', f.cap ? `On: no ${f.gross ? 'gross' : 'net'} score counts as more than ${DAYTONA_CAP}.` : 'Off: a ten or more goes first, so 10 and 4 is 104.', f.cap, true)}</div>
+          ${label('Scores compared')}${seg('gross', [['', 'Net'], ['1', 'Gross']], f.gross ? '1' : '')}` : ''}
+        ${g.id === 'shamble2' ? `${label('Which scores count in each pair?')}${seg('count', [[1, 'Best 1'], [2, 'Both count']], f.count)}` : ''}
+        ${isShamble(g) ? `<div class="su-card su-gap">
+          ${toggle('minDrives', 'Minimum drives', 'Each player must have some of their drives used.', f.minDrives != null, true)}
+          ${f.minDrives != null ? `<div class="su-row"><span class="su-id"><b>Drives each</b><small>${usualDrives(count, size)} is usual for ${size === 2 ? 'two' : WORDS[size]} players over ${count} holes</small></span>
+            <div class="su-count"><button type="button" data-drives="-1" aria-label="One less"${f.minDrives <= 1 ? ' disabled' : ''}>−</button><b aria-live="polite">${f.minDrives}</b><button type="button" data-drives="1" aria-label="One more"${f.minDrives >= mostDrives(count, size) ? ' disabled' : ''}>+</button></div></div>` : ''}</div>` : ''}
         ${scr ? `${label(isPairsGame(g) ? 'Pair handicap' : 'Team handicap')}${seg('method', [['average', 'Average'], ['weighted', 'Weighted']], f.method)}` : ''}
-        ${label('Handicap allowance', `Suggested: ${g.allowance}%`)}${seg('pct', ALLOWANCES.map(p => [p, `${p}%`]), f.pct)}
+        ${isGross(f) ? '<p class="su-lead su-gap">Gross scores are compared, so nobody gets a shot.</p>' : `
+        ${label('Handicap allowance', `Suggested: ${g.allowance}%${g.id === 'daytona' ? ' of difference' : ''}`)}${seg('pct', ALLOWANCES.map(p => [p, `${p}%`]), f.pct)}
         ${label('Handicaps from')}${seg('basis', [['course', 'Course handicap'], ['index', 'Index']], f.basis)}
         ${drives.length ? `${label('Tee shots used from each player, at least')}${seg('drives', [['', 'No minimum'], ...drives.map(n => [n, n])], f.drives ?? '')}` : ''}
         ${drives3.length ? `${label('Of those, on par 3s')}${seg('drives3', [['', 'No minimum'], ...drives3.map(n => [n, n])], f.drives3 ?? '')}` : ''}
@@ -600,15 +625,23 @@ export function createSetup(app) {
         </tbody></table>
         ${h.team ? `<table class="su-table su-table2"><thead><tr><th>${isPairsGame(g) ? 'Pair' : 'Team'}</th><th>Allow</th><th>Playing</th><th>Shots</th></tr></thead><tbody>
           ${h.units.map(u => `<tr><th>${esc(u.players.length > 2 ? 'Everyone' : who(u))}</th><td>${f.pct}%</td><td>${u.hcp}</td><td><b>${u.shots}</b></td></tr>`).join('')}</tbody></table>` : ''}</div>
-        <p class="su-lead">${esc(handicapNote(g, f, h, low.map(who)))}</p>`,
+        <p class="su-lead">${esc(handicapNote(g, f, h, low.map(who)))}</p>`}
+        ${isShamble(g) ? `${label('Drop from the chosen drive, within')}${seg('relief', Object.entries(RELIEF), f.relief)}
+        <p class="su-lead su-gap">Always no nearer the hole.${f.minDrives != null ? ' The app shows how many drives each player still needs.' : ''}</p>` : ''}`,
       foot: foot(nextLabel('Next: review')),
       next: () => next('review'),
       wire: el => {
-        on(el, '[data-toggle]', () => { f.carry = !f.carry; redraw(); });
+        on(el, '[data-toggle]', b => {
+          const k = b.dataset.toggle;
+          if (k === 'minDrives') f.minDrives = f.minDrives == null ? usualDrives(count, size) : null; else f[k] = !f[k];
+          redraw();
+        });
+        on(el, '[data-drives]', b => { f.minDrives += Number(b.dataset.drives); redraw(); });
         const num = v => (v === '' ? null : Number(v));
         wireSeg(el, {
           mode: v => { f.mode = v; redraw(); }, last: v => { f.last = v; redraw(); }, method: v => { f.method = v; redraw(); },
           pct: v => { f.pct = Number(v); redraw(); }, basis: v => { f.basis = v; redraw(); },
+          gross: v => { f.gross = !!v; redraw(); }, count: v => { f.count = Number(v); redraw(); }, relief: v => { f.relief = v; redraw(); },
           drives: v => { f.drives = num(v); redraw(); }, drives3: v => { f.drives3 = num(v); redraw(); },
         });
       },
@@ -638,6 +671,7 @@ export function createSetup(app) {
     const teeNames = [...new Set(setup.players.map(p => c.tees[teeOf(p)]?.name))];
     const teeTxt = teeNames.length > 1 ? setup.players.map((p, i) => `${esc(first(i))} ${esc(c.tees[teeOf(p)]?.name)}`).join(', ') : `${esc(teeNames[0])} tees`;
     const extra = [
+      ...gameChoices(g, f),
       isScramble(g) ? `${f.method === 'weighted' ? 'Weighted' : 'Average'} ${pairs ? 'pair' : 'team'} handicap` : '',
       isScramble(g) && f.drives ? `at least ${plural(f.drives, 'tee shot')} each` : '', isScramble(g) && f.drives3 ? `${f.drives3} on par 3s` : '',
       g.id === 'skins' ? (f.carry ? 'Carry-over on' : 'No carry-over') : '', g.id === 'skins' ? (f.last === 'split' ? 'last hole shared if tied' : 'last hole not shared') : '',
@@ -653,12 +687,12 @@ export function createSetup(app) {
           ${row('Game', esc(gameName()), 'game')}
           ${pairs ? row('Pairs', `${esc(list([first(0), first(1)]))}<br>vs ${esc(list([first(2), first(3)]))}`, 'pairs') : row(f.size === 1 ? 'Player' : 'Players', esc(list(setup.players.map((_, i) => first(i)))), 'players')}
           ${row('Course', `${esc(c.name)}${teeNames.length > 1 ? '' : `, ${teeTxt}`}<br>${teeNames.length > 1 ? `${teeTxt}<br>` : ''}${holesTxt()}, ${setup.gameDate && setup.gameDate !== isoToday() ? longDate(setup.gameDate) : 'today'}`, 'course')}
-          ${row(extra ? 'Handicaps and options' : 'Handicaps', `${f.pct}% of ${f.basis === 'index' ? 'index' : 'course handicap'}${extra ? `<br>${esc(extra)}` : ''}`, 'options')}
+          ${row(extra ? 'Handicaps and options' : 'Handicaps', `${isGross(f) ? 'No handicap shots' : `${f.pct}% of ${f.basis === 'index' ? 'index' : 'course handicap'}`}${extra ? `<br>${esc(extra[0].toUpperCase() + extra.slice(1))}` : ''}`, 'options')}
         </div>
         ${wrong ? warning(wrong) : ''}
-        ${label('Shots by hole')}
+        ${isGross(f) ? '' : `${label('Shots by hole')}
         <div class="su-card su-shots"><small>Actual hole numbers, not stroke index</small>
-          ${units.map(u => `<div><div class="su-shots-top"><b>${esc(u.players.length > 2 ? 'Everyone' : list(u.players.map(first)))}</b><b>${u.total}</b></div>${shots(u)}</div>`).join('')}</div>`,
+          ${units.map(u => `<div><div class="su-shots-top"><b>${esc(u.players.length > 2 ? 'Everyone' : list(u.players.map(first)))}</b><b>${u.total}</b></div>${shots(u)}</div>`).join('')}</div>`}`,
       foot: foot(starting ? 'Starting…' : 'Start round'),
       next: start,
       wire: el => on(el, '[data-edit]', b => {
