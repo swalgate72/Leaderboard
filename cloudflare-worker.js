@@ -41,6 +41,15 @@
 //   GET    /api/friends                — list cloud friends              (Bearer token)
 //   DELETE /api/friends/:playerId      — remove a friendship             (Bearer token)
 //
+// Phase 2 (cloud backup + recovery code; schema in cloudflare/migrations/0002_cloud_backup.sql):
+//   GET    /api/me/backup              — current backup metadata or null (Bearer token)
+//   PUT    /api/me/backup              — upload; raw body + X-Backup-* headers;
+//                                        409 if another device uploaded since X-Base-Revision
+//   GET    /api/me/backup/download     — current backup bytes             (Bearer token)
+//   DELETE /api/me/backup              — delete current + kept versions   (Bearer token)
+//   POST   /api/recovery/code/create   — new recovery code, shown once    (Bearer token)
+//   POST   /api/recovery/code/redeem   — { code } → new device token + a fresh code
+//
 // Admin routes require the header: X-Admin-Key: <ADMIN_SECRET env var>
 // ================================================================
 
@@ -48,7 +57,9 @@
 const CORS = {
   'Access-Control-Allow-Origin':  '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key, X-Organiser-Secret',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key, X-Organiser-Secret, ' +
+    'X-Backup-Id, X-Base-Revision, X-Schema-Version, X-App-Version, X-Checksum-Sha256, X-Backup-Encoding, X-Data-Bytes, X-Force',
+  'Access-Control-Expose-Headers': 'X-Backup-Id, X-Backup-Revision, X-Backup-Encoding, X-Checksum-Sha256, X-Schema-Version, X-Created-At, X-Data-Bytes',
 };
 
 function json(data, status = 200) {
@@ -1618,6 +1629,9 @@ async function handleApi(request, env, ctx, url, path, method) {
   if (method === 'GET' && seg[0] === 'health') return apiOk({ db: true });
 
   if (seg[0] === 'players' && seg.length === 1 && method === 'POST') return apiCreatePlayer(request, env);
+  if (seg[0] === 'recovery' && seg[1] === 'code' && seg[2] === 'redeem' && seg.length === 3 && method === 'POST') {
+    return apiRedeemRecoveryCode(request, env);
+  }
 
   if (seg[0] === 'invites' && seg.length === 2 && seg[1] !== 'friend' && method === 'GET') {
     return apiResolveInvite(request, env, ctx, seg[1]);
@@ -1630,6 +1644,15 @@ async function handleApi(request, env, ctx, url, path, method) {
   if (seg[0] === 'me' && seg.length === 1) {
     if (method === 'GET')   return apiGetMe(env, auth);
     if (method === 'PATCH') return apiPatchMe(request, env, auth);
+  }
+  if (seg[0] === 'me' && seg[1] === 'backup') {
+    if (seg.length === 2 && method === 'GET')    return apiBackupMeta(env, auth);
+    if (seg.length === 2 && method === 'PUT')    return apiBackupUpload(request, env, auth);
+    if (seg.length === 2 && method === 'DELETE') return apiBackupDelete(env, auth);
+    if (seg.length === 3 && seg[2] === 'download' && method === 'GET') return apiBackupDownload(env, auth);
+  }
+  if (seg[0] === 'recovery' && seg[1] === 'code' && seg[2] === 'create' && seg.length === 3 && method === 'POST') {
+    return apiCreateRecoveryCode(env, auth);
   }
   if (seg[0] === 'invites') {
     if (seg.length === 2 && seg[1] === 'friend' && method === 'POST') return apiCreateFriendInvite(request, env, auth, url);
@@ -1686,8 +1709,13 @@ async function apiGetMe(env, auth) {
     `SELECT id, label, created_at, last_seen_at FROM devices
       WHERE player_id = ? AND revoked_at IS NULL ORDER BY created_at`
   ).bind(auth.player.id).all();
+  const rec = await env.DB.prepare(
+    `SELECT created_at FROM recovery_identities
+      WHERE player_id = ? AND type = 'recovery_code' AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1`
+  ).bind(auth.player.id).first().catch(() => null);
   return apiOk({
     player: publicPlayer(auth.player),
+    recoveryCode: rec ? { createdAt: rec.created_at } : null,
     deviceId: auth.deviceId,
     devices: results.map(d => ({
       id: d.id, label: d.label, createdAt: d.created_at, lastSeenAt: d.last_seen_at,
@@ -1906,4 +1934,338 @@ async function apiRemoveFriend(env, auth, otherId) {
   const [lo, hi] = friendPair(auth.player.id, otherId.toLowerCase());
   await env.DB.prepare('DELETE FROM friendships WHERE player_low_id = ? AND player_high_id = ?').bind(lo, hi).run();
   return apiOk({ removed: true });
+}
+
+// ================================================================
+// PHASE 2 API — cloud backup and recovery codes
+//
+// The app uploads its whole local backup (the same JSON as "Download
+// backup file"), usually gzipped, as the raw request body. Metadata
+// travels in X-Backup-* headers so the Worker never parses the
+// payload (keeps CPU time tiny). Bytes are checked against
+// X-Checksum-Sha256 and stored in D1 in ≤1 MB chunks behind
+// putBackupBlob/getBackupBlob/deleteBackupBlob, so storage can move to
+// R2 later without changing the app.
+//
+// Revisions: each successful upload bumps backups.revision. An upload
+// must name the revision it was based on (X-Base-Revision); if another
+// device has uploaded since, the answer is 409 backup_conflict with the
+// newer backup's details, unless X-Force: 1 (after the player chose
+// "Keep this phone's version").
+// ================================================================
+
+const BACKUP_MAX_BYTES       = 5 * 1024 * 1024;   // stored (compressed) bytes
+const BACKUP_MAX_DATA_BYTES  = 20 * 1024 * 1024;  // uncompressed JSON
+const BACKUP_CHUNK_BYTES     = 1024 * 1024;
+const BACKUP_KEEP_LATEST     = 5;                 // newest versions always kept
+const BACKUP_KEEP_DAILY_DAYS = 7;                 // plus the last version of each of the past 7 days
+const RECOVERY_ALPHABET      = INVITE_ALPHABET;
+const RECOVERY_LEN           = 16;                // 31^16 ≈ 2^79
+
+function toBytes(v) {
+  if (v == null) return new Uint8Array(0);
+  if (v instanceof Uint8Array) return v;
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  if (Array.isArray(v)) return Uint8Array.from(v);
+  throw new Error('Unexpected blob type');
+}
+
+async function sha256HexBytes(bytes) {
+  const buf = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ── Payload storage (D1 chunks) ─────────────────────────────────
+function putBackupBlobStatements(env, backupId, bytes) {
+  const stmts = [];
+  for (let i = 0, idx = 0; i < bytes.byteLength; i += BACKUP_CHUNK_BYTES, idx++) {
+    stmts.push(env.DB.prepare('INSERT INTO backup_chunks (backup_id, idx, data) VALUES (?, ?, ?)')
+      .bind(backupId, idx, bytes.slice(i, i + BACKUP_CHUNK_BYTES)));
+  }
+  return stmts;
+}
+
+async function getBackupBlob(env, backupId) {
+  const { results } = await env.DB.prepare('SELECT data FROM backup_chunks WHERE backup_id = ? ORDER BY idx')
+    .bind(backupId).all();
+  if (!results.length) return null;
+  const parts = results.map(r => toBytes(r.data));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.byteLength; }
+  return out;
+}
+
+const deleteBackupBlobStatement = (env, backupId) =>
+  env.DB.prepare('DELETE FROM backup_chunks WHERE backup_id = ?').bind(backupId);
+
+// ── Metadata ─────────────────────────────────────────────────────
+async function currentBackupRow(env, playerId) {
+  return env.DB.prepare(
+    `SELECT b.*, d.label AS device_label FROM backups b LEFT JOIN devices d ON d.id = b.device_id
+      WHERE b.player_id = ?`
+  ).bind(playerId).first();
+}
+
+function backupView(row, auth) {
+  if (!row) return null;
+  return {
+    backupId: row.current_backup_id,
+    revision: row.revision,
+    createdAt: row.created_at,
+    sizeBytes: row.size_bytes,
+    dataBytes: row.data_bytes ?? null,
+    encoding: row.encoding,
+    schemaVersion: row.schema_version,
+    appVersion: row.app_version,
+    checksumSha256: row.checksum_sha256,
+    deviceLabel: row.device_label ?? null,
+    fromThisDevice: !!auth && row.device_id === auth.deviceId,
+  };
+}
+
+// ── GET /api/me/backup ───────────────────────────────────────────
+async function apiBackupMeta(env, auth) {
+  const row = await currentBackupRow(env, auth.player.id);
+  const v = await env.DB.prepare('SELECT COUNT(*) AS n FROM backup_versions WHERE player_id = ?')
+    .bind(auth.player.id).first();
+  return apiOk({ backup: backupView(row, auth), versionsKept: v?.n ?? 0 });
+}
+
+// ── PUT /api/me/backup ───────────────────────────────────────────
+async function apiBackupUpload(request, env, auth) {
+  const me = auth.player.id;
+  const h = request.headers;
+  const backupId = (h.get('X-Backup-Id') || '').toLowerCase();
+  if (!/^[0-9a-f\-]{36}$/.test(backupId)) return apiErr('invalid_backup', 'Missing backup id.', 422);
+  const baseRevision = Number.parseInt(h.get('X-Base-Revision') ?? '', 10);
+  if (!Number.isInteger(baseRevision) || baseRevision < 0) return apiErr('invalid_backup', 'Missing base revision.', 422);
+  const schemaVersion = Number.parseInt(h.get('X-Schema-Version') ?? '', 10);
+  if (!Number.isInteger(schemaVersion) || schemaVersion < 1 || schemaVersion > 100) {
+    return apiErr('invalid_backup', 'Unknown backup format.', 422);
+  }
+  const encoding = (h.get('X-Backup-Encoding') || 'identity').toLowerCase();
+  if (encoding !== 'identity' && encoding !== 'gzip') return apiErr('invalid_backup', 'Unknown backup encoding.', 422);
+  const checksum = (h.get('X-Checksum-Sha256') || '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(checksum)) return apiErr('invalid_backup', 'Missing checksum.', 422);
+  const dataBytes = Number.parseInt(h.get('X-Data-Bytes') ?? '', 10);
+  if (Number.isInteger(dataBytes) && dataBytes > BACKUP_MAX_DATA_BYTES) {
+    return apiErr('payload_too_large', 'This backup is too large to store.', 413);
+  }
+  const appVersion = (h.get('X-App-Version') || '').slice(0, 40) || null;
+  const force = h.get('X-Force') === '1';
+
+  const declared = Number.parseInt(h.get('Content-Length') ?? '', 10);
+  if (Number.isInteger(declared) && declared > BACKUP_MAX_BYTES) {
+    return apiErr('payload_too_large', 'This backup is too large to store.', 413);
+  }
+  if (!(await rateLimit(env, 'backup_upload:' + me, 60, 3600))) return tooMany();
+
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.byteLength > BACKUP_MAX_BYTES) return apiErr('payload_too_large', 'This backup is too large to store.', 413);
+  if (bytes.byteLength === 0) return apiErr('invalid_backup', 'The backup was empty.', 422);
+  if (encoding === 'gzip' && !(bytes[0] === 0x1f && bytes[1] === 0x8b)) {
+    return apiErr('invalid_backup', 'The backup was not in the expected format.', 422);
+  }
+  if (encoding === 'identity' && bytes[0] !== 0x7b /* { */) {
+    return apiErr('invalid_backup', 'The backup was not in the expected format.', 422);
+  }
+  if ((await sha256HexBytes(bytes)) !== checksum) {
+    return apiErr('checksum_mismatch', 'The backup arrived damaged. It will be sent again.', 422);
+  }
+
+  const current = await currentBackupRow(env, me);
+  const currentRevision = current?.revision ?? 0;
+  if (current && current.current_backup_id === backupId) {
+    // Retry of an upload that already succeeded.
+    return apiOk({ backup: backupView(current, auth), unchanged: true });
+  }
+  if (baseRevision !== currentRevision && !force) {
+    return apiErr('backup_conflict', 'Another device has backed up since this one.', 409,
+      { current: backupView(current, auth) });
+  }
+
+  const ts = nowIso();
+  const newRevision = currentRevision + 1;
+  const key = 'd1:' + backupId;
+  const dataLen = Number.isInteger(dataBytes) ? dataBytes : null;
+  const stmts = [
+    ...putBackupBlobStatements(env, backupId, bytes),
+    env.DB.prepare(
+      `INSERT INTO backup_versions (backup_id, player_id, object_key, revision, schema_version, size_bytes, data_bytes,
+                                    encoding, checksum_sha256, device_id, app_version, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(backupId, me, key, newRevision, schemaVersion, bytes.byteLength, dataLen, encoding, checksum, auth.deviceId, appVersion, ts),
+    // Only moves the pointer if nobody else moved it since we read currentRevision.
+    env.DB.prepare(
+      `INSERT INTO backups (player_id, current_backup_id, current_object_key, revision, schema_version, size_bytes, data_bytes,
+                            encoding, checksum_sha256, device_id, app_version, created_at, updated_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12
+        WHERE NOT EXISTS (SELECT 1 FROM backups WHERE player_id = ?1)
+          AND ?13 = 0
+       ON CONFLICT(player_id) DO NOTHING`
+    ).bind(me, backupId, key, newRevision, schemaVersion, bytes.byteLength, dataLen, encoding, checksum, auth.deviceId, appVersion, ts, currentRevision),
+    env.DB.prepare(
+      `UPDATE backups SET current_backup_id = ?2, current_object_key = ?3, revision = ?4, schema_version = ?5,
+              size_bytes = ?6, data_bytes = ?7, encoding = ?8, checksum_sha256 = ?9, device_id = ?10,
+              app_version = ?11, created_at = ?12, updated_at = ?12
+        WHERE player_id = ?1 AND revision = ?13`
+    ).bind(me, backupId, key, newRevision, schemaVersion, bytes.byteLength, dataLen, encoding, checksum, auth.deviceId, appVersion, ts, currentRevision),
+  ];
+  const res = await env.DB.batch(stmts);
+  const moved = (res[res.length - 2]?.meta?.changes ?? 0) + (res[res.length - 1]?.meta?.changes ?? 0);
+  if (!moved) {
+    // Lost a race with another device: undo our rows and report the conflict.
+    await env.DB.batch([
+      deleteBackupBlobStatement(env, backupId),
+      env.DB.prepare('DELETE FROM backup_versions WHERE backup_id = ?').bind(backupId),
+    ]);
+    return apiErr('backup_conflict', 'Another device has backed up since this one.', 409,
+      { current: backupView(await currentBackupRow(env, me), auth) });
+  }
+
+  await pruneBackupVersions(env, me, backupId).catch(e => console.error('[backup] prune', e && e.message));
+  return apiOk({ backup: backupView(await currentBackupRow(env, me), auth) });
+}
+
+/** Keep the newest BACKUP_KEEP_LATEST versions, the newest of each of the last 7 days, and the current one. */
+async function pruneBackupVersions(env, playerId, currentId) {
+  const { results } = await env.DB.prepare(
+    'SELECT backup_id, created_at FROM backup_versions WHERE player_id = ? ORDER BY created_at DESC, revision DESC'
+  ).bind(playerId).all();
+  const keep = new Set([currentId]);
+  const days = new Set();
+  const cutoff = Date.now() - BACKUP_KEEP_DAILY_DAYS * 86400 * 1000;
+  results.forEach((r, i) => {
+    if (i < BACKUP_KEEP_LATEST) keep.add(r.backup_id);
+    const day = String(r.created_at).slice(0, 10);
+    if (Date.parse(r.created_at) >= cutoff && !days.has(day)) { days.add(day); keep.add(r.backup_id); }
+  });
+  const drop = results.filter(r => !keep.has(r.backup_id)).map(r => r.backup_id);
+  if (!drop.length) return;
+  const stmts = [];
+  for (const id of drop) {
+    stmts.push(deleteBackupBlobStatement(env, id));
+    stmts.push(env.DB.prepare('DELETE FROM backup_versions WHERE backup_id = ?').bind(id));
+  }
+  await env.DB.batch(stmts);
+}
+
+// ── GET /api/me/backup/download ──────────────────────────────────
+async function apiBackupDownload(env, auth) {
+  const row = await currentBackupRow(env, auth.player.id);
+  if (!row) return apiErr('no_backup', 'There is no cloud backup yet.', 404);
+  const bytes = await getBackupBlob(env, row.current_backup_id);
+  if (!bytes) return apiErr('backup_missing', 'The cloud backup could not be read. Please try again.', 500);
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      ...CORS,
+      'Content-Type': 'application/octet-stream',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Backup-Id': row.current_backup_id,
+      'X-Backup-Revision': String(row.revision),
+      'X-Backup-Encoding': row.encoding,
+      'X-Checksum-Sha256': row.checksum_sha256,
+      'X-Schema-Version': String(row.schema_version),
+      'X-Created-At': row.created_at,
+      'X-Data-Bytes': row.data_bytes == null ? '' : String(row.data_bytes),
+    },
+  });
+}
+
+// ── DELETE /api/me/backup ────────────────────────────────────────
+async function apiBackupDelete(env, auth) {
+  const me = auth.player.id;
+  const { results } = await env.DB.prepare('SELECT backup_id FROM backup_versions WHERE player_id = ?').bind(me).all();
+  const cur = await env.DB.prepare('SELECT current_backup_id FROM backups WHERE player_id = ?').bind(me).first();
+  const ids = new Set(results.map(r => r.backup_id));
+  if (cur) ids.add(cur.current_backup_id);
+  const stmts = [...ids].map(id => deleteBackupBlobStatement(env, id));
+  stmts.push(env.DB.prepare('DELETE FROM backup_versions WHERE player_id = ?').bind(me));
+  stmts.push(env.DB.prepare('DELETE FROM backups WHERE player_id = ?').bind(me));
+  await env.DB.batch(stmts);
+  return apiOk({ deleted: true, versionsDeleted: ids.size });
+}
+
+// ── Recovery codes ───────────────────────────────────────────────
+function newRecoveryCode() {
+  let out = '';
+  while (out.length < RECOVERY_LEN) {
+    const buf = new Uint8Array(32);
+    crypto.getRandomValues(buf);
+    for (const b of buf) {
+      if (b >= 248) continue;
+      out += RECOVERY_ALPHABET[b % 31];
+      if (out.length === RECOVERY_LEN) break;
+    }
+  }
+  return out.match(/.{4}/g).join('-');
+}
+
+function normaliseRecoveryCode(raw) {
+  const c = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (c.length !== RECOVERY_LEN) return null;
+  for (const ch of c) if (!RECOVERY_ALPHABET.includes(ch)) return null;
+  return c;
+}
+
+const recoveryHash = code => sha256Hex('lb-recovery:' + code);
+
+/** Revoke this player's old codes and issue a new one. Returns the code (shown once). */
+async function issueRecoveryCode(env, playerId) {
+  const code = newRecoveryCode();
+  const ts = nowIso();
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE recovery_identities SET revoked_at = ? WHERE player_id = ? AND type = 'recovery_code' AND revoked_at IS NULL`
+    ).bind(ts, playerId),
+    env.DB.prepare(
+      `INSERT INTO recovery_identities (id, player_id, type, identifier_hash, created_at) VALUES (?, ?, 'recovery_code', ?, ?)`
+    ).bind(crypto.randomUUID(), playerId, await recoveryHash(normaliseRecoveryCode(code)), ts),
+  ]);
+  return { code, createdAt: ts };
+}
+
+// ── POST /api/recovery/code/create ───────────────────────────────
+async function apiCreateRecoveryCode(env, auth) {
+  if (!(await rateLimit(env, 'recovery_create:' + auth.player.id, 10, 86400))) return tooMany();
+  return apiOk(await issueRecoveryCode(env, auth.player.id), 201);
+}
+
+// ── POST /api/recovery/code/redeem ───────────────────────────────
+async function apiRedeemRecoveryCode(request, env) {
+  const ipKey = 'recovery_redeem:' + (await clientKey(request));
+  if (!(await rateLimit(env, ipKey, 10, 3600, { peek: true }))) return tooMany();
+  const { body, tooLarge } = await readJson(request);
+  if (tooLarge) return apiErr('payload_too_large', 'Request too large.', 413);
+  const code = normaliseRecoveryCode(body?.code);
+  const generic = () => apiErr('recovery_failed', "That recovery code didn't work. Check it and try again.", 400);
+  if (!code) { await rateLimit(env, ipKey, 10, 3600); return generic(); }
+
+  const row = await env.DB.prepare(
+    `SELECT r.id, r.player_id FROM recovery_identities r JOIN players p ON p.id = r.player_id
+      WHERE r.identifier_hash = ? AND r.type = 'recovery_code' AND r.revoked_at IS NULL AND p.status = 'active'`
+  ).bind(await recoveryHash(code)).first();
+  if (!row) { await rateLimit(env, ipKey, 10, 3600); return generic(); }
+
+  // Single use: only the request that revokes it gets a device.
+  const ts = nowIso();
+  const used = await env.DB.prepare(
+    'UPDATE recovery_identities SET revoked_at = ?, last_used_at = ? WHERE id = ? AND revoked_at IS NULL'
+  ).bind(ts, ts, row.id).run();
+  if (!used.meta?.changes) return generic();
+
+  const deviceId = crypto.randomUUID();
+  const token = newDeviceToken();
+  const label = typeof body.deviceLabel === 'string' ? body.deviceLabel.slice(0, 40) : null;
+  await env.DB.prepare(
+    `INSERT INTO devices (id, player_id, token_hash, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`
+  ).bind(deviceId, row.player_id, await sha256Hex(token), label, ts, ts).run();
+  const player = await env.DB.prepare('SELECT id, display_name, handicap_index FROM players WHERE id = ?')
+    .bind(row.player_id).first();
+  const fresh = await issueRecoveryCode(env, row.player_id);
+  return apiOk({ player: publicPlayer(player), deviceId, deviceToken: token, recoveryCode: fresh });
 }

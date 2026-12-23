@@ -46,9 +46,11 @@ export function forgetCloudIdentity() {
 }
 
 // ── Fetch wrapper ────────────────────────────────────────────────
-async function cloudFetch(path, { method = 'GET', body = null, auth = true, timeoutMs = 10000 } = {}) {
-  const headers = {};
+async function cloudFetch(path, { method = 'GET', body = null, auth = true, timeoutMs = 10000,
+                                  rawBody = null, headers: extraHeaders = null, rawResponse = false } = {}) {
+  const headers = { ...(extraHeaders ?? {}) };
   if (body) headers['Content-Type'] = 'application/json';
+  if (rawBody) headers['Content-Type'] = 'application/octet-stream';
   const id = cloudIdentity();
   if (auth && id) headers.Authorization = 'Bearer ' + id.deviceToken;
   if (auth === 'required' && !id) throw new CloudError('no_identity', 'This device is not set up for cloud features yet.');
@@ -58,7 +60,7 @@ async function cloudFetch(path, { method = 'GET', body = null, auth = true, time
   let res;
   try {
     res = await fetch(CLOUD_API + path, {
-      method, headers, body: body ? JSON.stringify(body) : undefined,
+      method, headers, body: rawBody ?? (body ? JSON.stringify(body) : undefined),
       signal: ctrl?.signal, cache: 'no-store', referrerPolicy: 'no-referrer',
     });
   } catch {
@@ -66,14 +68,29 @@ async function cloudFetch(path, { method = 'GET', body = null, auth = true, time
   } finally {
     if (timer) clearTimeout(timer);
   }
+  if (rawResponse && res.ok) return res;
   const j = await res.json().catch(() => null);
   if (!res.ok || !j?.ok) {
     const e = j?.error ?? {};
-    // Token no longer valid (device revoked): drop it so a fresh identity can be made.
-    if (res.status === 401 && auth && id) forgetCloudIdentity();
-    throw new CloudError(e.code || `http_${res.status}`, e.message || `Request failed (${res.status})`, res.status);
+    // Token no longer accepted (device revoked). Keep the identity so its backup isn't
+    // orphaned by a silently created new player; the app offers recovery instead.
+    if (res.status === 401 && auth && id) saveIdentity({ ...id, rejectedAt: new Date().toISOString() });
+    const err = new CloudError(e.code || `http_${res.status}`, e.message || `Request failed (${res.status})`, res.status);
+    if (e.current !== undefined) err.current = e.current;
+    throw err;
   }
+  if (id?.rejectedAt && auth) { const { rejectedAt, ...rest } = id; saveIdentity(rest); }
   return j.data;
+}
+
+/** Replace this device's identity, e.g. after redeeming a recovery code. */
+export function adoptCloudIdentity({ player, deviceId, deviceToken }) {
+  saveIdentity({
+    playerId: player.id, deviceId, deviceToken,
+    displayName: player.displayName, handicapIndex: player.handicapIndex ?? null,
+    createdAt: new Date().toISOString(), recovered: true,
+  });
+  return cloudIdentity();
 }
 
 function deviceLabel() {
@@ -202,4 +219,64 @@ export function takePendingInvite() {
 
 export function peekPendingInvite() {
   try { return JSON.parse(localStorage.getItem(PENDING_KEY) || 'null'); } catch { return null; }
+}
+
+// ── Cloud backup (Phase 2) ───────────────────────────────────────
+
+export function getCloudMe() {
+  return cloudFetch('/me', { auth: 'required' });
+}
+
+export function getBackupMeta() {
+  return cloudFetch('/me/backup', { auth: 'required' });
+}
+
+/**
+ * Upload backup bytes. Throws CloudError; code 'backup_conflict' carries
+ * err.current (the newer cloud backup's details).
+ */
+export function putBackup({ bytes, encoding, checksum, baseRevision, backupId, schemaVersion, appVersion, dataBytes, force = false }) {
+  return cloudFetch('/me/backup', {
+    method: 'PUT', auth: 'required', rawBody: bytes, timeoutMs: 60000,
+    headers: {
+      'X-Backup-Id': backupId,
+      'X-Base-Revision': String(baseRevision ?? 0),
+      'X-Schema-Version': String(schemaVersion),
+      'X-App-Version': String(appVersion ?? ''),
+      'X-Checksum-Sha256': checksum,
+      'X-Backup-Encoding': encoding,
+      'X-Data-Bytes': String(dataBytes ?? ''),
+      ...(force ? { 'X-Force': '1' } : {}),
+    },
+  });
+}
+
+/** Download the current cloud backup. Returns { bytes, encoding, checksum, revision, backupId, createdAt }. */
+export async function downloadBackup() {
+  const res = await cloudFetch('/me/backup/download', { auth: 'required', rawResponse: true, timeoutMs: 60000 });
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  return {
+    bytes,
+    encoding: res.headers.get('X-Backup-Encoding') || 'identity',
+    checksum: res.headers.get('X-Checksum-Sha256') || '',
+    revision: Number(res.headers.get('X-Backup-Revision') || 0),
+    backupId: res.headers.get('X-Backup-Id') || '',
+    createdAt: res.headers.get('X-Created-At') || '',
+    schemaVersion: Number(res.headers.get('X-Schema-Version') || 0),
+  };
+}
+
+export function deleteCloudBackup() {
+  return cloudFetch('/me/backup', { method: 'DELETE', auth: 'required' });
+}
+
+export function createRecoveryCode() {
+  return cloudFetch('/recovery/code/create', { method: 'POST', auth: 'required' });
+}
+
+/** Prove identity on a new device. Saves the new device identity; returns { player, recoveryCode }. */
+export async function redeemRecoveryCode(code) {
+  const d = await cloudFetch('/recovery/code/redeem', { method: 'POST', auth: false, body: { code, deviceLabel: deviceLabel() } });
+  adoptCloudIdentity(d);
+  return d;
 }

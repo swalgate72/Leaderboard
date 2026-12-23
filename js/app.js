@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223i';
+window.APP_BUILD = '20261223k';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -77,7 +77,12 @@ import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
   inviteFromLocation, setPendingInvite, takePendingInvite,
-} from './cloud.js?v=20261223b';
+  getCloudMe, createRecoveryCode, redeemRecoveryCode,
+} from './cloud.js?v=20261223k';
+import {
+  configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
+  cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore,
+} from './cloud-backup.js?v=20261223k';
 
 
 // ================================================================
@@ -1399,6 +1404,10 @@ function _cloudStartup() {
         await syncCloudProfile({ displayName: name, handicapIndex: hcp });
         await _syncCloudFriends().catch(e => console.warn('[cloud] friends sync:', e.code ?? e.message));
       }
+      // Automatic cloud backup. The first run uploads existing local data as the first backup;
+      // local data is never touched by a backup.
+      startCloudBackup();
+      backupSoon();
       const pending = takePendingInvite();
       if (pending?.code) await openInviteConfirm(pending.code, { fromLink: true });
     } catch (e) {
@@ -1448,6 +1457,7 @@ async function _syncCloudFriends() {
     allFriends = await friendsLoad(currentUser?.id ?? null);
   }
   if (added.length) {
+    backupSoon();
     _cloudToast(`Friend added: ${added.join(', ')}`);
     if (document.getElementById('screen-friends')?.classList.contains('active')) renderFriendsList().catch(() => {});
   }
@@ -1618,6 +1628,7 @@ async function openInviteConfirm(code, { fromLink = false, statusEl = null } = {
       const res = await acceptFriendInvite(code);
       await _upsertCloudFriend(res.friend);
       allFriends = await friendsLoad(currentUser?.id ?? null);
+      backupSoon();
       close();
       _cloudToast(res.alreadyConnected ? `You're already connected with ${res.friend.displayName}` : `You're now connected with ${res.friend.displayName}`);
       document.getElementById('modal-friend-invite')?.classList.remove('open');
@@ -1637,6 +1648,228 @@ async function openInviteConfirm(code, { fromLink = false, statusEl = null } = {
   return true;
 }
 window.openFriendInviteModal = openFriendInviteModal;
+
+// ================================================================
+// CLOUD BACKUP (Phase 2, js/cloud-backup.js)
+// Automatic backup to Leaderboard cloud, status on Profile, verified
+// restore, conflict choices, recovery code. File backup is Advanced only.
+// ================================================================
+
+configureCloudBackup({ exportBackup, importBackup, appVersion: window.APP_BUILD, onChange: st => _renderBackupCard(st) });
+
+const RECOVERY_INFO_KEY  = 'lb-cloud-recovery';      // { createdAt } — never the code itself
+const SHOW_RECOVERY_KEY  = 'lb-show-recovery-code';  // one-off: new code to show after a restore reload
+
+function _recoveryInfo() {
+  try { return JSON.parse(localStorage.getItem(RECOVERY_INFO_KEY) || 'null'); } catch { return null; }
+}
+function _setRecoveryInfo(v) {
+  try { v ? localStorage.setItem(RECOVERY_INFO_KEY, JSON.stringify(v)) : localStorage.removeItem(RECOVERY_INFO_KEY); } catch {}
+}
+
+function _fmtWhen(iso) {
+  if (!iso) return '';
+  const t = new Date(iso);
+  return t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' +
+         t.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
+let _lastBackupStatus = null;
+function _renderBackupCard(st = backupState()) {
+  const el = document.getElementById('cb-status');
+  if (el) {
+    const { tone, text } = backupStatusText(st);
+    el.textContent = text;
+    el.dataset.tone = tone;
+  }
+  const box = document.getElementById('cb-conflict');
+  if (box) {
+    box.style.display = st.status === 'conflict' ? '' : 'none';
+    const c = st.conflict;
+    const t = document.getElementById('cb-conflict-text');
+    if (t && st.status === 'conflict') {
+      t.innerHTML = '';
+      const b = document.createElement('b');
+      b.textContent = c ? `There’s a newer cloud backup from ${_fmtWhen(c.createdAt)}${c.deviceLabel ? ' on ' + c.deviceLabel : ''}.` : 'There’s a newer cloud backup.';
+      t.appendChild(b);
+      t.appendChild(document.createTextNode(' Choose which data to keep. Nothing is overwritten until you choose.'));
+    }
+  }
+  const rec = document.getElementById('cb-recovery-state');
+  const recBtn = document.getElementById('btn-cb-recovery');
+  const info = _recoveryInfo();
+  if (rec) rec.textContent = info ? `Set up ${_fmtWhen(info.createdAt)}. Make a new one if you've lost it.` : 'Lets you bring everything back on a new phone.';
+  if (recBtn) recBtn.textContent = info ? 'New code' : 'Create';
+  if (st.status === 'conflict' && _lastBackupStatus && _lastBackupStatus !== 'conflict') {
+    _cloudToast('Backup paused: choose which data to keep in Profile', false);
+  }
+  _lastBackupStatus = st.status;
+}
+
+/** Refresh recovery-code state from the cloud (Profile open). */
+async function _refreshCloudProfileInfo() {
+  _renderBackupCard();
+  if (!cloudIdentity()) return;
+  try {
+    const me = await getCloudMe();
+    _setRecoveryInfo(me.recoveryCode ? { createdAt: me.recoveryCode.createdAt } : null);
+    _renderBackupCard();
+  } catch { /* offline: keep cached */ }
+}
+
+// ── Recovery code sheet ──────────────────────────────────────────
+function _showRecoveryCode(code) {
+  const modal = document.getElementById('modal-recovery-code');
+  if (!modal) return;
+  document.getElementById('rc-code').textContent = code;
+  document.getElementById('rc-status').textContent = '';
+  const close = () => { modal.classList.remove('open'); try { localStorage.removeItem(SHOW_RECOVERY_KEY); } catch {} };
+  document.getElementById('btn-rc-close').onclick = close;
+  document.getElementById('btn-rc-done').onclick = close;
+  document.getElementById('btn-rc-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(code); document.getElementById('rc-status').textContent = 'Copied.'; }
+    catch { document.getElementById('rc-status').textContent = 'Press and hold the code to copy it.'; }
+  };
+  modal.classList.add('open');
+}
+
+document.getElementById('btn-cb-recovery')?.addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  if (_recoveryInfo() && !confirm('Make a new recovery code? Your old code will stop working.')) return;
+  btn.disabled = true;
+  try {
+    if (!cloudIdentity()) await _cloudStartup();
+    const d = await createRecoveryCode();
+    _setRecoveryInfo({ createdAt: d.createdAt });
+    _renderBackupCard();
+    _showRecoveryCode(d.code);
+  } catch (err) {
+    _cloudToast(err.message || "Couldn't connect. Try again.", false);
+  } finally { btn.disabled = false; }
+});
+
+// ── Back up now / conflict choices ───────────────────────────────
+document.getElementById('btn-cb-now')?.addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    if (!cloudIdentity()) await _cloudStartup();
+    const st = await backupNow({ manual: true });
+    if (st.status === 'ok') _cloudToast('✅ Backed up to Leaderboard cloud');
+  } finally { btn.disabled = false; }
+});
+document.getElementById('btn-cb-keep-local')?.addEventListener('click', async () => {
+  if (!confirm('Replace the cloud backup with this phone’s data? The newer backup from the other device is kept as an earlier version for a few days.')) return;
+  const st = await backupNow({ manual: true, force: true });
+  if (st.status === 'ok') _cloudToast('✅ Backed up this phone’s data');
+});
+document.getElementById('btn-cb-use-cloud')?.addEventListener('click', () => openCloudRestore({ needCode: false }));
+document.getElementById('btn-cb-later')?.addEventListener('click', () => {
+  const box = document.getElementById('cb-conflict');
+  if (box) box.style.display = 'none';
+});
+document.getElementById('btn-cb-restore')?.addEventListener('click', () => {
+  openCloudRestore({ needCode: !cloudIdentity() || !!cloudIdentity()?.rejectedAt });
+});
+
+// ── Restore sheet ────────────────────────────────────────────────
+let _crVerified = null;
+
+const _plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function _crStatus(msg) { const el = document.getElementById('cr-status'); if (el) el.textContent = msg ?? ''; }
+function _crStep(which) {
+  document.getElementById('cr-step-code').style.display    = which === 'code' ? '' : 'none';
+  document.getElementById('cr-step-confirm').style.display = which === 'confirm' ? '' : 'none';
+}
+
+async function _crLoadCloud() {
+  _crStep(null);
+  _crStatus('Checking your cloud backup…');
+  try {
+    const info = await cloudBackupInfo();
+    if (!info) { _crStatus('There’s no cloud backup for this player yet.'); holdForRestore(null); return; }
+    _crVerified = await fetchVerifiedCloudBackup();
+    _crVerified.info.deviceLabel = info.deviceLabel;
+    const c = _crVerified.counts;
+    const sum = document.getElementById('cr-summary');
+    sum.innerHTML = '';
+    const b = document.createElement('b');
+    b.textContent = `Backup from ${_fmtWhen(info.createdAt)}${info.deviceLabel ? ' · ' + info.deviceLabel : ''}`;
+    sum.appendChild(b);
+    sum.appendChild(document.createElement('br'));
+    sum.appendChild(document.createTextNode(
+      `${c.owner ? c.owner + ' · ' : ''}${_plural(c.players, 'player')}, ${_plural(c.courses, 'course')}, ${_plural(c.rounds, 'round')}`));
+    _crStatus('Checked and ready.');
+    _crStep('confirm');
+  } catch (e) {
+    _crStatus(e.message || "Couldn't connect. Nothing was changed.");
+  }
+}
+
+function openCloudRestore({ needCode }) {
+  const modal = document.getElementById('modal-cloud-restore');
+  if (!modal) return;
+  _crVerified = null;
+  _crStatus('');
+  const close = () => modal.classList.remove('open');
+  document.getElementById('btn-cr-close').onclick = close;
+  document.getElementById('btn-cr-cancel').onclick = close;
+  document.getElementById('btn-cr-file').onclick = () => { close(); document.getElementById('backup-import-file')?.click(); };
+  const input = document.getElementById('cr-code');
+  input.value = '';
+  input.oninput = () => { input.value = input.value.toUpperCase().replace(/[^A-Z0-9\- ]/g, ''); _crStatus(''); };
+  const redeem = async () => {
+    const code = input.value.trim();
+    if (code.replace(/[^A-Z0-9]/g, '').length !== 16) { _crStatus('Recovery codes have 16 letters and numbers.'); return; }
+    const btn = document.getElementById('btn-cr-redeem');
+    btn.disabled = true;
+    _crStatus('Checking code…');
+    try {
+      const d = await redeemRecoveryCode(code);
+      // The old code is now used up: keep the new one to show once the restore is done.
+      try { localStorage.setItem(SHOW_RECOVERY_KEY, d.recoveryCode.code); } catch {}
+      _setRecoveryInfo({ createdAt: d.recoveryCode.createdAt });
+      // Hold uploads so this phone's data can't overwrite the cloud backup before the player chooses.
+      holdForRestore(await cloudBackupInfo().catch(() => null));
+      await _crLoadCloud();
+    } catch (e) {
+      _crStatus(e.message || "That recovery code didn't work.");
+    } finally { btn.disabled = false; }
+  };
+  document.getElementById('btn-cr-redeem').onclick = redeem;
+  input.onkeydown = e => { if (e.key === 'Enter') redeem(); };
+  document.getElementById('btn-cr-apply').onclick = async () => {
+    if (!_crVerified) return;
+    const btn = document.getElementById('btn-cr-apply');
+    btn.disabled = true;
+    _crStatus('Restoring…');
+    try {
+      await applyCloudRestore(_crVerified);
+      try {
+        const dirty = await idbGetDirty();
+        await Promise.all((dirty ?? []).map(e => idbClear(e.roundId).catch(() => {})));
+      } catch {}
+      try { localStorage.removeItem('lb-active-round'); } catch {}
+      try { localStorage.removeItem('lb-game-state-cache'); } catch {}
+      _crStatus('Restored. Reloading…');
+      setTimeout(() => window.location.reload(), 400);
+    } catch (e) {
+      _crStatus((e.message || 'Restore failed.') + ' This phone’s data was not changed.');
+      btn.disabled = false;
+    }
+  };
+  if (needCode) { _crStep('code'); setTimeout(() => input.focus(), 50); }
+  else _crLoadCloud();
+  modal.classList.add('open');
+}
+window.openCloudRestore = openCloudRestore;
+
+// After a restore reload: show the fresh recovery code once.
+setTimeout(() => {
+  let code = null;
+  try { code = localStorage.getItem(SHOW_RECOVERY_KEY); } catch {}
+  if (code) _showRecoveryCode(code);
+}, 1200);
 
 // ================================================================
 // TOURNAMENT MODE
@@ -13072,8 +13305,8 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
       }, 2500);
     } else {
       await showHome();
-      // Prompt to back up after every completed round
-      _promptBackup('Round saved! Back up your data to iCloud Drive or Google Drive?');
+      // Back up to Leaderboard cloud automatically after every completed round
+      backupSoon();
     }
   } catch (err) {
     clearTimeout(saveTimeout);
@@ -13974,6 +14207,7 @@ function buildScorecardHTML(state, opts = {}) {
 // ================================================================
 function showProfile() {
   setActiveBottomNav('nav-profile');
+  _refreshCloudProfileInfo().catch(() => {});
   const p = currentProfile ?? {};
   document.getElementById('prof-username').value  = p.username      ?? '';
   document.getElementById('prof-fname').value     = p.first_name    ?? '';
@@ -14262,6 +14496,7 @@ document.getElementById('btn-save-profile')?.addEventListener('click', async () 
     await profileSave(profile);
     currentProfile = { ...currentProfile, ...profile };
     _cloudStartup().catch(() => {});
+    backupSoon();
     // ── Refresh header stat immediately ──────────────────────────
     _renderHomeHead();
     const syncEl = document.getElementById('profile-sync-text');
@@ -14379,40 +14614,6 @@ async function shareBackupFile() {
   });
 }
 
-// ── Backup prompt — shown after round complete and after course save ──
-// Uses a non-blocking modal so it doesn't interrupt the app flow.
-function _promptBackup(message) {
-  // Don't stack prompts
-  if (document.getElementById('modal-backup-prompt')) return;
-
-  const modal = document.createElement('div');
-  modal.id = 'modal-backup-prompt';
-  modal.style.cssText = `
-    position:fixed;bottom:0;left:0;right:0;z-index:9999;
-    background:var(--surface,#f3f7f4);border-top:1px solid var(--gold-border,rgba(6,122,69,0.35));
-    padding:1rem 1.25rem 1.5rem;display:flex;flex-direction:column;gap:0.6rem;
-    animation:slideUp 0.25s ease;
-  `;
-  modal.innerHTML = `
-    <style>@keyframes slideUp{from{transform:translateY(100%)}to{transform:translateY(0)}}</style>
-    <div style="font-size:0.9rem;color:var(--text,#f0f4f8);line-height:1.4;">☁️ <strong>${message}</strong></div>
-    <div style="display:flex;gap:0.5rem;">
-      <button id="bkp-prompt-yes" class="btn btn-green" style="flex:1;">Back Up Now</button>
-      <button id="bkp-prompt-no"  class="btn btn-ghost" style="flex:0 0 auto;padding:0.5rem 1rem;">Not Now</button>
-    </div>`;
-  document.body.appendChild(modal);
-
-  const dismiss = () => modal.remove();
-  document.getElementById('bkp-prompt-no').addEventListener('click', dismiss);
-  document.getElementById('bkp-prompt-yes').addEventListener('click', async () => {
-    dismiss();
-    try { await shareBackupFile(); }
-    catch (err) { if (err.name !== 'AbortError') alert('Backup failed: ' + (err.message ?? err)); }
-  });
-  // Auto-dismiss after 12 seconds if ignored
-  setTimeout(dismiss, 12000);
-}
-
 // ── First-launch restore prompt ────────────────────────────────────
 function _promptRestore() {
   if (document.getElementById('modal-restore-prompt')) return;
@@ -14426,11 +14627,11 @@ function _promptRestore() {
   `;
   modal.innerHTML = `
     <div style="font-size:0.9rem;color:var(--text,#f0f4f8);line-height:1.4;">
-      ☁️ <strong>Restore from backup?</strong><br>
-      <span style="font-size:0.82rem;color:var(--muted,#607168);">No courses found. If you have a backup file in iCloud Drive or Google Drive, you can restore it now.</span>
+      ☁️ <strong>Bring back your data?</strong><br>
+      <span style="font-size:0.82rem;color:var(--muted,#607168);">If you used Leaderboard on another phone, restore your profile, friends, courses and rounds from Leaderboard cloud.</span>
     </div>
     <div style="display:flex;gap:0.5rem;">
-      <button id="rstr-prompt-yes" class="btn btn-green" style="flex:1;">Restore Backup</button>
+      <button id="rstr-prompt-yes" class="btn btn-green" style="flex:1;">Restore from cloud</button>
       <button id="rstr-prompt-no"  class="btn btn-ghost" style="flex:0 0 auto;padding:0.5rem 1rem;">Start Fresh</button>
     </div>`;
   document.body.appendChild(modal);
@@ -14439,7 +14640,7 @@ function _promptRestore() {
   document.getElementById('rstr-prompt-no').addEventListener('click', dismiss);
   document.getElementById('rstr-prompt-yes').addEventListener('click', () => {
     dismiss();
-    document.getElementById('backup-import-file')?.click();
+    openCloudRestore({ needCode: !cloudIdentity() || !!cloudIdentity()?.rejectedAt });
   });
 }
 
@@ -14455,7 +14656,7 @@ document.getElementById('btn-backup-export')?.addEventListener('click', async ()
       alert('Export failed: ' + (err.message ?? err));
     }
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Backup to Files'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Download backup file'; }
   }
 });
 
@@ -14472,7 +14673,7 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
 
   // "Log into Profile" — trigger the existing backup file picker
   document.getElementById('btn-no-profile-login')?.addEventListener('click', () => {
-    document.getElementById('backup-import-file')?.click();
+    openCloudRestore({ needCode: !cloudIdentity() || !!cloudIdentity()?.rejectedAt });
     // Modal stays visible until the import actually succeeds (handled by importBackup flow)
   });
 
@@ -14615,7 +14816,7 @@ document.getElementById('backup-import-file')?.addEventListener('change', async 
   } catch (err) {
     alert('Restore failed: ' + (err.message ?? err));
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Restore from backup'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Import a backup file'; }
   }
 });
 
@@ -14775,6 +14976,7 @@ async function renderFriendsList() {
       // A cloud-connected friend: end the cloud friendship too, so the next sync doesn't re-add them.
       const cloudId = allFriends.find(x => x.profileId === gid)?.cloudPlayerId;
       if (cloudId) removeCloudFriend(cloudId).catch(e => console.warn('[cloud] remove friend:', e.code));
+      backupSoon();
       if (gid) {
         await guestProfileDelete(currentUser.id, gid, fid);
       } else {
@@ -15869,8 +16071,8 @@ document.getElementById('cwiz-save-btn')?.addEventListener('click', async () => 
     } else if (cwiz.returnTo === 'profile') {
       populateProfileCourseSelect();
     }
-    // Prompt to back up after adding a course — key moment for cross-device sync
-    _promptBackup('Course saved! Back up now so it\'s available on your other devices?');
+    // Back up to Leaderboard cloud automatically after adding a course
+    backupSoon();
     // Offer to share to the library
     _promptShareToLibrary(savedId);
   } catch (err) { alert('Could not save course: ' + err.message); }
@@ -16170,7 +16372,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223i';
+const APP_BUILD = '20261223k';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)

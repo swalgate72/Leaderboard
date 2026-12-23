@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261223i">
+  <link rel="stylesheet" href="styles.css?v=20261223k">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -1014,14 +1014,36 @@
     <!-- btn-open-privacy hidden; kept for JS back-compat -->
     <button id="btn-open-privacy" style="display:none;"></button>
 
-    <!-- Backup & Restore -->
-    <div class="section-label">Backup file</div>
-    <div class="card">
-      <p class="card-text">Save your courses, players and rounds to iCloud Drive or Google Drive, then restore them on any phone.</p>
-      <button class="btn btn-outline btn-full" id="btn-backup-export" style="margin-bottom:9px;">Backup to Files</button>
-      <button class="btn btn-outline btn-full" id="btn-backup-import">Restore from backup</button>
-      <input type="file" id="backup-import-file" accept=".json,application/json" style="display:none;">
+    <!-- Cloud backup (automatic) -->
+    <div class="section-label">Backup</div>
+    <div class="card" id="cloud-backup-card">
+      <div id="cb-status" class="cb-status" data-tone="busy" role="status" aria-live="polite">Checking backup…</div>
+      <p class="card-text cb-note">Your profile, friends, courses, rounds and settings back up automatically. Nothing to save or find in Files.</p>
+      <div id="cb-conflict" class="tint-card" style="display:none;">
+        <div id="cb-conflict-text"><b>Another device has a newer backup.</b></div>
+        <div class="stack" style="margin-top:10px;">
+          <button class="btn btn-primary btn-full" id="btn-cb-use-cloud" type="button">Use cloud version</button>
+          <button class="btn btn-outline btn-full" id="btn-cb-keep-local" type="button">Keep this phone’s version</button>
+          <button class="btn btn-ghost btn-full" id="btn-cb-later" type="button">Decide later</button>
+        </div>
+      </div>
+      <div class="cb-actions">
+        <button class="btn btn-outline btn-full" id="btn-cb-now" type="button">Back up now</button>
+        <button class="btn btn-outline btn-full" id="btn-cb-restore" type="button">Restore from cloud</button>
+      </div>
+      <div class="cb-recovery">
+        <div><b>Recovery code</b><small id="cb-recovery-state">Lets you bring everything back on a new phone.</small></div>
+        <button class="btn btn-outline" id="btn-cb-recovery" type="button">Create</button>
+      </div>
     </div>
+
+    <details class="card cb-advanced" id="cb-advanced">
+      <summary>Advanced: backup file</summary>
+      <p class="card-text">Only needed to move data by hand or to bring in a file saved by an older version. Normal backups are automatic.</p>
+      <button class="btn btn-outline btn-full" id="btn-backup-export" style="margin-bottom:9px;">Download backup file</button>
+      <button class="btn btn-outline btn-full" id="btn-backup-import">Import a backup file</button>
+      <input type="file" id="backup-import-file" accept=".json,application/json" style="display:none;">
+    </details>
 
     </div>
   </div>
@@ -1637,7 +1659,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261223i"></script>
+<script type="module" src="js/app.js?v=20261223k"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -2986,6 +3008,49 @@
 </div>
 
 <!-- ── Share Players modal ──────────────────────────────────── -->
+<!-- ══ CLOUD RESTORE SHEET — recovery code (new phone) → check → confirm → restore ══ -->
+<div id="modal-cloud-restore" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cr-title">
+  <div class="modal-box" style="max-width:360px;width:92%;">
+    <div class="modal-header" style="justify-content:space-between;">
+      <span class="modal-title" id="cr-title">Restore from Leaderboard cloud</span>
+      <button class="btn btn-ghost" id="btn-cr-close" style="font-size:1.2rem;" aria-label="Close">✕</button>
+    </div>
+    <div style="padding:0 1rem 1.25rem;">
+      <div id="cr-step-code">
+        <p class="card-text">Enter the recovery code you saved when you set up your profile.</p>
+        <input id="cr-code" class="cr-code" autocomplete="off" autocapitalize="characters" spellcheck="false"
+          placeholder="ABCD-EFGH-JKMN-PQRS" aria-label="Recovery code" maxlength="24">
+        <button class="btn btn-primary btn-full" id="btn-cr-redeem" type="button" style="margin-top:10px;">Continue</button>
+        <button class="btn btn-ghost btn-full" id="btn-cr-file" type="button" style="margin-top:6px;font-size:0.85rem;">I have a backup file instead</button>
+      </div>
+      <div id="cr-step-confirm" style="display:none;">
+        <div id="cr-summary" class="tint-card"></div>
+        <p class="card-text" id="cr-warning">This replaces what’s on this phone. A safety copy of this phone’s data is kept first.</p>
+        <button class="btn btn-primary btn-full" id="btn-cr-apply" type="button">Restore</button>
+        <button class="btn btn-ghost btn-full" id="btn-cr-cancel" type="button" style="margin-top:6px;">Cancel</button>
+      </div>
+      <div id="cr-status" class="cb-msg" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ RECOVERY CODE SHEET — shown once after creating a code ══ -->
+<div id="modal-recovery-code" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="rc-title">
+  <div class="modal-box" style="max-width:360px;width:92%;text-align:center;">
+    <div class="modal-header" style="justify-content:space-between;">
+      <span class="modal-title" id="rc-title">Your recovery code</span>
+      <button class="btn btn-ghost" id="btn-rc-close" style="font-size:1.2rem;" aria-label="Close">✕</button>
+    </div>
+    <div style="padding:0 1rem 1.25rem;">
+      <p class="card-text">Save this somewhere safe, such as your password manager or Notes. You’ll need it to bring your profile back on a new phone. It works once, and you’ll get a new one when you use it.</p>
+      <div id="rc-code" class="rc-code">····-····-····-····</div>
+      <button class="btn btn-outline btn-full" id="btn-rc-copy" type="button">Copy code</button>
+      <button class="btn btn-primary btn-full" id="btn-rc-done" type="button" style="margin-top:8px;">I’ve saved it</button>
+      <div id="rc-status" class="cb-msg" role="status"></div>
+    </div>
+  </div>
+</div>
+
 <!-- ══════════════════════════════════════════
      FRIEND INVITE MODAL — QR / share link / 6-char code
      ══════════════════════════════════════════ -->
@@ -3191,7 +3256,7 @@
         <button class="btn btn-primary btn-full" id="btn-no-profile-create" type="button">Create player</button>
         <button class="btn btn-outline btn-full" id="btn-no-profile-login" type="button">I already have a profile</button>
       </div>
-      <p class="np-foot">Name and handicap only. No password.<br>Already have a profile? Pick the backup file you saved.</p>
+      <p class="np-foot">Name and handicap only. No password.<br>Already have a profile? Use your recovery code to bring it back from Leaderboard cloud.</p>
     </div>
   </div>
 

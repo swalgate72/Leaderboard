@@ -1,9 +1,9 @@
 // Minimal D1 stand-in (prepare/bind/first/all/run/batch) on node:sqlite, for tests only.
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
-export function makeD1(sqlFile) {
+export function makeD1(...sqlFiles) {
   const db = new DatabaseSync(':memory:');
-  db.exec(fs.readFileSync(sqlFile, 'utf8'));
+  for (const f of sqlFiles) db.exec(fs.readFileSync(f, 'utf8'));
   const conv = v => v === undefined ? null : v;
   class Stmt {
     constructor(sql, args = []) { this.sql = sql; this.args = args; }
