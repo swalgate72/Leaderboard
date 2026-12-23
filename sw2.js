@@ -33,7 +33,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261221a';
+const CACHE_NAME = 'leaderboard-v20261223b';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -69,15 +69,15 @@ const PASSTHROUGH_PREFIXES = [
 const ESSENTIAL_URLS = [
   '/',
   '/index.html',
-  '/styles.css?v=20261221a',
+  '/styles.css?v=20261223b',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261221a',
-  '/js/cloud.js?v=20261221a',
+  '/js/app.js?v=20261223b',
+  '/js/cloud.js?v=20261223b',
   '/scoring.js?v=20261223a',
   '/game.js?v=20260704l',
   '/db.js?v=20261128a',
-  '/provider.js?v=20261221a',
-  '/local.js?v=20261221a',
+  '/provider.js?v=20261223b',
+  '/local.js?v=20261223b',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not
