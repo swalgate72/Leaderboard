@@ -4247,7 +4247,7 @@ button.su-row { cursor: pointer; }
 .wolf-logo { display: block; width: 70%; height: 70%; }
 .wolf-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wolf-name .gi-name { min-width: 0; white-space: nowrap; }
-.wolf-name:has(.wolf-tag) { flex-wrap: wrap; gap: 2px 5px; }
+.is-wolf .wolf-name, .wolf-name:has(.wolf-tag) { flex-wrap: wrap; gap: 2px 5px; }
 .wolf-name:has(.wolf-tag) .gi-name { font-size: 15.5px; }
 .wolf-name em { flex: none; font-size: 15px; font-style: normal; font-weight: 800; color: #7a4300; }
 .wolf-tag { flex: none; padding: 3px 6px; border: 1px solid var(--wolf-line); border-radius: 999px; background: var(--wolf-tint); color: var(--wolf-ink); font-size: 10px; font-weight: 800; white-space: nowrap; }
