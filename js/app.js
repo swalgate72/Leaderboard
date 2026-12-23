@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223g';
+window.APP_BUILD = '20261223h';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -67,10 +67,10 @@ import {
   combinedScoreUsesNet, best2Counting, split6Totals,
   pairTotalsMode, isScramblePairTotals,
   isOwnBallPairs, isShamblePairs, isBestTwoTeam, usesFullHandicap, drivesUsed,
-} from '../scoring.js?v=20261223g';
-import { boardModel, boardHtml, holeDetail } from './board.js?v=20261223g';
-import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223g';
-import { createSetup, openRules, settingsLine } from './setup.js?v=20261223g';
+} from '../scoring.js?v=20261223h';
+import { boardModel, boardHtml, holeDetail } from './board.js?v=20261223h';
+import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223h';
+import { createSetup, openRules, settingsLine } from './setup.js?v=20261223h';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -7678,11 +7678,10 @@ function _paintOwnGames(gs, { state, entry: e }, ahead) {
   const el = (sel, fn) => { const n = document.querySelector(sel); if (n) fn(n); };
   gs.names.forEach((_, i) => {
     const counts = shamble && e.counted.includes(i), birdie = !shamble && gs.daytonaFlip !== false && e.birdies[i];
-    const shots = e.extras[i] ? _pl(e.extras[i], 'shot') : 'no shot';
     el(`[data-counts="${i}"]`, t => { t.hidden = !(counts || birdie); t.textContent = birdie ? 'Birdie' : `${_pl(e.holePts?.[i] ?? 0, 'pt')}, counts`; });
     el(`[data-sub="${i}"]`, t => {
-      t.hidden = counts || birdie;
-      t.textContent = shamble ? `${_pl(e.holePts[i], 'pt')}, ${shots}` : shots[0].toUpperCase() + shots.slice(1);
+      t.hidden = !shamble || counts;
+      t.textContent = shamble ? _pl(e.holePts[i], 'pt') : '';
     });
     if (isBestTwoTeam(gs)) el(`.gi-card[data-pi="${i}"]`, c => c.classList.toggle('is-winning', counts));
   });
@@ -7968,7 +7967,8 @@ function renderHolePanel() {
       <div class="gi-main">
         <div class="gi-id">
           <div class="gi-name">${_esc(_listNames(gameState.names.map((_, i) => _firstName(gameState, i))))}</div>
-          <div class="gi-hcp">Team handicap ${teamHcp}<br>${_shotsHereTxt(teamExtra)}</div>
+          <div class="gi-hcp">Team handicap ${teamHcp}</div>
+          <div class="gi-line">${asPts ? _runningScore(gameState.texasPts ?? 0, 'pts') : _runningScore(gameState.grossTotal ?? 0, 'gross')}${_shotBadge(teamExtra)}</div>
         </div>
         ${_stepperHtml('cv-team', start, _netCaption(start, par, teamExtra, false, asPts))}
       </div>
@@ -8016,12 +8016,11 @@ function renderHolePanel() {
       const start = existGross ?? par;
       const extra = strokesOnHole(allowance[side], si);
 
-      const bits = [];
-      if (isTeamSb)     bits.push(`${gameState.teamPts?.[side] ?? 0} pts`);
-      else if (!isMatch) bits.push(`${gameState.teamNets?.[side] ?? 0} net`);
-      bits.push(fmtGs === 'texas' && isMatch
+      const running = isTeamSb ? _runningScore(gameState.teamPts?.[side] ?? 0, 'pts')
+        : isMatch ? '' : _runningScore(gameState.teamNets?.[side] ?? 0, 'net');
+      const hcpTxt = fmtGs === 'texas' && isMatch
         ? (allowance[side] ? `Receives ${_pl(allowance[side], 'shot')}` : 'Plays off scratch')
-        : `${bits.length ? 'handicap' : 'Pair handicap'} ${raw[side]}`);
+        : `Pair handicap ${raw[side]}`;
 
       const driver = existingEntry?.grosses?.[2 + side] ?? -1;
       const row = document.createElement('div');
@@ -8033,7 +8032,8 @@ function renderHolePanel() {
         <div class="gi-main">
           <div class="gi-id">
             <div class="gi-name">${_esc(_sideName(gameState, side))}</div>
-            <div class="gi-hcp">${bits.join(', ')}<br>${_shotsHereTxt(extra)}</div>
+            <div class="gi-hcp">${hcpTxt}</div>
+            <div class="gi-line">${running}${_shotBadge(extra)}</div>
           </div>
           ${_stepperHtml(`cv-pair-${label}`, start, _netCaption(start, par, extra, isPickup, isTeamSb), isPickup)}
         </div>
@@ -8422,11 +8422,15 @@ function captureGpsPosition(onAccurate, statusElId) {
 
 
 // ── Scoring card helpers ─────────────────────────────────────────
-function _shotsHereTxt(n) {
-  if (n > 0) return `${_pl(n, 'shot')} here`;
-  if (n < 0) return `Gives ${_pl(-n, 'shot')} here`;
-  return 'No shot here';
+// Shots received on this hole: a solid badge, or plain text when there are none.
+function _shotBadge(n) {
+  if (!n) return '<span class="gi-shots is-none">No shot</span>';
+  if (n < 0) return `<span class="gi-shots is-gives">Gives ${-n}</span>`;
+  return `<span class="gi-shots">${_pl(n, 'shot')}</span>`;
 }
+
+// A running score with its unit: "12 pts"
+const _runningScore = (n, unit) => `<span class="gi-score"><b>${n}</b> ${unit}</span>`;
 
 // Line under the big number: net score, or points in Stableford games.
 function _netCaption(gross, par, extra, isPickup, asPts) {
@@ -8555,7 +8559,7 @@ function makePlayerInputRow(pi, h, par) {
   const unit  = fmt === 'skins' ? (total === 1 ? 'skin' : 'skins') : fmt === 'stroke' ? 'net' : 'pts';
   const hcp   = isIndiv ? gameState.playingHandicaps[pi] : gameState.matchHandicaps[pi];
   const hasTotal = !isPair && fmt !== 'match' && (fmt !== 'shamble' || roomy);
-  const live = fmt === 'daytona' || fmt === 'shamble'; // the line beside the name follows the score
+  const live = fmt === 'shamble'; // the points beside the shots follow the score
 
   const row = document.createElement('div');
   row.className = `gi-row gi-card${inChair ? ' in-chair' : ''}${roomy ? ' gi-big' : ''}`;
@@ -8571,7 +8575,8 @@ function makePlayerInputRow(pi, h, par) {
       <div class="gi-avatar">${_esc(toInitials(gameState.names[pi]).slice(0, 2))}</div>
       <div class="gi-id">
         <div class="gi-name">${_esc(gameState.names[pi])}</div>
-        <div class="gi-hcp">${isIndiv ? 'Playing' : 'Match'} HCP ${hcp} · ${_shotsHereTxt(extra)}</div>${tags}
+        <div class="gi-hcp">${isIndiv ? 'Playing' : 'Match'} HCP ${hcp}</div>
+        <div class="gi-line">${_shotBadge(extra)}${tags}</div>
       </div>
       ${hasTotal ? `<div class="gi-total"><b>${total}</b><span>Total ${unit}</span></div>` : ''}
     </div>
@@ -8580,7 +8585,7 @@ function makePlayerInputRow(pi, h, par) {
     <div class="gi-main">
       <div class="gi-id">
         <div class="gi-name">${_esc(isPair ? _firstName(gameState, pi) : shortName(gameState.names[pi]))}</div>
-        <div class="gi-hcp"${live ? ` data-sub="${pi}"` : ''}>${hasTotal ? `<b>${total} ${unit}</b> · ` : ''}${extra > 0 ? _pl(extra, 'shot') : extra < 0 ? `Gives ${-extra}` : 'No shot'}</div>${tags}
+        <div class="gi-line">${hasTotal ? _runningScore(total, unit) : ''}${_shotBadge(extra)}${live ? `<span class="gi-hcp" data-sub="${pi}" hidden></span>` : ''}${tags}</div>
       </div>
       ${stepper}
     </div>`;
@@ -11766,29 +11771,35 @@ async function updateActiveGamesBadge() {
 
 // ── Home "Continue round" card ───────────────────────────────────
 // One thing waiting: say what it is and open it. More than one: open the list.
-let _homeContinue = null;
+let _homeContinue = null, _homeCancel = null;
 function _renderHomeContinue(rounds, draft, invites) {
   const card = document.getElementById('btn-home-continue');
   if (!card) return;
   const n = rounds.length + (draft ? 1 : 0) + invites.length, latest = rounds[0];
   let title = '', sub = '';
-  _homeContinue = null;
+  _homeContinue = null; _homeCancel = null;
   if (latest) {
     const gs = latest.game_state ?? {}, off = gs.holeOffset ?? 0, total = gs.numHoles ?? 18;
     const hole = Math.min((gs.hole ?? gs.log?.length ?? 0) + 1, total) + off;
     title = 'Continue round';
     sub = [(gameOfRound(gs)?.title ?? fmtLabel(gs.format)), latest.course_name ?? gs.courseName, `hole ${hole}`].filter(Boolean).join(', ');
-    if (n === 1) _homeContinue = () => resumeRound(latest.id);
+    if (n === 1) {
+      _homeContinue = () => resumeRound(latest.id);
+      _homeCancel   = () => _askCancelRound(latest);
+    }
   } else if (draft) {
     const f = draft.setup?.flow;
     title = 'Continue setup';
     sub = [(gameById(f?.game)?.title ?? fmtLabel(draft.scoring)), draft.courseName].filter(Boolean).join(', ');
     if (n === 1 && f) _homeContinue = () => setupFlow.resume(draft.setup) || showHome();
+    if (n === 1) _homeCancel = _askCancelSetup;
   } else if (invites.length) {
     title = 'Game invite'; sub = 'Someone has invited you to a round';
   }
   if (n > 1) sub += `, and ${n - 1} more`;
   card.hidden = !n;
+  document.getElementById('home-continue').hidden = !n;
+  document.getElementById('home-continue').classList.toggle('has-cancel', !!_homeCancel);
   document.getElementById('home-continue-title').textContent = title;
   document.getElementById('home-continue-sub').textContent = sub;
 }
@@ -11933,6 +11944,45 @@ document.getElementById('btn-home-continue')?.addEventListener('click', async ()
   await renderActiveGamesList();
 });
 
+document.getElementById('btn-home-cancel')?.addEventListener('click', () => _homeCancel?.());
+
+// "Are you sure?" before a saved round or an unfinished setup is thrown away.
+let _onCancelConfirmed = null;
+function _askCancel({ title, text, yes, onYes }) {
+  document.getElementById('confirm-delete-round-title').textContent = title;
+  document.getElementById('confirm-delete-round-text').textContent = text;
+  document.getElementById('confirm-delete-round-confirm').textContent = yes;
+  _onCancelConfirmed = onYes;
+  document.getElementById('modal-confirm-delete-round').classList.add('open');
+}
+
+function _askCancelRound(r) {
+  const gs = r.game_state ?? {}, played = gs.log?.length ?? 0;
+  const what = [(gameOfRound(gs)?.title ?? fmtLabel(gs.format)), r.course_name ?? gs.courseName].filter(Boolean).join(' at ');
+  _askCancel({
+    title: 'Cancel this round?',
+    text: `${what}, ${played ? `${_pl(played, 'hole')} played` : 'no holes played'}. The round and its scores will be deleted. This can’t be undone.`,
+    yes: 'Cancel round',
+    onYes: () => _deleteSavedRound(r.id),
+  });
+}
+
+function _askCancelSetup() {
+  _askCancel({ title: 'Cancel this setup?', text: 'The game you were setting up will be cleared.', yes: 'Cancel setup', onYes: () => { clearSetupState(); clearSetupDraft(); } });
+}
+
+// Delete a saved round and its recovery copy, so it can't come back as a recovered round.
+async function _deleteSavedRound(id) {
+  await roundDelete(id);
+  await idbClear(id).catch(() => {});
+  try {
+    if (localStorage.getItem('lb-active-round') === id) {
+      localStorage.removeItem('lb-active-round');
+      localStorage.removeItem('lb-game-state-cache');
+    }
+  } catch {}
+}
+
 let _agSelectMode = false;
 const _agSelectedIds = new Set(); // round IDs only — invites aren't selectable for delete here
 
@@ -11956,11 +12006,24 @@ document.getElementById('active-games-select-all')?.addEventListener('click', ()
 
 document.getElementById('active-games-delete-selected')?.addEventListener('click', () => {
   if (!_agSelectedIds.size) return;
-  document.getElementById('confirm-delete-round-text').textContent =
-    `This will permanently delete ${_agSelectedIds.size} game${_agSelectedIds.size > 1 ? 's' : ''} and all their scores. This cannot be undone.`;
-  document.getElementById('modal-confirm-delete-round').dataset.pendingRoundIds = JSON.stringify([..._agSelectedIds]);
-  delete document.getElementById('modal-confirm-delete-round').dataset.pendingRoundId;
-  document.getElementById('modal-confirm-delete-round').classList.add('open');
+  const ids = [..._agSelectedIds], many = ids.length > 1;
+  _askCancel({
+    title: many ? `Cancel ${ids.length} rounds?` : 'Cancel this round?',
+    text: `${many ? 'These rounds and their scores' : 'The round and its scores'} will be deleted. This can’t be undone.`,
+    yes: many ? 'Cancel rounds' : 'Cancel round',
+    onYes: async () => {
+      const failures = [];
+      for (const id of ids) {
+        try { await _deleteSavedRound(id); }
+        catch (err) { console.error('[bulk delete] failed for', id, err); failures.push(err.message || 'unknown error'); }
+      }
+      _agSelectedIds.clear();
+      _agSelectMode = false;
+      document.getElementById('active-games-select-toggle').textContent = 'Select';
+      document.getElementById('active-games-bulk-bar')?.classList.add('hidden');
+      if (failures.length) alert(`${failures.length} of ${ids.length} game(s) could not be deleted: ${failures[0]}`);
+    },
+  });
 });
 
 async function renderActiveGamesList() {
@@ -12018,7 +12081,7 @@ async function renderActiveGamesList() {
               }
             }
           },
-          discard: () => { clearSetupState(); clearSetupDraft(); renderActiveGamesList(); updateActiveGamesBadge(); },
+          discard: _askCancelSetup,
         });
       }
     } catch (draftErr) {
@@ -12083,20 +12146,16 @@ async function renderActiveGamesList() {
               <div style="font-size:0.82rem;color:var(--muted2);font-weight:700;">${item.sub}</div>
             </div>
             ${!_agSelectMode ? `
-              <div style="display:flex;gap:0.4rem;flex-shrink:0;">
+              <div class="ag-btns">
                 <button class="btn btn-green active-games-action" data-item="${i}"
                   style="padding:0.45rem 0.9rem;font-size:0.85rem;font-weight:800;white-space:nowrap;">
                   ${item.actionLabel}
                 </button>
                 ${item.kind === 'round' ? `
-                  <button class="btn btn-outline active-games-delete" data-round-id="${item.roundId}"
-                    style="padding:0.45rem 0.6rem;font-size:0.95rem;border-color:var(--red-border);color:var(--red);"
-                    title="Delete this game">🗑</button>
+                  <button class="btn btn-outline active-games-delete" data-round-id="${item.roundId}">Cancel</button>
                 ` : ''}
                 ${item.kind === 'draft' ? `
-                  <button class="btn btn-outline active-games-discard" data-item="${i}"
-                    style="padding:0.45rem 0.6rem;font-size:0.95rem;border-color:var(--red-border);color:var(--red);"
-                    title="Discard setup">🗑</button>
+                  <button class="btn btn-outline active-games-discard" data-item="${i}">Cancel</button>
                 ` : ''}
               </div>
             ` : ''}
@@ -12125,19 +12184,13 @@ async function renderActiveGamesList() {
       btn.addEventListener('click', () => {
         const idx = parseInt(btn.dataset.item);
         items[idx]?.discard?.();
-        updateActiveGamesBadge();
       });
     });
 
     listEl.querySelectorAll('.active-games-delete').forEach(btn => {
       btn.addEventListener('click', () => {
         const rid = btn.dataset.roundId;
-        const item = items.find(it => it.roundId === rid);
-        document.getElementById('confirm-delete-round-text').textContent =
-          `This will permanently delete "${item?.title ?? 'this round'}" and all its scores. This cannot be undone.`;
-        document.getElementById('modal-confirm-delete-round').dataset.pendingRoundId = rid;
-        delete document.getElementById('modal-confirm-delete-round').dataset.pendingRoundIds;
-        document.getElementById('modal-confirm-delete-round').classList.add('open');
+        _askCancelRound(rounds.find(r => r.id === rid) ?? { id: rid });
       });
     });
   } catch (err) {
@@ -12149,47 +12202,11 @@ document.getElementById('confirm-delete-round-cancel')?.addEventListener('click'
   document.getElementById('modal-confirm-delete-round').classList.remove('open');
 });
 document.getElementById('confirm-delete-round-confirm')?.addEventListener('click', async () => {
-  const modal = document.getElementById('modal-confirm-delete-round');
-  const bulkIdsJson = modal.dataset.pendingRoundIds;
-  const rid   = modal.dataset.pendingRoundId;
-  modal.classList.remove('open');
-
-  try {
-    if (bulkIdsJson) {
-      const ids = JSON.parse(bulkIdsJson);
-      const failures = [];
-      for (const id of ids) {
-        try {
-          await roundDelete(id);
-          try {
-            const stored = localStorage.getItem('lb-active-round');
-            if (stored === id) localStorage.removeItem('lb-active-round');
-          } catch {}
-        } catch (err) {
-          console.error('[bulk delete] failed for', id, err);
-          failures.push(err.message || 'unknown error');
-        }
-      }
-      _agSelectedIds.clear();
-      _agSelectMode = false;
-      document.getElementById('active-games-select-toggle').textContent = 'Select';
-      document.getElementById('active-games-bulk-bar')?.classList.add('hidden');
-      if (failures.length) {
-        alert(`${failures.length} of ${ids.length} game(s) could not be deleted: ${failures[0]}`);
-      }
-    } else if (rid) {
-      await roundDelete(rid);
-      try {
-        const stored = localStorage.getItem('lb-active-round');
-        if (stored === rid) localStorage.removeItem('lb-active-round');
-      } catch {}
-    }
-  } catch (err) {
-    alert('Could not delete the game: ' + (err.message || 'unknown error'));
-  }
-  delete modal.dataset.pendingRoundId;
-  delete modal.dataset.pendingRoundIds;
-  await renderActiveGamesList();
+  const run = _onCancelConfirmed;
+  _onCancelConfirmed = null;
+  document.getElementById('modal-confirm-delete-round').classList.remove('open');
+  try { await run?.(); } catch (err) { alert('Could not cancel it: ' + (err.message || 'unknown error')); }
+  if (document.getElementById('modal-active-games').classList.contains('open')) await renderActiveGamesList();
   updateActiveGamesBadge();
 });
 document.getElementById('modal-active-games-close')?.addEventListener('click', () => {
@@ -16012,7 +16029,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223g';
+const APP_BUILD = '20261223h';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
