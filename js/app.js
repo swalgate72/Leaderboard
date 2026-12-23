@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261219f';
+window.APP_BUILD = '20261220a';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -2379,6 +2379,9 @@ async function boot() {
   // Register service worker for push notifications (non-blocking)
   registerServiceWorker().catch(() => {});
 
+  // Ask the browser to keep local data (profile, rounds) from being evicted
+  try { navigator.storage?.persist?.().catch(() => {}); } catch {}
+
   authOnStateChange(async (event, user) => {
     if (event === 'PASSWORD_RECOVERY') { showResetPasswordScreen(); return; }
     if (user) await onSignedIn(user);
@@ -2532,7 +2535,7 @@ async function onSignedIn(user) {
               return;
             }
             try {
-              await profileSave(user.id, { ...currentProfile, hcp: newVal });
+              await profileSave({ ...currentProfile, hcp: newVal });
               currentProfile = await profileLoad(user.id);
               syncHcpToCF(newVal).catch(() => {});
               // ── Refresh header stat immediately ──────────────────
@@ -2660,6 +2663,7 @@ async function showHome() {
   const noProfileModal = document.getElementById('no-profile-modal');
   if (noProfileModal) {
     if (!currentProfile) {
+      _setNoProfileHint();
       noProfileModal.style.display = '';
     } else {
       noProfileModal.style.display = 'none';
@@ -2711,6 +2715,34 @@ async function showHome() {
 
   // Populate Best Score / Rounds stats
   loadHomeStatsAndActive(myName);
+}
+
+// iOS keeps a Home Screen app's storage separate from Safari's, so a profile
+// created in a Safari tab (e.g. from a shared link) is not visible in the
+// installed app, and vice versa. Explain this on the no-profile modal.
+function _isStandaloneApp() {
+  return window.navigator.standalone === true
+    || window.matchMedia?.('(display-mode: standalone)').matches === true;
+}
+function _isIOSDevice() {
+  const ua = navigator.userAgent || '';
+  return /iPhone|iPad|iPod/.test(ua)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function _setNoProfileHint() {
+  const el = document.getElementById('no-profile-hint');
+  if (!el) return;
+  let html = '';
+  if (_isStandaloneApp()) {
+    html = '<strong>Made a profile in Safari or another browser?</strong> It stays there and does not carry over to this app. '
+      + 'Open ldrbd.app in that browser, go to Profile and tap <strong>Backup to Files</strong>, then tap <strong>Log into Profile</strong> here and pick that file. '
+      + 'Or just create a new profile here.';
+  } else if (_isIOSDevice()) {
+    html = '<strong>Using the Home Screen app?</strong> Add it first (Share, then Add to Home Screen), open it from the icon and create your profile there. '
+      + 'A profile made in this browser tab will not appear in the Home Screen app.';
+  }
+  el.innerHTML = html;
+  el.style.display = html ? '' : 'none';
 }
 
 async function loadHomeStatsAndActive(myName) {
@@ -17107,7 +17139,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261219f';
+const APP_BUILD = '20261220a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
