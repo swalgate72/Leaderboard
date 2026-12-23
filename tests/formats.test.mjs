@@ -12,11 +12,9 @@ const titles = (n, tab) => F.gamesFor(n).filter(g => g.tab === tab).map(g => g.t
 assert.deepEqual(titles(1, 'solo'), ['Stableford', 'Stroke Play']);
 assert.deepEqual([titles(1, 'pairs'), titles(1, 'teams')], [[], []]);
 assert.deepEqual(titles(2, 'solo'), ['Match Play', 'Stableford', 'Stroke Play', 'Skins', 'In the Chair']);
-assert.deepEqual(titles(3, 'solo'), ['Wolf', 'Split 6', 'Stableford', 'Stroke Play', 'Skins', 'In the Chair']);
+assert.deepEqual(titles(3, 'solo'), ['Wolf', 'Rowan', 'Split 6', 'Stableford', 'Stroke Play', 'Skins', 'In the Chair']);
 assert.deepEqual(titles(3, 'teams'), ['Scramble', 'Shamble', 'Best 2']);
 assert.deepEqual(titles(4, 'pairs'), ['Better Ball', 'Daytona', 'Shamble 2 vs 2', 'Combined Score', 'Scramble 2 vs 2', 'Foursomes', 'Greensomes']);
-// Games that are still to be built must not be listed
-assert.ok(!F.GAMES.some(g => /rowan/i.test(g.id + g.title)));
 
 // Every game has a full rules page, a suggested allowance setup can show, and no page is left over
 for (const g of F.GAMES) {

@@ -68,10 +68,11 @@ import {
   pairTotalsMode, isScramblePairTotals,
   isOwnBallPairs, isShamblePairs, isBestTwoTeam, usesFullHandicap, drivesUsed,
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF,
-} from '../scoring.js?v=20261223j';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223j';
-import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223j';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223l';
+  rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
+} from '../scoring.js?v=20261223n';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223n';
+import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223n';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223n';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -560,7 +561,7 @@ async function pushScoresToCloud(btn) {
         const log      = gs.log ?? [];
         const grosses  = log.map(e => e.grosses?.[pi] ?? 0);
         const nets     = log.map(e => e.nets?.[pi] ?? e.grosses?.[pi] ?? 0);
-        const pts      = log.reduce((sum, e) => sum + (e.holePts?.[pi] ?? e.sbPts?.[pi] ?? (gs.format === 'daytona' ? (pi < 2 ? e.holePtsA : e.holePtsB) : 0)), 0);
+        const pts      = log.reduce((sum, e) => sum + (e.holePts?.[pi] ?? e.sbPts?.[pi] ?? (gs.format === 'daytona' ? (pi < 2 ? e.holePtsA : e.holePtsB) : 0)), gs.format === 'rowan' ? rowanScores(gs)[pi] : 0);
         const grossTot = grosses.reduce((s, v) => s + v, 0);
         const netTot   = nets.reduce((s, v) => s + v, 0);
         const holesPlayed = log.length; // one entry per hole logged
@@ -3092,7 +3093,7 @@ function holeRange(holes) {
   return                         { offset: 0,  count: 18 };
 }
 
-const _LOCAL_FORMAT_LABELS = { groupscramble: 'Group Scramble', daytona: 'Daytona', shamble: 'Shamble', wolf: 'Wolf' };
+const _LOCAL_FORMAT_LABELS = { groupscramble: 'Group Scramble', daytona: 'Daytona', shamble: 'Shamble', wolf: 'Wolf', rowan: 'Rowan' };
 function fmtLabel(fmt) { return FORMAT_LABELS[fmt] ?? _LOCAL_FORMAT_LABELS[fmt] ?? fmt; }
 
 // Small inline cowboy hat icon for Texas Scramble labels (text-height, inline)
@@ -8081,6 +8082,8 @@ function _standing(gs) {
     return { title: `Team total ${gs.grossTotal ?? 0} gross`, sub: played ? `${net} net. ${thru}` : thru };
   }
 
+  if (fmt === 'rowan') return _rowanStanding(gs, left, toPlay, thru);
+
   const low    = fmt === 'stroke';
   const scores = _playerTotals(gs);
   const unit   = fmt === 'skins' ? 'skin' : low ? 'shot' : 'pt';
@@ -8099,7 +8102,7 @@ function _standing(gs) {
 // Running total per player, in the unit the format is won by.
 function _playerTotals(gs) {
   const n = gs.names?.length ?? 0;
-  const src = gs.format === 'skins' ? gs.skins : gs.format === 'itc' ? gs.pts : gs.format === 'split6' ? split6Totals(gs) : gs.totals;
+  const src = gs.format === 'skins' ? gs.skins : gs.format === 'itc' ? gs.pts : gs.format === 'split6' ? split6Totals(gs) : gs.format === 'rowan' ? rowanScores(gs) : gs.totals;
   return Array.from({ length: n }, (_, i) => src?.[i] ?? 0);
 }
 
@@ -8120,6 +8123,11 @@ function _holeOutcome(gs, entry) {
     if (entry.lone && entry.result > 0) return 'Lone Wolf wins, 2 pts';
     const won = entry.sides[entry.result > 0 ? 0 : 1];
     return `${_sideNames(gs, won)} ${won.length > 1 ? 'win, 1 pt each' : 'wins, 1 pt'}`;
+  }
+  if (fmt === 'rowan') {
+    if (!entry.result) return 'Hole halved';
+    if (entry.solo != null) return entry.result > 0 ? `${_firstName(gs, entry.solo)} wins the hole` : `${_sideNames(gs, entry.pair)} win the hole`;
+    return `${_firstName(gs, entry.winners[0])} wins ${entry.starts ? `and goes ${entry.after.lead} up` : 'the hole, 1 pt'}`;
   }
   if (fmt === 'best2') return `${entry.holeB2 ?? 0} team pts on this hole`;
   if (isBestTwoTeam(gs)) return `Team scores ${entry.holeB2}, total ${entry.groupTotalAfter}`;
@@ -8188,6 +8196,8 @@ function _roundResult(gs, groups = []) {
     return { label: 'Team total', name, value: score, unit, rows: [{ name, sub: _listNames((gs.names ?? []).map((_, i) => _firstName(gs, i))), score, unit, pos: 1, first: true }] };
   }
 
+  if (fmt === 'rowan') return _rowanResult(gs);
+
   const low    = fmt === 'stroke';
   const totals = _playerTotals(gs), wolves = fmt === 'wolf' ? wolfRecord(gs) : null;
   return _rankResult((gs.names ?? []).map((name, i) => {
@@ -8200,6 +8210,9 @@ function _roundResult(gs, groups = []) {
 function _isMatchFormat(gs) {
   return gs.format === 'match' || (['betterball', 'csm'].includes(gs.format) && !pairTotalsMode(gs)) || (_isPairScored(gs) && _teamMode(gs) === 'match');
 }
+
+// How far ahead the leader is in a game that can be won before the last hole, or null
+const _matchLead = gs => (gs.format === 'rowan' ? rowanBefore(gs).lead : _isMatchFormat(gs) ? gs.matchScore ?? 0 : null);
 
 function _rankResult(rows, lowWins, unit) {
   rows.sort((a, b) => lowWins ? a.score - b.score : b.score - a.score);
@@ -8232,6 +8245,7 @@ function _myResult(state) {
   const res  = _roundResult(g);
   if (_isMatchFormat(g)) return res.winSide < 0 ? 'Halved' : res.winSide === side ? 'Won' : 'Lost';
   const row = res.rows.find(r => r.pi === pi || r.side === side) ?? res.rows[0];
+  if (g.format === 'rowan') return !row.first ? 'Lost' : res.label === 'Draw' ? 'Drew' : 'Won';
   const unit = res.unit === 'pts' || res.unit === 'skins' ? _pl(row.score, res.unit.slice(0, -1)) : `${row.score} ${res.unit}`;
   return unit;
 }
@@ -8390,6 +8404,187 @@ function _confirmWolfEdit(h, grosses) {
   }));
 }
 
+// ── Rowan ────────────────────────────────────────────────────────
+const _others = solo => [0, 1, 2].filter(i => i !== solo);
+const _versus = (gs, solo) => `${_firstName(gs, solo)} vs ${_sideNames(gs, _others(solo))}`;
+
+function _rowanStanding(gs, left, toPlay, thru) {
+  const { solo, lead, points } = rowanBefore(gs), done = left <= 0;
+  if (solo != null) {
+    const who = _firstName(gs, solo);
+    return { title: lead > left ? `${who} won ${left ? `${lead}&${left}` : `${lead} up`}` : `${who} is ${lead} up`, sub: done ? toPlay : `${toPlay}, ${_versus(gs, solo)}` };
+  }
+  if (done) {
+    const res = _rowanResult(gs);
+    if (res.how) return { title: `${_firstName(gs, res.rows[0].pi)} won the play-off`, sub: thru };
+    return { title: res.label === 'Winner' ? `${_firstName(gs, res.rows[0].pi)} won by ${_pl(res.rows[0].score - res.rows[1].score, 'pt')}` : res.name === 'All square' ? 'All square, a draw' : `${res.name} drew`, sub: thru };
+  }
+  const best = Math.max(...points), ahead = points.flatMap((p, i) => (p === best ? [i] : []));
+  if (!gs.rowanTwoUp || !best || ahead.length > 1) return { title: gs.rowanTwoUp && best ? `Individual play, ${points.join('–')}` : 'All square', sub: `${toPlay}, individual play` };
+  return { title: `${_firstName(gs, ahead[0])} leads ${[...points].sort((a, b) => b - a).join('–')}`, sub: `${toPlay}, individual play` };
+}
+
+// A solo player wins by their lead. In Two-up with nobody solo the points decide it. Level is a draw.
+function _rowanResult(gs) {
+  const { solo, lead } = rowanBefore(gs), scores = rowanScores(gs), record = rowanRecord(gs);
+  const played = gs.log?.length ?? 0, left = (gs.numHoles ?? 18) - played, finished = left <= 0 || lead > left;
+  const last = gs.log?.[played - 1], inPts = solo == null && gs.rowanTwoUp && scores.some(Boolean);
+  const rows = _rankResult(gs.names.map((name, i) => {
+    const r = record[i];
+    const sub = [_pl(r.won, 'individual hole') + ' won', r.holes ? `won ${r.soloWon} of ${r.holes} on their own` : '', left <= 0 && last?.starts && i === solo ? 'went ahead on the last hole' : ''];
+    return { name, score: scores[i], pi: i, sub: sub.filter(Boolean).join(', ') };
+  }), false, inPts ? 'pts' : '').rows;
+  const po = rowanPlayoff(gs), num = h => h + 1 + (gs.holeOffset ?? 0);
+  if (po.holes.length) {
+    rows.forEach(r => {
+      const mine = po.holes.filter(p => p.players.includes(r.pi)), lost = mine.length && !po.players.includes(r.pi);
+      if (!mine.length) return;
+      if (lost) { r.first = false; r.pos = 2; }
+      const at = num(mine[mine.length - 1].h);
+      r.sub += lost ? `, out on play-off hole ${at}` : po.winner === r.pi ? `, won the play-off on hole ${at}` : '';
+    });
+    rows.sort((a, b) => a.pos - b.pos);
+  }
+  const top = rows.filter(r => r.first), level = top.length > 1;
+  const value = level ? '' : solo != null ? (left > 0 && finished ? `${lead}&${left}` : `${lead} up`) : top[0].score;
+  if (!inPts) rows.forEach(r => { r.score = r.pi === solo ? value : ''; });
+  if (level) top.forEach(r => { r.pos = '='; });
+  return {
+    label: level ? (finished ? 'Draw' : 'Result') : finished ? 'Winner' : 'Leading',
+    name: top.length === rows.length ? 'All square' : level ? _listNames(top.map(r => _firstName(gs, r.pi))) : top[0].name,
+    value: po.winner != null ? '' : value, unit: inPts && !level ? 'pts' : '', rows, ...(po.winner != null ? { how: 'in a play-off' } : {}),
+  };
+}
+
+// ── Rowan play-off, on the round summary ─────────────────────────
+// Kept in gameState.playoff and saved at each step, so it survives the phone locking on the
+// way to the hole. rowanDraw = the scorer chose a draw, so the question is not asked again.
+async function _savePlayoff(change) {
+  Object.assign(gameState, change);
+  const snap = _buildStateToSave();
+  try { if (snap) await idbSaveSeq(roundId, snap, _nextSeq()); } catch (e) { console.warn('[play-off] not saved yet', e); }
+  await showEndRound();
+}
+const _playoffHole = h => h + 1 + (gameState.holeOffset ?? 0);
+const _finishDrawn = () => _savePlayoff({ playoff: rowanPlayoff(gameState).holes.map(({ h, players, grosses }) => ({ h, players, grosses })), rowanDraw: true });
+
+function _renderPlayoffCard() {
+  const el = document.getElementById('er-playoff'), gs = gameState;
+  el.innerHTML = '';
+  if (gs.format !== 'rowan' || !rowanLevel(gs).length) return;
+  const po = rowanPlayoff(gs), who = _listNames(po.players.map(i => _firstName(gs, i)));
+  const lines = po.holes.map(p => `Hole ${_playoffHole(p.h)}: ${p.players.map((i, k) => `${_firstName(gs, i)} ${p.nets[k]}`).join(', ')}`);
+  const [title, buttons] = po.winner != null ? [`${who} won the play-off`, [['undo', 'Change play-off scores']]]
+    : po.pending != null ? [`Play-off on hole ${_playoffHole(po.pending)}`, [['score', 'Enter play-off scores'], ['hole', 'Choose another hole'], ['draw', 'Finish as a draw']]]
+    : [po.holes.length ? `${who} are still level` : 'It finished level', [['hole', po.holes.length ? 'Play another hole' : 'Go to a play-off'], ...(po.holes.length ? [['undo', 'Change play-off scores']] : [])]];
+  el.innerHTML = `<div class="tint-card"><b>${_esc(title)}</b>${lines.map(l => `<p>${_esc(l)}${gs.rowanGross ? '' : ' net'}</p>`).join('')}
+    ${po.winner == null && po.pending == null ? '<p>Save and finish records a draw.</p>' : po.pending != null ? `<p>${_esc(who)} play this hole. The lowest ${gs.rowanGross ? '' : 'net '}score wins.</p>` : ''}
+    <div class="stack">${buttons.map(([k, t]) => `<button type="button" class="btn ${k === 'score' ? 'btn-primary' : 'btn-outline'} btn-full" data-po="${k}">${t}</button>`).join('')}</div></div>`;
+  const run = { score: () => _askPlayoffScores(), hole: _askPlayoffHole, draw: _finishDrawn, undo: _undoPlayoffHole };
+  el.querySelectorAll('[data-po]').forEach(b => b.addEventListener('click', () => run[b.dataset.po]()));
+}
+
+function _askPlayoff() {
+  const po = rowanPlayoff(gameState), who = _listNames(po.players.map(i => _firstName(gameState, i)));
+  setupFlow.sheet({
+    title: po.holes.length ? `${who} are still level` : po.players.length === 3 ? 'It finished all square' : `${who} finished level`,
+    text: `Finish as a draw, or ${po.holes.length ? 'play another hole' : 'go to a play-off and choose the hole'}.`,
+    buttons: [{ label: 'Finish as a draw', main: true, run: _finishDrawn }, { label: po.holes.length ? 'Play another hole' : 'Go to a play-off', run: _askPlayoffHole }],
+  });
+}
+
+function _askPlayoffHole() {
+  const gs = gameState, po = rowanPlayoff(gs);
+  setupFlow.sheet({
+    title: 'Which hole for the play-off?', text: 'Shots are the same as they were in the round.',
+    html: `<div class="po-holes">${gs.log.map((e, h) => `<button type="button" data-h="${h}"><b>${_playoffHole(h)}</b><small>Par ${e.par}</small></button>`).join('')}</div>`,
+    buttons: [{ label: 'Cancel', quiet: true }],
+    wire: el => el.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', async () => {
+      setupFlow.closeSheet();
+      const played = po.holes.map(({ h, players, grosses }) => ({ h, players, grosses }));
+      await _savePlayoff({ playoff: [...played, { h: Number(b.dataset.h), players: po.players }], rowanDraw: false });
+      _askPlayoffScores();
+    })),
+  });
+}
+
+// was = the scores to start from when changing a play-off hole
+function _askPlayoffScores(was) {
+  const gs = gameState, po = rowanPlayoff(gs), h = po.pending, par = gs.par[h];
+  const extras = po.players.map(i => _shotsOnHole(i, h));
+  setupFlow.sheet({
+    title: `Play-off, hole ${_playoffHole(h)}`, text: `Par ${par}. The lowest ${gs.rowanGross ? '' : 'net '}score wins.`,
+    html: po.players.map((i, k) => `<div class="gi-card" data-k="${k}"><div class="gi-main"><div class="gi-id"><div class="gi-name">${_esc(_firstName(gs, i))}</div><div class="gi-line">${_shotBadge(extras[k])}</div></div>
+      ${_stepperHtml(`po${k}`, was?.[k] ?? par, _netCaption(was?.[k] ?? par, par, extras[k], false, false))}</div></div>`).join(''),
+    buttons: [{ label: 'Save play-off scores', main: true, run: async () => {
+      const grosses = po.players.map((_, k) => Number(document.getElementById(`po${k}`).dataset.value));
+      await _savePlayoff({ playoff: [...gs.playoff.slice(0, po.holes.length), { h, players: po.players, grosses }] });
+      if (rowanPlayoff(gameState).winner == null) _askPlayoff();
+    } }, { label: 'Not played yet', quiet: true }],
+    wire: el => po.players.forEach((i, k) => {
+      const set = v => {
+        const n = document.getElementById(`po${k}`);
+        n.dataset.value = String(v);
+        n.innerHTML = `<b>${v}</b><span>${_netCaption(v, par, extras[k], false, false)}</span>`;
+      };
+      _wireStepper(el.querySelector(`[data-k="${k}"]`), `po${k}`, 1, par + extras[k] + 5, set,
+        () => _openPicker({ name: gs.names[i], h, par, extra: extras[k], current: Number(document.getElementById(`po${k}`).dataset.value), pickupLabel: '', onPick: set }));
+    }),
+  });
+}
+
+// Reopen the last play-off hole with its scores
+async function _undoPlayoffHole() {
+  const { holes } = rowanPlayoff(gameState), last = holes[holes.length - 1];
+  await _savePlayoff({ playoff: [...gameState.playoff.slice(0, holes.length - 1), { h: last.h, players: last.players }], rowanDraw: false });
+  _askPlayoffScores(last.grosses);
+}
+
+// The hole's players: three separate cards, or the solo player against the other two.
+function _renderRowanHole(el, h, par) {
+  const gs = gameState, { solo } = rowanBefore(gs, h);
+  el.insertAdjacentHTML('beforeend', `<div class="rowan-note${solo == null ? '' : ' is-solo'}" id="rowan-note"></div>`);
+  if (solo == null) { gs.names.forEach((_, pi) => el.appendChild(makePlayerInputRow(pi, h, par))); return; }
+  const card = (head, players, cls) => {
+    const box = document.createElement('div');
+    box.className = `pair-card ${cls}`;
+    box.innerHTML = `<div class="pair-head"><b>${_esc(head)}</b></div>`;
+    players.forEach(pi => box.appendChild(makePlayerInputRow(pi, h, par)));
+    el.appendChild(box);
+  };
+  card('On their own', [solo], 'rowan-solo');
+  el.insertAdjacentHTML('beforeend', '<div class="rowan-vs">against the better of</div>');
+  card(_sideNames(gs, _others(solo)), _others(solo), 'rowan-pair');
+}
+
+// Bring the cards up to date with the scores entered. on = something has been entered.
+function _paintRowan(gs, { entry: e }, on) {
+  const was = rowanBefore(gs, gs.hole), now = on ? e.after : was, name = i => _firstName(gs, i);
+  const points = on && e.solo == null ? e.after.points : was.points;
+  const [title, sub] = was.solo == null
+    ? [gs.rowanTwoUp ? `Individual play, ${points.join('–')}` : 'Individual play', gs.rowanTwoUp ? 'A two-point lead over the nearest rival starts 1 vs 2.' : 'The first outright win starts 1 vs 2.']
+    : now.solo == null ? ['All square', `${name(was.solo)} was ${was.lead} up before this hole`]
+    : [`${name(was.solo)} is ${now.lead} up`, _versus(gs, was.solo)];
+  document.getElementById('rowan-note').innerHTML = `<b>${_esc(title)}</b><span>${_esc(sub)}</span>`;
+  gs.names.forEach((_, i) => {
+    const row = document.querySelector(`.gi-card[data-pi="${i}"]`), score = row.querySelector('.gi-score');
+    if (score) score.outerHTML = was.solo == null ? _runningScore(points[i], points[i] === 1 ? 'pt' : 'pts') : now.lead ? _runningScore(now.lead, 'up') : '<span class="gi-score">All square</span>';
+    if (was.solo == null) row.classList.toggle('is-winning', on && e.winners.includes(i));
+    row.querySelector(`[data-counts="${i}"]`).hidden = !(on && e.counted?.includes(i));
+  });
+  document.querySelector('.rowan-solo')?.classList.toggle('is-winning', on && e.result > 0);
+  document.querySelector('.rowan-pair')?.classList.toggle('is-winning', on && e.result < 0);
+}
+
+// What the next hole will be: "Hole 10: Steve still 2 up"
+function _rowanNext(state, e) {
+  const { solo, lead } = e.after;
+  if (state.log.length >= (state.numHoles ?? 18)) return _standing(state).title;
+  const what = solo == null ? (e.solo == null ? 'still individual play' : 'back to individual play')
+    : e.solo == null ? _versus(state, solo) : `${_firstName(state, solo)} ${e.result ? '' : 'still '}${lead} up`;
+  return `Hole ${state.log.length + 1 + (state.holeOffset ?? 0)}: ${what}`;
+}
+
 let _giTouched = false;
 function _previewHole() {
   const gs = gameState, h = gs.hole;
@@ -8424,7 +8619,9 @@ function _refreshHoleSummary() {
 
   if (pv) {
     const e = pv.entry, fmt = gameState.format;
-    if (fmt === 'wolf') {
+    if (fmt === 'rowan') {
+      _paintRowan(gameState, pv, _giTouched || gameState.hole < (gameState.log?.length ?? 0));
+    } else if (fmt === 'wolf') {
       _paintWolf(gameState, pv, _giTouched || gameState.hole < (gameState.log?.length ?? 0));
     } else if (fmt === 'daytona' || fmt === 'shamble') {
       _paintOwnGames(gameState, pv, _giTouched || gameState.hole < (gameState.log?.length ?? 0));
@@ -8460,7 +8657,7 @@ function _refreshHoleSummary() {
     const after   = _standing(pv.state);
     const outcome = _holeOutcome(pv.state, pv.entry);
     titleEl.textContent = outcome || after.title;
-    subEl.textContent   = editing ? 'Editing a played hole' : _ownGameSub(pv) ?? (outcome ? after.title : `After this hole`);
+    subEl.textContent   = editing ? (gameState.format === 'rowan' ? `With this change: ${after.title}` : 'Editing a played hole') : _ownGameSub(pv) ?? (outcome ? after.title : `After this hole`);
   } else {
     titleEl.textContent = now.title;
     subEl.textContent   = now.sub;
@@ -8473,6 +8670,7 @@ function _ownGameSub({ state, entry: e }) {
     const next = wolfOnHole(state, state.log.length);
     return next ? `Hole ${state.log.length + 1 + (state.holeOffset ?? 0)}: ${_firstName(state, next.wolf)} is the Wolf` : _standing(state).title;
   }
+  if (state.format === 'rowan') return _rowanNext(state, e);
   if (state.format === 'daytona') return e.result ? [...e.sideScores].sort((a, b) => b - a).map(n => String(n).padStart(2, '0')).join(' minus ') : null;
   if (!isBestTwoTeam(state) || state.format !== 'shamble') return null;
   const owed = state.minDrives ? drivesUsed(state).map((n, i) => [i, state.minDrives - n]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]) : [];
@@ -8497,6 +8695,7 @@ function renderGameTopBar() {
 function _gameNote(gs) {
   if (gs.format === 'daytona') return `Birdie flip ${gs.daytonaFlip === false ? 'off' : 'on'}`;
   if (gs.format === 'wolf') return gs.wolfGross ? 'Gross scores' : '';
+  if (gs.format === 'rowan') return `${gs.rowanTwoUp ? 'Two-up' : 'Standard'}${gs.rowanGross ? ', gross' : ''}`;
   if (gs.format !== 'shamble') return '';
   return isShamblePairs(gs) ? (gs.shambleCount === 2 ? 'Both count' : 'Best 1 counts') : gs.names.length > 2 ? 'Best 2 count' : 'Both count';
 }
@@ -8783,6 +8982,8 @@ function renderHolePanel() {
     });
   } else if (fmt === 'wolf') {
     _renderWolfHole(inputsEl, h, par);
+  } else if (fmt === 'rowan') {
+    _renderRowanHole(inputsEl, h, par);
   } else {
     if (fmt === 'shamble') inputsEl.insertAdjacentHTML('beforeend', `<div class="team-drive">${shambleDrive(0)}</div>`);
     gameState.names.forEach((_, pi) => {
@@ -9268,7 +9469,9 @@ function makePlayerInputRow(pi, h, par) {
   const total = _playerTotals(gameState)[pi];
   const unit  = fmt === 'skins' ? (total === 1 ? 'skin' : 'skins') : fmt === 'stroke' ? 'net' : 'pts';
   const hcp   = isIndiv ? gameState.playingHandicaps[pi] : gameState.matchHandicaps[pi];
-  const hasTotal = !isPair && fmt !== 'match' && (fmt !== 'shamble' || roomy);
+  const rowanSolo = fmt === 'rowan' ? rowanBefore(gameState, h).solo : null;
+  const hasTotal = !isPair && fmt !== 'match' && (fmt !== 'shamble' || roomy)
+    && (fmt !== 'rowan' || (rowanSolo == null ? gameState.rowanTwoUp : rowanSolo === pi)); // _paintRowan fills it in
   const wolf = fmt === 'wolf' ? wolfOnHole(gameState, h).wolf : null;
   const live = fmt === 'shamble'; // the points beside the shots follow the score
 
@@ -10294,8 +10497,8 @@ async function recordHole() {
   // are current. Put the scorer back on the next unplayed hole (or the last hole if all are played).
   if (isEditingPast && !_amendMode) {
     gameState.hole = Math.min(gameState.log.length, (gameState.numHoles ?? 18) - 1);
-    if (gameState.matchDecided && _isMatchFormat(gameState)
-        && !matchPlayIsOver(gameState.matchScore, gameState.log.length, gameState.numHoles ?? 18)) {
+    if (gameState.matchDecided && _matchLead(gameState) != null
+        && !matchPlayIsOver(_matchLead(gameState), gameState.log.length, gameState.numHoles ?? 18)) {
       gameState.matchDecided = false; // the edit reopened a match that had been called
     }
     if (prevGroupStates) { gameState.allGroupStates = prevGroupStates; gameState.allGroupStates[0] = gameState; }
@@ -10360,10 +10563,11 @@ async function recordHole() {
     pushScoresToCloud({ textContent: '', style: {}, disabled: false }).catch(() => {});
   }
 
-  if (_isMatchFormat(gameState)) {
+  if (_matchLead(gameState) != null) {
     const played = gameState.log.length;
     const total  = gameState.numHoles ?? 18;
-    if (matchPlayIsOver(gameState.matchScore, played, total) && !gameState.matchDecided) {
+    // On the last hole the round summary says who won
+    if (played < total && matchPlayIsOver(_matchLead(gameState), played, total) && !gameState.matchDecided) {
       gameState.matchDecided = true;
       showMatchWonModal();
       // Persist state at match end
@@ -11461,7 +11665,7 @@ function _buildPlayerHolesHtml(gs, ent) {
   } else {
     title = names[pi] ?? 'Player';
     showPts = ['stableford','best2','split6','csm','shamble','wolf'].includes(fmt);
-    extraHdr = { wolf:'Side', itc:'Chair', skins:'Skin', match:'Hole', betterball:'Hole', csm:'Hole', best2:'Counts', shamble:'Counts' }[fmt] ?? null;
+    extraHdr = { rowan:'Result', wolf:'Side', itc:'Chair', skins:'Skin', match:'Hole', betterball:'Hole', csm:'Hole', best2:'Counts', shamble:'Counts' }[fmt] ?? null;
   }
 
   const sgn = mySide === 0 ? 1 : -1;
@@ -11508,6 +11712,9 @@ function _buildPlayerHolesHtml(gs, ent) {
         if (r * sgn > 0) won++; else if (r * sgn < 0) lost++; else halved++;
       } else if (fmt === 'best2') {
         extra_ = best2Counting(e.holePts).includes(pi) ? '✓' : '';
+      } else if (fmt === 'rowan') {
+        const lead = e.after.solo == null ? 'level' : `${e.after.lead} up`;
+        extra_ = e.solo === pi ? `Solo, ${lead}` : e.starts && e.after.solo === pi ? `Won, ${lead}` : e.solo != null ? (e.result < 0 ? 'Pair won' : 'Pair') : e.winners.includes(pi) ? 'Won' : '';
       } else if (fmt === 'wolf') {
         extra_ = e.wolf === pi ? (e.lone ? 'Lone Wolf' : 'Wolf') : e.partner === pi ? 'Pack' : '';
       } else if (fmt === 'shamble') {
@@ -11526,6 +11733,7 @@ function _buildPlayerHolesHtml(gs, ent) {
   const th = t => `<th>${t}</th>`;
   const summary = [];
   if (fmt === 'itc' && !isSide) summary.push(`<b>${chairHoles}</b> holes in the chair`, `<b>${gs.pts?.[pi] ?? 0}</b> pts`);
+  if (fmt === 'rowan') summary.push(_rowanResult(gs).rows.find(r => r.pi === pi).sub);
   if (fmt === 'wolf') summary.push(_wolfRecordTxt(wolfRecord(gs)[pi]));
   if (fmt === 'skins' && !isSide) summary.push(`<b>${skinsWon}</b> skins won`);
   if (['match','betterball','csm'].includes(fmt) || (isSide && !isTexasTeam)) {
@@ -12216,24 +12424,24 @@ document.querySelectorAll('.sc-mode-btn').forEach(btn => {
 // MATCH WON MODAL
 // ----------------------------------------------------------------
 function showMatchWonModal() {
-  const ms   = gameState.matchScore ?? 0;
+  const ms   = _matchLead(gameState);
   const up   = Math.abs(ms);
   const left = (gameState.numHoles ?? 18) - gameState.log.length;
   const fmt  = gameState.format;
   const isPairs = fmt !== 'match';
-  const winner = ms > 0
+  const winner = fmt === 'rowan' ? gameState.names[rowanBefore(gameState).solo] : ms > 0
     ? (isPairs ? `${gameState.names[0]} & ${gameState.names[1]}` : gameState.names[0])
     : (isPairs ? `${gameState.names[2]} & ${gameState.names[3]}` : gameState.names[1]);
   document.getElementById('mw-winner').textContent = winner;
   document.getElementById('mw-score').textContent  = left ? `${up}&${left}` : `${up} up`;
-  show('modal-match-won');
+  document.getElementById('modal-match-won').classList.add('open');
 }
 
 document.getElementById('mw-keep-playing')?.addEventListener('click', () => {
-  hide('modal-match-won'); renderScoreHeader(); renderHolePanel();
+  document.getElementById('modal-match-won').classList.remove('open'); renderScoreHeader(); renderHolePanel();
 });
 document.getElementById('mw-end-match')?.addEventListener('click', () => {
-  hide('modal-match-won'); showEndRound();
+  document.getElementById('modal-match-won').classList.remove('open'); showEndRound();
 });
 
 // ----------------------------------------------------------------
@@ -13235,9 +13443,11 @@ async function showEndRound() {
 
   document.getElementById('er-sub').textContent    = [merged.courseName, _gameTitle(merged), _shortDate(gameState.gameDate ?? setup.gameDate)].filter(Boolean).join(' · ');
   document.getElementById('er-result').innerHTML = `
-      <div class="res-lbl"><small>${res.label}</small><b>${_esc(res.name)}</b></div>
+      <div class="res-lbl"><small>${res.label}${res.how ? ` ${res.how}` : ''}</small><b>${_esc(res.name)}</b></div>
       ${res.value !== '' ? `<div class="res-val"><b>${res.value}</b><small>${res.unit}</small></div>` : ''}`;
   document.getElementById('er-podium').innerHTML = _resultRowsHtml(res);
+  _renderPlayoffCard();
+  if (merged.format === 'rowan' && rowanLevel(merged).length && !merged.playoff?.length && !merged.rowanDraw) _askPlayoff();
 
   // ── Player handicap panel ─────────────────────────────────────
   const playersEl = document.getElementById('er-players');
@@ -13554,6 +13764,14 @@ document.getElementById('modal-combine-results')?.addEventListener('click', e =>
 
 document.getElementById('btn-confirm-end')?.addEventListener('click', async () => {
   const btn = document.getElementById('btn-confirm-end');
+
+  if (gameState?.format === 'rowan' && rowanPlayoff(gameState).pending != null) {
+    setupFlow.sheet({
+      title: 'The play-off has no scores', text: 'Enter the scores, or finish as a draw.',
+      buttons: [{ label: 'Enter play-off scores', main: true, run: () => _askPlayoffScores() }, { label: 'Finish as a draw', run: async () => { await _finishDrawn(); btn.click(); } }],
+    });
+    return;
+  }
 
   // Stage 3: If there is a pending save failure, warn before completing.
   // The golfer may have unconfirmed scores not yet safely stored.
@@ -14248,8 +14466,8 @@ function drawScorecardToCanvas(canvas, state, title) {
     if (isStroke)     colWidths.push(COL_PTS);
   });
   // Last column: the match score, or what each pair or team made of the hole
-  const lastCol = isMatch ? 'Match' : fmt === 'daytona' ? 'Numbers' : fmt === 'shamble' ? 'Team pts' : fmt === 'wolf' ? 'Wolf' : '';
-  const teamHole = i => { const e = state.log[i]; if (fmt === 'wolf') return `${shortInitials(names)[e.wolf]}${e.lone ? ' alone' : ''}`; return e.sideScores?.join('–') ?? String(e.holeB2 ?? ''); };
+  const lastCol = isMatch ? 'Match' : fmt === 'daytona' ? 'Numbers' : fmt === 'shamble' ? 'Team pts' : fmt === 'wolf' ? 'Wolf' : fmt === 'rowan' ? 'State' : '';
+  const teamHole = i => { const e = state.log[i]; if (fmt === 'rowan') return rowanState(e, shortInitials(names), state.rowanTwoUp); if (fmt === 'wolf') return `${shortInitials(names)[e.wolf]}${e.lone ? ' alone' : ''}`; return e.sideScores?.join('–') ?? String(e.holeB2 ?? ''); };
   if (lastCol) colWidths.push(COL_MATCH);
 
   const totalW = colWidths.reduce((a, b) => a + b, 0) + PAD * 2;
@@ -14308,7 +14526,7 @@ function drawScorecardToCanvas(canvas, state, title) {
   dispNames.forEach((nm, i) => {
     ctx.fillStyle = playerColors[i] ?? C.gold;
     ctx.font      = 'bold 14px Inter, Arial';
-    ctx.fillText(shortName(nm), PAD + i * 160, 76);
+    ctx.fillText(shortName(nm), PAD + i * Math.min(160, (totalW - PAD * 2) / dispNames.length), 76);
   });
 
   // ── Build column x positions ──────────────────────────────────────
@@ -15679,7 +15897,7 @@ async function loadHistory() {
       try {
         if (state) {
           const res = _roundResult(mergeGroupStates(groups, state), groups);
-          outcome = res.label === 'Winner' ? `${res.name} won${_isMatchFormat(state) && res.value ? ` ${res.value}` : ''}` : res.label === 'Tied' ? `${res.name} tied` : res.name;
+          outcome = res.label === 'Winner' ? `${res.name} won${res.how ? ` ${res.how}` : ''}${_isMatchFormat(state) && res.value ? ` ${res.value}` : ''}` : res.label === 'Tied' ? `${res.name} tied` : res.label === 'Draw' && res.name !== 'All square' ? `${res.name} drew` : res.name;
           mine = _myResult(state);
         }
       } catch (e) { console.warn('[history] result', e); }
@@ -15765,7 +15983,7 @@ function showHistoryDetail(rid, rounds) {
     const fmt       = merged.format;
     const res       = _roundResult(merged, allStates);
     document.getElementById('hd-result').innerHTML = `
-      <div class="res-lbl"><small>${res.label}</small><b>${_esc(res.name)}</b></div>
+      <div class="res-lbl"><small>${res.label}${res.how ? ` ${res.how}` : ''}</small><b>${_esc(res.name)}</b></div>
       ${res.value !== '' ? `<div class="res-val"><b>${res.value}</b><small>${res.unit}</small></div>` : ''}`;
 
     // ── LD/NTP side competition results ─────────────────────────────
