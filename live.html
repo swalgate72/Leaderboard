@@ -407,6 +407,9 @@ async function fetchGame(code) {
       _tournamentData: d,
     };
   }
+  // Newer tournaments open in the app
+  const live = await fetch(`${WORKER}/t/${code}`);
+  if (live.ok) { location.replace(`/?t=${code}`); return new Promise(() => {}); }
   throw new Error('Game not found');
 }
 

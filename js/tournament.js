@@ -1,0 +1,1023 @@
+// ================================================================
+// LEADERBOARD — js/tournament.js
+// Tournaments: the list, joining, the tournament page, starting and sending a
+// group's scores, the live leaderboard, and the organiser's controls.
+// app.js passes in data, storage and the scoring screen (see createTournaments).
+//
+// Local first: each tournament is kept on the phone with the last standings seen, and
+// scores wait in an outbox until they reach the server. Names and scores from the
+// server were typed by other people, so everything shown goes through esc().
+// ================================================================
+
+import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261223p';
+import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan } from './setup.js?v=20261223p';
+import { boardHtml, signed } from './board.js?v=20261223p';
+import {
+  standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
+  makeGroups, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
+} from './standings.js?v=20261223p';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, courseProblem, shuffle } from './tourn-setup.js?v=20261223p';
+
+const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
+const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
+const read = (k, other) => { try { return JSON.parse(localStorage.getItem(k)) ?? other; } catch { return other; } };
+const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+// /t/CODE or ?t=CODE, with #org=SECRET on a second organiser's link
+export function tournamentFromLocation(loc = window.location) {
+  const raw = loc.pathname.match(/^\/t\/([A-Za-z0-9]{6})\/?$/)?.[1] ?? new URLSearchParams(loc.search).get('t');
+  const code = String(raw ?? '').toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return null;
+  return { code, secret: loc.hash.match(/org=([A-Za-z0-9]{8,64})/)?.[1] ?? null };
+}
+export const keepPending = link => write(PENDING, { ...link, at: Date.now() });
+
+// app: { courses(), friends(), me(), homeCourse(), lastTee(course), addCourse(cb), saveGuest(name, index), nameMatches, fmtIndex, parseIndex,
+//        showScreen(id), showNav(on), goHome(), sheet, closeSheet, store, workerUrl, siteUrl, qr(url), scan(cb),
+//        startRound(opts), openRound(id), endRound(id), round(), older: { list(), open(code), find(code) }, toast(text) }
+export function createTournaments(app) {
+  const $ = id => document.getElementById(id);
+  const { sheet, closeSheet } = app;
+  const all = new Map();         // code → record kept on this phone
+  let shown = null;              // key of the page on screen
+  let view = null;               // { code, draw } to repaint when new scores arrive
+  let backTo = null;             // where the leaderboard was opened from: 'round' or null
+
+  // ── Server ─────────────────────────────────────────────────────
+  class ApiError extends Error { constructor(message, code, status, data) { super(message); Object.assign(this, { code, status, data }); } }
+  async function api(path, method = 'GET', body = null, secret = null) {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 12000);
+    let r;
+    try {
+      r = await fetch(`${app.workerUrl}/t${path}`, { method, signal: stop.signal, cache: 'no-store', headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(secret ? { 'X-Organiser-Secret': secret } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    } catch { throw new ApiError('No connection. Check your signal and try again.', 'offline', 0); } finally { clearTimeout(timer); }
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) return data;
+    if (r.status === 404 && !data.code) throw new ApiError('Tournaments are not ready on the server yet. Try again later.', 'server_old', 404);
+    throw new ApiError(data.error || 'Something went wrong. Try again.', data.code ?? 'error', r.status, data);
+  }
+  const sha256 = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), b => b.toString(16).padStart(2, '0')).join('');
+  const randomKey = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 40);
+  const phoneId = () => { let v = read('lb-tourn-phone', null); if (!v) { v = randomKey(); write('lb-tourn-phone', v); } return v; };
+
+  // ── What this phone knows ──────────────────────────────────────
+  async function loadAll() {
+    const rows = await app.store.getAll().catch(() => []);
+    rows.filter(r => r.v === 2).forEach(r => { if (!all.has(r.code)) all.set(r.code, r); });
+    return rows;
+  }
+  async function get(code) { if (!all.has(code)) { const r = await app.store.get(code).catch(() => null); if (r?.v === 2) all.set(code, r); } return all.get(code) ?? null; }
+  async function keep(rec) { rec.updatedAt = Date.now(); all.set(rec.code, rec); await app.store.put(JSON.parse(JSON.stringify(rec))).catch(e => console.warn('[tournament] not kept', e)); return rec; }
+  const blank = code => ({ code, v: 2, me: null, secret: null, live: null, rounds: {}, seenAt: 0 });
+  const isOrg = rec => !!rec.secret;
+  // Can this round's scores still be changed?
+  const editable = (t, r) => !!r && t.status !== 'finished' && (!roundClosed(r) || t.settings.lock === 'finished');
+
+  // Fetch the latest. Offline keeps what was last seen and says so.
+  async function refresh(code) {
+    const rec = (await get(code)) ?? blank(code);
+    try { take(rec, await api(`/${code}`)); } catch (e) { if (e.code !== 'offline' || !rec.live) throw e; rec.stale = true; }
+    return rec;
+  }
+  function take(rec, live) {
+    rec.live = live; rec.seenAt = Date.now(); rec.stale = false;
+    rec.name = live.t.name; rec.status = live.t.status;
+    // The server can answer with a slightly old copy of this phone's own card
+    Object.values(outbox()).filter(o => o.code === rec.code).forEach(o => own(rec, o));
+    Object.entries(rec.rounds).forEach(([n, r]) => { const c = live.scores?.[n]?.[r.group]; if (r.card && editable(live.t, live.t.rounds[n - 1]) && !r.lost && (!c || (c.at ?? 0) < (r.sentAt ?? 0))) { (live.scores[n] ??= {})[r.group] = r.card; } });
+    // A round that was closed before this phone finished it is over here too
+    Object.entries(rec.rounds).forEach(([n, r]) => { if (r.roundId && !r.done && !editable(live.t, live.t.rounds[n - 1]) && app.endRound(r.roundId)) r.done = true; });
+    if (rec.me || rec.secret || rec.watch) keep(rec);
+    return rec;
+  }
+  const own = (rec, o) => { if (rec.live && editable(rec.live.t, rec.live.t.rounds[o.round - 1])) ((rec.live.scores ??= {})[o.round] ??= {})[o.group] = { ...o.card, at: Date.now() }; };
+
+  // ── Page frame ─────────────────────────────────────────────────
+  function page({ key, title, meta = '', step = 0, pill = '', action = '', lead = '', body, foot = '', nav = false, back, on = {}, segs = {}, wire }) {
+    const el = $('screen-tourn'), top = shown === key ? el.querySelector('.su-body')?.scrollTop ?? 0 : 0;
+    shown = key;
+    el.innerHTML = `<header class="app-head su-head"><div class="su-head-row"><button type="button" class="head-back" data-a="back" aria-label="Back">‹</button>
+        <div class="head-id"><div class="head-title">${esc(title)}</div><div class="head-meta">${esc(meta)}</div></div>${action}${pill ? `<span class="live-pill${pill === 'LIVE' || pill === 'FINAL' ? '' : ' is-quiet'}">${pill}</span>` : ''}</div>
+        ${step ? `<div class="su-steps" aria-hidden="true">${[1, 2, 3, 4, 5, 6].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>` : ''}${lead}</header>
+      <div class="su-body${nav ? ' has-nav' : ''}">${body}</div>${foot}`;
+    el.onclick = e => {
+      const s = e.target.closest('[data-seg] button');
+      if (s) { segs[s.closest('[data-seg]').dataset.seg]?.(s.dataset.v); return; }
+      const b = e.target.closest('[data-a]');
+      if (!b || b.disabled) return;
+      if (b.dataset.a === 'back') back(); else on[b.dataset.a]?.(b.dataset.v, b);
+    };
+    wire?.(el);
+    if (!el.classList.contains('active')) app.showScreen('screen-tourn');
+    app.showNav(nav);
+    el.querySelector('.su-body').scrollTop = top;
+  }
+  const busyPage = (title, back) => page({ key: 'busy', title, back, nav: true, body: '<p class="su-lead tn-wait">Loading…</p>' });
+  const failPage = (title, e, retry, back) => page({ key: 'fail', title, back, nav: true, body: `<div class="empty-card"><b>${e.code === 'offline' ? 'No connection' : 'Couldn’t open this'}</b><p>${esc(e.message)}</p><button type="button" class="btn btn-primary btn-full" data-a="retry">Try again</button></div>`, on: { retry } });
+  const say = text => app.toast(text);
+  const menuRow = (a, title, text) => `<button type="button" class="su-row" data-a="${a}"><span class="su-id"><b>${title}</b><small>${text}</small></span>${chevron}</button>`;
+  const badge = (n, on = false) => `<span class="tn-no${on ? ' is-on' : ''}">${n}</span>`;
+  const tag = (text, kind = '') => `<em class="tn-tag${kind ? ` is-${kind}` : ''}">${text}</em>`;
+
+  const ctx = {
+    app, sheet, closeSheet, page, hub: () => hub(), pickCourse,
+    askIndex(name, now, done) {
+      sheet({
+        title: name, html: `<label class="su-field"><span>Handicap index</span><input id="ti-index" type="text" inputmode="decimal" autocomplete="off" value="${esc(now)}"></label><p class="su-err" id="ti-err"></p>`,
+        buttons: [{ label: 'Save handicap', main: true, stay: true, run: () => { const v = app.parseIndex($('ti-index').value); if (v == null) { $('ti-err').textContent = 'Enter an index up to 54, such as 12.4.'; return; } closeSheet(); done(v); } }, { label: 'Cancel', quiet: true }],
+      });
+    },
+    shots({ settings, round, groups, players, back, title }) {
+      page({ key: 'shots', title, meta: `${round.course.name}, ${round.course.tee.name} tees`, back, body: `<p class="su-lead">Actual hole numbers, not stroke index.</p>${groups.filter(g => g.players.length).map(g => `${label(`Group ${g.id.slice(1)}`)}${shotsHtml(app, settings, round, g, players)}`).join('')}` });
+    },
+    async create(t, me, second) {
+      const secret = randomKey(), who = app.me();
+      const { code } = await api('', 'POST', { ...t, organiser: who?.name ?? t.players.find(p => p.id === me)?.name ?? '', organiserHash: await sha256(secret) });
+      const rec = { ...blank(code), me, secret, name: t.name, status: 'open' };
+      // Until the server has answered, show what was just sent
+      take(rec, { t: { ...t, code, v: 2, status: 'open', organiser: who?.name ?? '' }, players: t.players.map(p => ({ from: 1, adj: p.hcp, ...p })), joined: me ? [me] : [], scores: {}, claims: {} });
+      if (me) api(`/${code}/join`, 'POST', { id: me }).catch(() => {});
+      published(code, { fresh: true });
+      if (second) secondOrganiser(rec);
+    },
+  };
+
+  function pickCourse(done) {
+    const home = app.homeCourse()?.id, from = view;
+    let q = '';
+    const courses = () => [...app.courses()].sort((a, b) => (b.id === home) - (a.id === home) || String(a.name).localeCompare(String(b.name)));
+    const draw = () => {
+      const rows = courses();
+      page({
+        key: 'course', title: 'Choose a course', back: () => done(null, true),
+        body: `<label class="su-field"><input id="tc-q" type="search" placeholder="Search courses" autocomplete="off" aria-label="Search courses"></label>
+          <div class="su-card" id="tc-list">${rows.map((c, i) => `<button type="button" class="su-row" data-a="pick" data-v="${i}"><span class="gi-avatar">${esc(initials(c.name))}</span><span class="su-id"><b>${esc(c.name)}</b><small>${c.id === home ? 'Your home course' : esc(c.location ?? '')}</small></span>${chevron}</button>`).join('')}</div>
+          <button type="button" class="su-add" data-a="add">Add a course</button>`,
+        on: { pick: v => done(rows[Number(v)]), add: () => app.addCourse(id => { const c = app.courses().find(x => x.id === id); if (c) done(c); else draw(); }) },
+        wire: el => { const input = el.querySelector('#tc-q'), items = el.querySelectorAll('#tc-list .su-row'); input.addEventListener('input', () => { q = input.value.trim().toLowerCase(); items.forEach((r, i) => { r.style.display = `${rows[i].name} ${rows[i].location ?? ''}`.toLowerCase().includes(q) ? '' : 'none'; }); }); },
+      });
+    };
+    view = from; draw();
+  }
+
+  // ================================================================
+  // THE LIST
+  // ================================================================
+  async function hub() {
+    view = null; backTo = null;
+    const rows = await loadAll(), older = rows.filter(r => r.v !== 2), draft = readDraft();
+    const mine = () => [...all.values()].filter(r => r.live && (r.me || r.secret || r.watch)).sort((a, b) => (b.live.t.createdAt ?? b.seenAt) - (a.live.t.createdAt ?? a.seenAt));
+    const draw = () => {
+      const on = mine().filter(r => r.status !== 'finished'), over = mine().filter(r => r.status === 'finished');
+      page({
+        key: 'hub', title: 'Tournaments', meta: 'Several groups, one leaderboard', nav: true, back: () => app.goHome(),
+        body: `<button type="button" class="tn-big is-lime" data-a="new"><span class="su-id"><b>Start new tournament</b><small>Pick the format, courses and players</small></span>${chevron}</button>
+          <button type="button" class="tn-big" data-a="join"><span class="su-id"><b>Join a tournament</b><small>Enter a code, scan a QR or open a link</small></span>${chevron}</button>
+          ${draft?.name || draft?.step > 1 ? `${label('Not published yet')}<div class="su-card"><div class="su-row"><button type="button" class="tn-open su-id" data-a="draft"><b>${esc(draft.name || 'New tournament')}</b><small>Carry on setting it up</small></button><button type="button" class="su-pill" data-a="bin">Delete</button></div></div>` : ''}
+          ${on.length ? `${label('On now')}<div class="su-card">${on.map(r => {
+            const t = r.live.t, n = currentRound(t)?.n ?? t.rounds.length;
+            const live = Object.values(r.live.scores?.[n] ?? {}).some(c => c.thru > 0);
+            return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="su-id"><b>${esc(t.name)}</b><small>Round ${n} of ${t.rounds.length}, ${plural(r.live.players.length, 'player')}${isOrg(r) ? '<br>You are the organiser' : r.me ? '' : '<br>Watching'}</small></span>${live ? tag('LIVE', 'lime') : chevron}</button>`;
+          }).join('')}</div>` : ''}
+          ${over.length ? `${label('Finished')}<div class="su-card">${over.map(r => { const w = winners(r); return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="gi-avatar">${esc(initials(r.name))}</span><span class="su-id"><b>${esc(r.name)}</b><small>${esc(gameName(r.live.t.settings))}, ${plural(r.live.t.rounds.length, 'round')}</small></span>${w ? tag(`Won by ${esc(w)}`) : ''}</button>`; }).join('')}</div>` : ''}
+          ${older.length ? `${label('From before this version')}<div class="su-card">${older.map(r => `<button type="button" class="su-row" data-a="older" data-v="${esc(r.code)}"><span class="su-id"><b>${esc(r.name ?? r.code)}</b><small>Opens the way it used to</small></span>${chevron}</button>`).join('')}</div>` : ''}
+          <button type="button" class="tn-link" data-a="rules">How tournaments work</button>`,
+        on: {
+          new: () => { if (draft?.name) askDraft(); else startWizard(ctx); }, draft: () => startWizard(ctx, { resume: true }), join: () => join(),
+          bin: () => { clearDraft(); hub(); }, open: v => open(v), older: v => app.older.open(v), rules: () => openRules(TOURNEY_RULES),
+        },
+      });
+    };
+    const askDraft = () => sheet({ title: `Finish setting up ${draft.name}?`, text: 'It is saved as far as you got.', buttons: [{ label: 'Carry on', main: true, run: () => startWizard(ctx, { resume: true }) }, { label: 'Start a different one', run: () => { clearDraft(); startWizard(ctx); } }, { label: 'Cancel', quiet: true }] });
+    draw();
+    const live = mine().filter(r => r.status !== 'finished').slice(0, 6);
+    if (live.length) { await Promise.allSettled(live.map(r => refresh(r.code))); if (shown === 'hub' && isShown()) draw(); }
+  }
+  const isShown = () => $('screen-tourn').classList.contains('active') && !$('setup-sheet').classList.contains('open');
+  const winners = rec => { const top = standings(rec.live).rows.filter(r => r.pos === 1); return top.length ? list(top.map(r => (top.length > 1 ? r.name.split(' ')[0] : r.name))) : ''; };
+
+  // ================================================================
+  // JOINING
+  // ================================================================
+  function join(code = '', problem = '') {
+    view = null;
+    page({
+      key: 'join', title: 'Join a tournament', meta: 'Use the code from the organiser', nav: true, back: hub,
+      body: `<label class="su-field"><span>Tournament code</span><input id="tj-code" class="tn-code-in" type="text" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(code)}"></label>
+        <button type="button" class="tn-dark" data-a="find">Find tournament</button><div class="su-vs">or</div>
+        <button type="button" class="su-second tn-wide" data-a="scan">Scan a QR code</button>
+        <p class="su-lead tn-mid">Got a link? Just open it and you will come straight here.</p>
+        ${problem ? `<div class="su-note is-red" role="alert"><b>${problem === 'bad' ? 'That code did not work' : 'Couldn’t look that up'}</b><span>${problem === 'bad' ? 'Check the six characters, or ask the organiser for a new one.' : esc(problem)}</span></div>` : ''}`,
+      on: {
+        find: () => find($('tj-code').value),
+        scan: () => app.scan(text => { let link = null; try { link = tournamentFromLocation(new URL(text)); } catch {} const c = link?.code ?? String(text).trim(); if (link?.secret) arrive(link); else find(c); }),
+      },
+      wire: el => {
+        const i = el.querySelector('#tj-code');
+        i.addEventListener('input', () => { i.value = i.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); });
+        i.addEventListener('keydown', e => { if (e.key === 'Enter') find(i.value); });
+      },
+    });
+  }
+  async function find(raw) {
+    const code = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) { join(code, 'bad'); return; }
+    busyPage('Join a tournament', () => join(code));
+    try {
+      const rec = await refresh(code);
+      if (rec.me && rec.live.players.some(p => p.id === rec.me)) { open(code); return; }
+      check(rec);
+    } catch (e) {
+      if (e.code === 'not_found' && await app.older.find(code)) { app.older.open(code, true); return; }
+      join(code, e.code === 'not_found' ? 'bad' : e.message);
+    }
+  }
+  // A link was opened. A second organiser's link also carries the organiser key.
+  async function arrive({ code, secret }) {
+    if (secret) {
+      try {
+        await api(`/${code}/organiser`, 'GET', null, secret);
+        const rec = (await get(code)) ?? blank(code);
+        rec.secret = secret; all.set(code, rec);
+        await refresh(code);
+        if (!rec.me) { say('You are now an organiser'); check(rec); return; }
+        open(code); return;
+      } catch (e) { if (e.code !== 'not_organiser') { join(code, e.code === 'not_found' ? 'bad' : e.message); return; } }
+    }
+    find(code);
+  }
+  const same = s => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+  function check(rec, who = null) {
+    const { t, players } = rec.live, mine = app.me();
+    who ??= mine ? { ...(players.find(p => same(p.name) === same(mine.name)) ?? { id: newId(), name: mine.name, hcp: mine.hcp, isNew: true }) } : null;
+    const known = who && !who.isNew, r = currentRound(t), g = known && r ? groupOf(r, who.id) : null, name = firstNames(players);
+    const fact = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+    page({
+      key: 'check', title: 'Join a tournament', meta: 'Check the details', back: () => join(rec.code),
+      body: `<h2 class="tn-name">${esc(t.name)}</h2>${t.desc ? `<p class="su-lead">${esc(t.desc)}</p>` : ''}
+        <dl class="su-card tn-facts">${t.organiser ? fact('Organiser', esc(t.organiser)) : ''}${fact('Format', `${esc(gameName(t.settings))}, ${t.settings.pct}%`)}
+          ${t.rounds.map(x => fact(`Round ${x.n}`, `${esc(x.course?.name ?? 'Course to be picked')}${x.date ? `, ${dayText(x.date)}` : ''}`)).join('')}</dl>
+        ${t.status === 'finished' ? '<div class="su-note is-amber"><b>This tournament has finished</b><span>You can still see the result.</span></div>' : `
+        ${label('Joining as')}<div class="su-card"><div class="su-row">${who ? `<span class="gi-avatar">${esc(initials(who.name))}</span><span class="su-id"><b>${esc(who.name)}</b><small>Handicap ${app.fmtIndex(who.adj ?? who.hcp)}</small></span>` : '<span class="su-id"><b>Who are you?</b></span>'}<button type="button" class="su-pill" data-a="other">${who ? 'Not me' : 'Choose'}</button></div></div>
+        ${who ? `${label('Your group')}<div class="su-card"><div class="su-row">${g ? `${badge(g.id.slice(1), true)}<span class="su-id"><b>Group ${g.id.slice(1)}${g.time ? `, tee time ${esc(g.time)}` : ''}</b><small>${g.players.length > 1 ? `With ${esc(list(g.players.filter(i => i !== who.id).map(name)))}` : 'Just you so far'}</small></span>` : '<span class="su-id"><b>Group to be assigned</b><small>The organiser will put you in a group</small></span>'}</div></div>
+        ${known ? '<p class="su-lead su-gap">The organiser already added you, so you won’t appear twice.</p>' : ''}` : ''}`}
+        <p class="su-err" id="tk-err"></p>
+        <button type="button" class="tn-link" data-a="watch">Just see the leaderboard</button>`,
+      foot: t.status === 'finished' ? footer('See the result', { a: 'watch' }) : footer('Join tournament', { why: who ? '' : 'Say who you are first' }),
+      on: {
+        other: () => whoAreYou(rec), watch: async () => { rec.watch = true; await keep(rec); open(rec.code); },
+        next: async (_, btn) => {
+          btn.disabled = true; btn.textContent = 'Joining…';
+          try {
+            const { id } = await api(`/${rec.code}/join`, 'POST', { id: who.id, name: who.name, hcp: who.adj ?? who.hcp });
+            rec.me = id; rec.watch = false;
+            if (!rec.live.players.some(p => p.id === id)) rec.live.players.push({ id, name: who.name, hcp: who.hcp, adj: who.hcp, from: currentRound(t)?.n ?? 1, added: true });
+            if (!rec.live.joined.includes(id)) rec.live.joined.push(id);
+            await keep(rec); open(rec.code, { quiet: true });
+          } catch (e) { btn.disabled = false; btn.textContent = 'Join tournament'; $('tk-err').textContent = e.message; }
+        },
+      },
+    });
+  }
+  function whoAreYou(rec) {
+    const { players, joined } = rec.live;
+    sheet({
+      title: 'Who are you?',
+      html: `<div class="su-card tn-scroll">${players.map((p, i) => `<button type="button" class="su-row" data-i="${i}"><span class="su-id"><b>${esc(p.name)}</b><small>${joined.includes(p.id) ? 'Already joined' : `Handicap ${app.fmtIndex(p.adj ?? p.hcp)}`}</small></span></button>`).join('')}</div>
+        <label class="su-field"><span>Not on the list? Your name</span><input id="tw-me" type="text" maxlength="40" autocapitalize="words" autocomplete="off"></label><label class="su-field"><span>Handicap index</span><input id="tw-ix" type="text" inputmode="decimal" autocomplete="off"></label><p class="su-err" id="tw-e"></p>`,
+      buttons: [{ label: 'Use this name', main: true, stay: true, run: () => {
+        const name = $('tw-me').value.trim().replace(/\s+/g, ' '), hcp = app.parseIndex($('tw-ix').value);
+        if (!name) { $('tw-e').textContent = 'Tap your name above, or type it.'; return; }
+        if (players.some(p => same(p.name) === same(name))) { $('tw-e').textContent = `${name} is on the list above. Tap it, or add an initial.`; return; }
+        if (hcp == null) { $('tw-e').textContent = 'Enter an index up to 54, such as 12.4.'; return; }
+        closeSheet(); check(rec, { id: newId(), name, hcp, isNew: true });
+      } }, { label: 'Cancel', quiet: true }],
+      wire: el => el.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { closeSheet(); check(rec, { ...players[Number(b.dataset.i)] }); })),
+    });
+  }
+
+  // ================================================================
+  // THE TOURNAMENT PAGE
+  // ================================================================
+  const linkFor = code => `${app.siteUrl}t/${code}`;
+  async function open(code, { quiet = false } = {}) {
+    let rec = await get(code);
+    if (!rec?.live) busyPage('Tournament', hub);
+    else { backTo = null; home(rec); }
+    if (quiet) return;
+    try { rec = await refresh(code); } catch (e) {
+      if (!rec?.live) failPage('Tournament', e, () => open(code), hub);
+      else if (e.code === 'not_found' && view?.code === code) say('This tournament is no longer on the server');
+      return;
+    }
+    // Joined, but the server lost track of it: joining again is harmless
+    if (rec.me && rec.status !== 'finished' && !rec.live.joined.includes(rec.me)) { const p = rec.live.players.find(x => x.id === rec.me); const u = p ?? app.me(); if (u) api(`/${code}/join`, 'POST', { id: rec.me, name: u.name, hcp: u.adj ?? u.hcp }).catch(() => {}); }
+    if (!view) home(rec); else if (view.code === code && isShown()) view.draw();
+    flush();
+  }
+  const seenText = rec => (rec.stale ? `Offline. Last seen ${new Date(rec.seenAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : '');
+
+  function home(rec) {
+    view = { code: rec.code, draw: () => home(all.get(rec.code)) };
+    const { t, players } = rec.live, r = currentRound(t), org = isOrg(rec);
+    if (t.status === 'finished') { finalPage(rec); return; }
+    const last = t.rounds.filter(roundClosed).pop();
+    const states = r ? groupStates(rec.live, r.n) : [], name = firstNames(players), mine = r ? groupOf(r, rec.me) : null;
+    const here = r ? rec.rounds[r.n] : null, card = here && states.find(g => g.id === here.group), going = states.some(g => g.thru > 0);
+    const next = t.rounds.find(x => r && x.n === r.n + 1), g = mine ?? null, no = id => id.slice(1);
+    const mySt = g ? states.find(x => x.id === g.id) : null;
+    const where = r ? [r.course ? `${esc(r.course.tee.name)} tees, ${holesText(r.holes)}.` : '', g ? `You are in group ${no(g.id)}${g.time ? `, ${esc(g.time)}` : ''}.` : rec.me ? 'You are not in a group yet.' : ''].filter(Boolean).join(' ') : '';
+    let act = '';
+    if (r && !r.course) act = org ? '<button type="button" class="su-next" data-a="course">Pick the course</button>' : '<p>The organiser has not picked the course yet.</p>';
+    else if (r && !states.length) act = org ? `<button type="button" class="su-next" data-a="setGroups">Set up round ${r.n} groups</button>` : '<p>The organiser is setting up the groups.</p>';
+    else if (here && !here.lost && here.roundId) act = here.done ? `<p>Group ${no(here.group)} scores ${pendingFor(rec.code, r.n) ? 'are saved and will be sent when you have signal' : 'are in'}.</p><button type="button" class="su-second tn-wide" data-a="fix">Fix a score</button>` : `<button type="button" class="su-next" data-a="carry">Carry on scoring for group ${no(here.group)}</button>`;
+    else if (mySt?.state === 'in') act = `<p>Group ${no(g.id)} is all in.</p>`;
+    else if (mySt?.scorer) act = `<p>${esc(mySt.scorer)} is scoring for group ${no(g.id)}${mySt.thru ? `, through ${mySt.thru}` : ''}.</p><button type="button" class="su-second tn-wide" data-a="start" data-v="${g.id}">Score it on this phone instead</button>`;
+    else if (g) act = `<button type="button" class="su-next" data-a="start" data-v="${g.id}">Start scoring for group ${no(g.id)}</button>`;
+    else act = '<p>To score for a group, tap it below.</p>';
+    const status = x => (x.state === 'in' ? tag('All in') : x.state === 'waiting' ? '' : tag(x.thru ? `Through ${x.thru}` : 'Playing', 'amber'));
+    page({
+      key: `home-${rec.code}`, title: t.name, nav: true, back: hub, pill: going ? 'LIVE' : '',
+      meta: seenText(rec) || (r ? `Round ${r.n} of ${t.rounds.length}, ${going ? 'in progress' : 'not started'}` : ''),
+      body: `${r ? `<div class="tn-hero on-dark"><small>Round ${r.n}${r.date ? `, ${dayText(r.date)}` : ''}</small><h2>${esc(r.course?.name ?? 'Course to be picked')}</h2><p>${where}</p>${act}</div>` : ''}
+        <button type="button" class="su-second tn-wide" data-a="board">View leaderboard</button>
+        ${last ? `<button type="button" class="su-second tn-wide" data-a="between">Round ${last.n} result</button>` : ''}
+        ${states.length ? `${label('Groups')}<div class="su-card">${states.map(x => `<button type="button" class="su-row" data-a="group" data-v="${x.id}">${badge(no(x.id), x.id === g?.id)}<span class="su-id"><b>${esc(x.players.map(name).join(', '))}</b><small>${esc([x.time, x.scorer && x.state !== 'in' ? `${x.scorer} scoring` : ''].filter(Boolean).join(', ')) || (isTeamGame(gameById(t.settings.game)) ? 'Team' : 'No tee time')}</small></span>${status(x) || (x.id === g?.id ? tag('Yours', 'lime') : '')}</button>`).join('')}</div>` : ''}
+        ${next ? `${label('Next round')}<div class="su-card"><div class="su-row"><span class="su-id"><b>Round ${next.n}, ${esc(next.course?.name ?? 'course to be picked')}</b><small>${next.date ? `${dayText(next.date)}, opens` : 'Opens'} when round ${r.n} is closed</small></span></div></div>` : ''}
+        ${t.desc ? `<p class="su-lead su-gap">${esc(t.desc)}</p>` : ''}
+        <div class="su-two"><button type="button" class="su-pill" data-a="share">Share code</button>${org ? '<button type="button" class="su-pill" data-a="controls">Organiser controls</button>' : '<button type="button" class="su-pill" data-a="rules">Rules</button>'}</div>
+        ${!rec.me ? '<button type="button" class="tn-link" data-a="joinNow">Join as a player</button>' : ''}
+        <button type="button" class="tn-link" data-a="leave">Remove from this phone</button>`,
+      on: {
+        course: () => editRounds(rec), setGroups: () => nextGroups(rec), carry: () => carryOn(rec, r.n), fix: () => fix(rec, r.n),
+        start: v => startPage(rec, v), board: () => board(rec), between: () => between(rec, last.n), share: () => published(rec.code), controls: () => controls(rec),
+        rules: () => openRules(gameById(t.settings.game), settingsText(t.settings)), joinNow: () => check(rec), leave: () => leave(rec),
+        group: v => {
+          const x = states.find(q => q.id === v);
+          if (here?.group === v && here.roundId && !here.lost) { here.done ? fix(rec, r.n) : carryOn(rec, r.n); return; }
+          if (!r.course) { say('The course has not been picked yet'); return; }
+          if (x.state === 'in') { board(rec); return; }
+          startPage(rec, v);
+        },
+      },
+    });
+  }
+  const settingsText = s => settingsLine({ ...s, holes: '', game: gameById(s.game) });
+  function leave(rec) {
+    sheet({ title: `Remove ${rec.name}?`, text: `It goes from this phone only. ${isOrg(rec) ? 'You are an organiser: without another organiser, nobody will be able to close rounds.' : 'You can join again with the code.'}`, buttons: [{ label: 'Remove from this phone', danger: true, run: async () => { all.delete(rec.code); await app.store.delete(rec.code).catch(() => {}); hub(); } }, { label: 'Keep it', main: true }] });
+  }
+  async function fix(rec, n) { if (!await app.openRound(rec.rounds[n].roundId, { fix: true })) gone(rec, n); }
+  async function carryOn(rec, n) { if (!await app.openRound(rec.rounds[n].roundId)) gone(rec, n); }
+  // The round was deleted from this phone. Starting again picks up the scores already sent.
+  async function gone(rec, n) { delete rec.rounds[n]; await keep(rec); say('That round is no longer on this phone. Start again to carry on from the scores sent.'); home(rec); }
+
+  // ── Code, link and who has joined ──────────────────────────────
+  async function published(code, { fresh = false } = {}) {
+    const rec = all.get(code), url = linkFor(code);
+    const draw = () => {
+      const { t, players, joined } = rec.live, r = currentRound(t), who = players.filter(p => joined.includes(p.id)).length;
+      page({
+        key: `code-${code}`, title: t.name, meta: fresh ? 'Published, ready for players' : 'Code and invite link', back: () => home(rec),
+        body: `<div class="su-card tn-qr"><div id="tn-qr" aria-hidden="true"></div><b>${code}</b><p>Scan the QR or enter this code to join</p></div>
+          <div class="su-two"><button type="button" class="su-pill is-dark" data-a="share">Share link</button><button type="button" class="su-pill" data-a="copy">Copy link</button></div>
+          ${label('Who has joined')}<div class="su-card">${players.map(p => { const g = r ? groupOf(r, p.id) : null; return `<div class="su-row"><span class="gi-avatar">${esc(initials(p.name))}</span><span class="su-id"><b>${esc(p.name)}</b><small>${p.id === rec.me && isOrg(rec) ? 'Organiser, ' : ''}${g ? `group ${g.id.slice(1)}` : 'no group yet'}</small></span>${joined.includes(p.id) ? tag('Joined') : tag('Waiting', 'amber')}</div>`; }).join('') || '<p class="su-lead">Nobody yet.</p>'}</div>
+          <p class="su-lead su-gap">Players don’t have to join for you to score them.</p>`,
+        foot: footer('Go to tournament', { note: `${who} of ${plural(players.length, 'player')} ${players.length === 1 ? 'has' : 'have'} joined` }),
+        on: {
+          next: () => open(code),
+          share: () => share({ title: t.name, text: `Join ${t.name} on Leaderboard. Tap the link, or enter code ${code}.`, url }),
+          copy: async (_, b) => { try { await navigator.clipboard.writeText(url); b.textContent = 'Copied'; } catch { prompt('Copy this link:', url); } },
+        },
+        wire: async el => { const at = el.querySelector('#tn-qr'); try { at.innerHTML = svg ??= await app.qr(url); } catch { at.textContent = 'QR unavailable. Share the code instead.'; } },
+      });
+    };
+    let svg = null;
+    view = { code, draw }; draw();
+    try { await refresh(code); if (view?.draw === draw && isShown()) draw(); } catch {}
+  }
+  async function share({ title, text, url }) {
+    try { if (navigator.share) { await navigator.share({ title, text, ...(url ? { url } : {}) }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
+    const full = [text, url].filter(Boolean).join('\n');
+    try { await navigator.clipboard.writeText(full); say('Copied. Paste it into a message.'); } catch { prompt('Copy this:', full); }
+  }
+
+  // ================================================================
+  // STARTING A GROUP
+  // ================================================================
+  function startPage(rec, gid) {
+    const { t, players } = rec.live, s = t.settings, r = currentRound(t), game = gameById(s.game), solo = !isPairsGame(game) && !isTeamGame(game);
+    const group = r.groups.find(g => g.id === gid), byId = new Map(players.map(p => [p.id, p])), { offset, count } = holesOf(r);
+    const st = { list: [...group.players], on: new Set(group.players), hole: offset + 1 };
+    const name = firstNames(players);
+    const back = () => home(rec);
+    const draw = () => {
+      view = { code: rec.code, draw: () => {} };   // choices on this page are not wiped by new scores
+      const ids = st.list.filter(id => st.on.has(id) && byId.has(id)), who = ids.map(id => byId.get(id)), min = minInGroup(game), wrong = courseProblem(r);
+      const others = groupStates(rec.live, r.n).filter(g => g.id !== gid && g.scorer), me = groupStates(rec.live, r.n).find(g => g.id === gid);
+      const short = ids.length < min || ids.length > MAX_ON_PHONE;
+      const h = short ? null : flowHandicaps({ ...s, size: ids.length }, who.map(p => handicapFor(p, s, r)));
+      const elsewhere = id => Object.entries(rec.live.scores?.[r.n] ?? {}).find(([k, c]) => k !== gid && c.players?.some(p => p.id === id))?.[0];
+      const other = ![offset + 1, 10].includes(st.hole);
+      page({
+        key: 'start', title: `Start round ${r.n}`, meta: `${r.course.name}, ${r.course.tee.name} tees`, back,
+        body: `${me?.scorer ? `<div class="su-note is-amber tn-first"><b>${esc(me.scorer)} is already scoring this group</b><span>${me.thru ? `Through ${me.thru}. If you take over, you carry on from there.` : 'If you take over, their phone stops sending scores.'}</span></div>` : ''}
+          ${label('Who is this phone scoring?', `${ids.length} of ${MAX_ON_PHONE}`)}
+          <div class="su-card">${st.list.map(id => {
+            const p = byId.get(id), k = ids.indexOf(id), u = h?.units.find(x => x.players.includes(k)), at = elsewhere(id);
+            const line = k < 0 ? 'Not playing' : !u ? `Handicap ${app.fmtIndex(p?.adj ?? p?.hcp)}` : h.team ? `${u.players.length > 2 ? 'Team' : 'Pair'} handicap ${u.hcp}` : `Playing handicap ${h.playing[k]}`;
+            return `<button type="button" class="su-row tn-tick" role="checkbox" aria-checked="${k >= 0}" data-a="tick" data-v="${id}"><i></i><span class="su-id"><b>${esc(p?.name ?? 'Player')}</b><small>${line}${at ? `. Also on group ${at.slice(1)}’s card` : ''}</small></span>${u && !h.team ? tag(plural(u.shots, 'shot')) : ''}</button>`;
+          }).join('')}</div>
+          ${solo ? (ids.length >= MAX_ON_PHONE ? '<div class="tint-card"><b>This group is full</b><p>Four is the most one phone can score. Take someone out to swap a player in.</p></div>' : '<button type="button" class="su-add" data-a="swap">Add a player from another group</button>') : ''}
+          ${label('Starting hole')}${seg('hole', [[offset + 1, offset + 1], ...(count === 18 ? [[10, 10]] : []), ['other', other ? `Hole ${st.hole}` : 'Other']], other ? 'other' : st.hole)}
+          ${wrong ? `<div class="su-note is-amber"><b>Check this course</b><span>${esc(wrong.text)}</span></div>` : ''}
+          ${others.length ? `${label('Already being scored')}<div class="su-card">${others.map(g => `<div class="su-row">${badge(g.id.slice(1))}<span class="su-id"><b>Group ${g.id.slice(1)}</b><small>${esc(g.scorer)} is scoring for ${esc(list(g.players.map(name)))}</small></span></div>`).join('')}</div>` : ''}
+          <p class="su-err" id="ts-err"></p>`,
+        foot: footer(me?.scorer ? 'Take over scoring' : 'Start round', { why: wrong?.blocked ? 'This course can’t be scored yet' : short ? (isPairsGame(game) ? 'A pairs game needs four players' : ids.length ? `This game needs at least ${min} players` : 'Tick at least one player') : '', note: `${s.pct}% allowance, set by the organiser` }),
+        segs: { hole: v => { if (v !== 'other') { st.hole = Number(v); draw(); return; } pickHole(); } },
+        on: {
+          tick: v => { if (isPairsGame(game)) return; if (st.on.has(v)) st.on.delete(v); else if (ids.length < MAX_ON_PHONE) st.on.add(v); draw(); },
+          swap: () => {
+            const free = players.filter(p => !st.list.includes(p.id) && !elsewhere(p.id));
+            sheet({ title: 'Add a player', text: free.length ? '' : 'Everyone else is already being scored.', html: free.length ? `<div class="su-card tn-scroll">${free.map((p, i) => `<button type="button" class="su-row" data-i="${i}"><span class="su-id"><b>${esc(p.name)}</b><small>Handicap ${app.fmtIndex(p.adj ?? p.hcp)}${groupOf(r, p.id) ? `, group ${groupOf(r, p.id).id.slice(1)}` : ''}</small></span></button>`).join('')}</div>` : '', buttons: [{ label: 'Cancel', quiet: true }],
+              wire: el => el.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { const id = free[Number(b.dataset.i)].id; st.list = [...st.list.filter(x => st.on.has(x)), id]; st.on.add(id); closeSheet(); draw(); })) });
+          },
+          next: (_, b) => begin(b, ids, !!me?.scorer),
+        },
+      });
+    };
+    const pickHole = () => sheet({
+      title: 'Which hole do you start on?', html: `<div class="tn-holes">${Array.from({ length: count }, (_, i) => offset + i + 1).map(n => `<button type="button" data-h="${n}" class="${n === st.hole ? 'is-on' : ''}"><b>${n}</b><small>Par ${r.course.tee.par[n - 1]}</small></button>`).join('')}</div>`, buttons: [{ label: 'Cancel', quiet: true }],
+      wire: el => el.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', () => { st.hole = Number(b.dataset.h); closeSheet(); draw(); })),
+    });
+    async function begin(btn, ids, force) {
+      btn.disabled = true; btn.textContent = 'Starting…';
+      const me = players.find(p => p.id === rec.me)?.name ?? app.me()?.name ?? 'Someone';
+      try {
+        let state = null, order = ids, hole = st.hole;
+        try {
+          await api(`/${rec.code}/claim/${r.n}/${gid}`, 'POST', { scorer: phoneId(), name: me, force });
+          // Taking over: carry on from the holes already sent
+          const old = await api(`/${rec.code}/card/${r.n}/${gid}`).catch(e => { if (e.code === 'no_card') return null; throw e; });
+          if (old?.state?.log?.length) { state = cleanState(old.state, old, count); order = old.players.map(p => p.id).filter(id => byId.has(id)); hole = state.start; if (order.length !== old.players.length) { state = null; order = ids; } }
+        } catch (e) {
+          if (e.code === 'taken') { sheet({ title: `${e.data?.name || 'Someone'} is already scoring this group`, text: 'If you take over, their phone stops sending scores and you carry on from the last hole they sent.', buttons: [{ label: 'Take over scoring', main: true, run: () => begin(btn, ids, true) }, { label: 'Leave it with them', quiet: true }] }); btn.disabled = false; btn.textContent = 'Start round'; return; }
+          if (e.code === 'closed') { await open(rec.code); return; }
+          // No signal at the course must not stop a round. Scores go when it is back.
+          if (e.code !== 'offline' || force) throw e;
+        }
+        const who = order.map(id => byId.get(id)), from = who.map(p => handicapFor(p, s, r)), flow = { ...s, size: who.length };
+        const roundId = await app.startRound({
+          flow, plan: roundPlan(flow, from), from, players: who, meId: rec.me, course: r.course, holes: r.holes, shift: hole - offset - 1, date: r.date, state,
+          tourn: { code: rec.code, name: t.name, round: r.n, rounds: t.rounds.length, group: gid, ids: order, settings: s },
+        });
+        rec.rounds[r.n] = { group: gid, roundId, done: false };
+        await keep(rec);
+      } catch (e) {
+        if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Start round'; $('ts-err').textContent = e.message; }
+      }
+    }
+    draw();
+  }
+
+  // A card sent by another phone, checked before it is played through again
+  function cleanState(s, card, count) {
+    const int = v => (Number.isInteger(v) && v >= -1 && v <= 20 ? v : null), flags = a => (Array.isArray(a) ? a.slice(0, 4).map(Boolean) : null);
+    const log = s.log.slice(0, count).map(e => ({ g: (Array.isArray(e?.g) ? e.g.slice(0, 6) : []).map(int), p: flags(e?.p), pp: flags(e?.pp) }));
+    if (log.some(e => !e.g.length || e.g.includes(null))) throw new Error('That card could not be read. Try again.');
+    return { start: Number.isInteger(s.start) && s.start >= 1 && s.start <= 18 ? s.start : 1, log, ld: card.ld ?? {}, ntp: card.ntp ?? {} };
+  }
+
+  // ================================================================
+  // SENDING SCORES
+  // ================================================================
+  const outbox = () => read(OUTBOX, {});
+  const pendingFor = (code, n) => Object.values(outbox()).find(o => o.code === code && o.round === n) ?? null;
+  let sending = null, retry = null;
+
+  // Called by app.js every time a tournament round is saved
+  async function saved(gs, { sent = null } = {}) {
+    const T = gs.tourn, rec = T && await get(T.code);
+    if (!rec) return;
+    const mine = rec.rounds[T.round] ??= { group: T.group, roundId: null, done: false };
+    if (mine.lost) return;
+    const card = { ...groupCard(gs, { settings: T.settings, ids: T.ids, group: T.group }), sent: sent ?? (mine.done && gs.log.length >= (gs.numHoles ?? 18)) };
+    const same = JSON.stringify(card);
+    if (mine.last === same) { flush(); return; }
+    mine.last = same; mine.card = card;
+    const state = { start: (gs.holeOffset ?? 0) + (gs.holeShift ?? 0) + 1, log: gs.log.map(e => ({ g: e.grosses, ...(e.pickups ? { p: e.pickups } : {}), ...(e.pairPickups ? { pp: e.pairPickups } : {}) })) };
+    const box = outbox(), key = `${T.code}:${T.round}:${T.group}`;
+    box[key] = { code: T.code, round: T.round, group: T.group, card, state, no: (box[key]?.no ?? 0) + 1 };
+    write(OUTBOX, box);
+    own(rec, box[key]);
+    keep(rec);
+    paint();
+    await flush();
+  }
+
+  function flush() { return (sending ??= sendAll().finally(() => { sending = null; paint(); })); }
+  async function sendAll() {
+    clearTimeout(retry);
+    let went = null;
+    for (const key of Object.keys(outbox())) {
+      const o = outbox()[key], rec = await get(o.code);
+      if (!rec) { const b = outbox(); delete b[key]; write(OUTBOX, b); continue; }
+      const name = rec.live?.players.find(p => p.id === rec.me)?.name ?? app.me()?.name ?? '';
+      try {
+        await api(`/${o.code}/card/${o.round}/${o.group}`, 'PUT', { scorer: phoneId(), name, card: { ...o.card, state: o.state } });
+        const b = outbox(), mine = rec.rounds[o.round];
+        if (mine) { mine.sentAt = Date.now(); delete mine.err; }
+        if (b[key]?.no === o.no) { delete b[key]; write(OUTBOX, b); }
+        went = o.code;
+      } catch (e) {
+        if (['taken', 'closed', 'no_group', 'not_found'].includes(e.code)) {
+          // Trying again won't help. The scores stay on this phone.
+          const b = outbox(); delete b[key]; write(OUTBOX, b);
+          const mine = rec.rounds[o.round];
+          if (mine) { mine.err = e.message; mine.lost = true; await keep(rec); }
+          went = o.code;
+        } else { retry = setTimeout(flush, 30000); return; }
+      }
+    }
+    if (went) { try { await refresh(went); } catch {} if (view?.code === went && isShown()) view.draw(); }
+    if (Object.keys(outbox()).length) retry = setTimeout(flush, 1500);
+  }
+  window.addEventListener('online', () => flush());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    flush();
+    if (view && isShown() && shown !== 'start') refresh(view.code).then(() => { if (view && isShown()) view.draw(); }).catch(() => {});
+    else { const T = app.round()?.tourn; if (T) refresh(T.code).then(paint).catch(() => {}); }
+  });
+
+  // Keep the page on screen up to date while others are playing
+  setInterval(() => {
+    if (document.visibilityState !== 'visible' || !navigator.onLine || !view || !isShown() || all.get(view.code)?.status === 'finished') return;
+    const now = view;
+    refresh(now.code).then(() => { if (view === now && isShown()) now.draw(); }).catch(() => {});
+  }, 30000);
+
+  // The state of play for the scoring screen: { title, sub, sent, bad, place(i) }
+  function forRound(gs) {
+    const T = gs?.tourn, rec = T && all.get(T.code);
+    if (!rec?.live) return T ? { title: 'Tournament leaderboard', sub: 'Tap to open it', sent: '', place: () => '' } : null;
+    const { rows, low } = standings(rec.live), mine = rec.rounds[T.round] ?? {}, box = pendingFor(T.code, T.round);
+    const row = i => rows.find(r => r.ids.includes(T.ids[i])), keys = [...new Set(T.ids.map((_, i) => row(i)).filter(r => r?.pos))].sort((a, b) => a.pos - b.pos);
+    const short = r => (r.ids.length > 1 ? r.name : r.name.split(' ')[0]), lead = rows.filter(r => r.pos === 1), show = n => (low ? signed(n) : plural(n, 'pt'));
+    const waiting = box ? 'No signal. Not sent yet' : '';
+    return {
+      title: keys.length ? `${keys.slice(0, 2).map(r => `${short(r)} ${r.tied ? 'joint ' : ''}${ORD(r.pos)}`).join(', ')} overall` : 'Tournament leaderboard',
+      sub: lead.length ? `${lead.length > 2 ? `${lead.length} players lead` : `${lead.map(short).join(' and ')} ${leadsWord(lead)}`} on ${show(lead[0].total)}${lead[0].now?.thru ? `, through ${lead[0].now.thru}` : ''}` : 'Nobody has a score yet',
+      sent: mine.lost ? mine.err : sending ? 'Sending…' : waiting || (gs.log?.length ? 'Scores sent' : ''), bad: !!mine.lost, wait: !!box && !sending,
+      place: i => { const r = row(i); return r?.pos ? `${r.tied ? 'T' : ''}${ORD(r.pos)}` : ''; },
+    };
+  }
+  let painter = () => {};
+  const paint = () => painter();
+
+  // Results for this group on the finish page
+  function finishing(gs) {
+    const T = gs.tourn, rec = all.get(T.code), f = forRound(gs);
+    if (!rec?.live) return null;
+    const own = prizes({ ...rec.live, scores: { [T.round]: { [T.group]: groupCard(gs, { settings: T.settings, ids: T.ids, group: T.group }) } } }, T.round).filter(p => p.id), nm = firstNames(rec.live.players);
+    return { place: f.place, prizes: own.map(p => ({ text: `${p.kind === 'ld' ? 'Longest drive' : 'Nearest the pin'}, hole ${p.hole}`, who: nm(p.id) })), lost: !!rec.rounds[T.round]?.lost, err: rec.rounds[T.round]?.err };
+  }
+  // The scorer pressed Send. Returns the text to show.
+  async function send(gs) {
+    const T = gs.tourn, rec = await get(T.code);
+    if (!rec) return;
+    const mine = rec.rounds[T.round] ??= { group: T.group };
+    mine.done = true;
+    await keep(rec);
+    await Promise.race([saved(gs, { sent: true }), new Promise(r => setTimeout(r, 9000))]);
+    say(mine.lost ? mine.err : pendingFor(T.code, T.round) ? 'Saved. Your scores will be sent when you have signal.' : 'Scores sent');
+  }
+  // The round was cancelled on this phone: let someone else score the group
+  async function dropped(gs) {
+    const T = gs?.tourn, rec = T && await get(T.code);
+    if (!rec) return;
+    const b = outbox(); delete b[`${T.code}:${T.round}:${T.group}`]; write(OUTBOX, b);
+    const lost = rec.rounds[T.round]?.lost;
+    delete rec.rounds[T.round];
+    if (rec.live?.scores?.[T.round] && !lost) delete rec.live.scores[T.round][T.group];
+    if (rec.live?.claims?.[T.round] && !lost) delete rec.live.claims[T.round][T.group];
+    await keep(rec);
+    if (!lost) api(`/${T.code}/claim/${T.round}/${T.group}`, 'DELETE', { scorer: phoneId(), wipe: true }).catch(() => {});
+  }
+
+  // ================================================================
+  // THE LEADERBOARD
+  // ================================================================
+  const leadsWord = rows => (rows.length > 1 || rows[0].name.includes(' & ') ? 'lead' : 'leads');
+  const showTotal = (low, n) => (low ? signed(n) : String(n));
+  const scoreCell = (p, i, low) => { const v = p?.raw[i]; return v == null ? null : { v, text: low ? signed(v) : String(v), pickup: !!p.up?.[i] }; };
+
+  function rowHtml(rec, s, r, { sub, round = null } = {}) {
+    const me = rec.me && r.ids.includes(rec.me);
+    return `<button type="button" class="res-row${r.pos === 1 ? ' first' : ''}${me ? ' is-me' : ''}" data-a="who" data-v="${esc(r.key)}"><span class="res-pos">${r.pos ? `${r.tied ? 'T' : ''}${r.pos}` : '–'}</span><span class="res-id"><b>${esc(r.name)}</b><small>${sub ?? ''}</small></span><span class="res-score"><b>${r.started ? showTotal(s.low, r.total) : '–'}</b></span></button>`;
+  }
+  // Four columns of one round, hole by hole, through the shared board
+  function holesModel(rec, s, n, rows) {
+    const rd = rec.live.t.rounds.find(r => r.n === n), { offset, count } = holesOf(rd), low = s.low, tee = rd.course?.tee, nm = firstNames(rec.live.players);
+    const per = rows.map(r => r.per.find(p => p.n === n)), lines = [];
+    let nine = [];
+    for (let i = 0; i < count; i++) {
+      const h = offset + i, vals = per.map(p => p?.raw[i] ?? null), seen = vals.filter(v => v != null), best = seen.length > 1 ? (low ? Math.min(...seen) : Math.max(...seen)) : null;
+      const line = { i, n: h + 1, par: tee?.par[h], si: tee?.si[h], played: seen.length > 0, current: false, edited: false, right: '', cells: per.map((p, k) => { const c = scoreCell(p, i, low); return c && { ...c, win: best != null && vals[k] === best && seen.filter(v => v === best).length === 1 }; }) };
+      lines.push(line); nine.push(line);
+      if ((h + 1) % 9 === 0) { lines.push({ nine: h < 9 ? 'OUT' : 'IN', par: nine.reduce((t, x) => t + (Number(x.par) || 0), 0), cells: per.map((_, k) => { const got = nine.map(x => x.cells[k]).filter(Boolean); return got.length ? showTotal(low, got.reduce((t, c) => t + c.v, 0)) : null; }) }); nine = []; }
+    }
+    return { cols: rows.map(r => ({ label: r.ids.length > 1 ? r.name.replace(' & ', '/') : nm(r.ids[0]), total: r.started ? showTotal(low, r.total) : '–', key: r.key })), right: null, rows: lines, legend: `${low ? 'Net score to par' : 'Points'} on each hole. Shaded = best of these on the hole.`, anyEdited: false };
+  }
+
+  function board(rec, { from = backTo } = {}) {
+    backTo = from;
+    const st = { tab: 'holes', n: null, pick: null };
+    const draw = () => {
+      rec = all.get(rec.code) ?? rec;
+      const t = rec.live.t, s = standings(rec.live), going = currentRound(t), begun = t.rounds.filter(r => roundClosed(r) || Object.values(rec.live.scores?.[r.n] ?? {}).some(c => c.thru > 0));
+      const n = st.n ?? (begun[begun.length - 1] ?? t.rounds[0]).n, lead = s.rows.filter(r => r.pos === 1), final = t.status === 'finished';
+      const top = s.rows.filter(r => r.pos).slice(0, 4), me = s.rows.find(r => r.ids.includes(rec.me));
+      const cols = top.length ? top : s.rows.slice(0, 4), thru = Math.max(0, ...s.rows.map(r => r.per.find(p => p.n === n)?.thru ?? 0));
+      const live = going && Object.values(rec.live.scores?.[going.n] ?? {}).some(c => c.thru > 0);
+      const leadText = !lead.length ? 'No scores yet' : lead.length > 2 ? `${lead.length} level at the top` : `${lead.map(r => (r.ids.length > 1 ? r.name : r.name.split(' ')[0])).join(' and ')} ${final ? 'won' : leadsWord(lead)}`;
+      const sub = r => { const now = r.per.find(p => p.n === going?.n); return [r.sub ? esc(r.sub) : '', r.per.length > 1 ? r.per.map(p => showTotal(s.low, p.total)).join(' and ') : '', now?.thru ? (now.thru >= now.count ? 'finished' : `through ${now.thru}`) : r.started ? '' : 'not started', r.behind ? `${r.behind} behind` : ''].filter(Boolean).join(', '); };
+      page({
+        key: `board-${rec.code}-${st.tab}`, title: t.name, pill: rec.stale || !navigator.onLine ? 'OFFLINE' : final ? 'FINAL' : live ? 'LIVE' : '',
+        meta: seenText(rec) || `${gameName(t.settings)}, ${plural(rec.live.players.length, 'player')}`, back: () => (from === 'round' ? app.toScoring() : home(rec)),
+        lead: `<div class="tn-now"><div><b>${esc(leadText)}</b>${lead.length ? `${showTotal(s.low, lead[0].total)}${s.low ? '' : ' pts'}` : ''}${thru && !final ? `, through ${thru}` : ''}</div><button type="button" data-a="share">Share</button></div>`,
+        body: `${seg('tab', [['holes', 'Hole by hole'], ['all', 'Standings'], ...(prizeList(rec).length ? [['prizes', 'Prizes']] : [])], st.tab)}
+          ${st.tab === 'holes' ? `${t.rounds.length > 1 && begun.length > 1 ? `<div class="su-gap">${seg('n', begun.map(r => [r.n, `Round ${r.n}`]), n)}</div>` : ''}
+            <div class="tn-board">${boardHtml(holesModel(rec, s, n, cols))}</div>
+            ${me && !cols.includes(me) ? `${label('You')}${rowHtml(rec, s, me, { sub: sub(me) })}` : ''}
+            ${s.rows.length > cols.length ? `<button type="button" class="su-second tn-wide" data-a="all">See all ${s.rows.length} ${isTeamGame(gameById(t.settings.game)) ? 'teams' : isPairsGame(gameById(t.settings.game)) ? 'pairs' : 'players'}</button>` : ''}` : ''}
+          ${st.tab === 'all' ? `<div class="su-gap">${s.rows.map(r => rowHtml(rec, s, r, { sub: sub(r) })).join('')}</div><p class="su-lead">Tap anyone to see their holes.</p>` : ''}
+          ${st.tab === 'prizes' ? `<div class="su-gap">${prizeCard(rec)}</div>` : ''}`,
+        foot: from === 'round' ? footer('Back to scoring', { a: 'score' }) : '', nav: from !== 'round',
+        segs: { tab: v => { st.tab = v; draw(); }, n: v => { st.n = Number(v); draw(); } },
+        on: { all: () => { st.tab = 'all'; draw(); }, score: () => app.toScoring(), who: v => player(rec, v, draw), share: () => shareStandings(rec) },
+        wire: el => {
+          el.querySelectorAll('.tn-board [data-col]').forEach(b => b.addEventListener('click', () => player(rec, cols[Number(b.dataset.col)].key, draw)));
+          el.querySelectorAll('.tn-board [data-hole]').forEach(b => b.addEventListener('click', () => holeSheet(rec, s, n, Number(b.dataset.hole))));
+        },
+      });
+    };
+    view = { code: rec.code, draw }; draw();
+    refresh(rec.code).then(() => { if (view?.draw === draw && isShown()) draw(); }).catch(() => {});
+  }
+  // Everyone's score on one hole, best first
+  function holeSheet(rec, s, n, i) {
+    const rd = rec.live.t.rounds.find(r => r.n === n), h = holesOf(rd).offset + i, dir = s.low ? 1 : -1;
+    const got = s.rows.map(r => ({ r, p: r.per.find(p => p.n === n) })).filter(x => x.p?.raw[i] != null).sort((a, b) => (a.p.raw[i] - b.p.raw[i]) * dir);
+    const mark = prizes(rec.live, n).filter(p => p.hole === h + 1 && p.id), nm = firstNames(rec.live.players);
+    sheet({ title: `Hole ${h + 1}`, text: [rd.course ? `Par ${rd.course.tee.par[h]}, stroke index ${rd.course.tee.si[h]}` : '', ...mark.map(p => `${p.kind === 'ld' ? 'Longest drive' : 'Nearest the pin'}: ${nm(p.id)}, ${prizeText(p)}`)].filter(Boolean).join('. '),
+      html: got.length ? `<div class="su-card tn-scroll">${got.map(({ r, p }) => `<div class="su-row"><span class="su-id"><b>${esc(r.name)}</b><small>${p.up?.[i] ? 'Picked up' : typeof p.g?.[i] === 'number' ? `Gross ${p.g[i]}` : esc(r.sub ?? '')}</small></span><b>${s.low ? signed(p.raw[i]) : plural(p.raw[i], 'pt')}</b></div>`).join('')}</div>` : '<p>Nobody has played it yet.</p>', buttons: [{ label: 'Close', quiet: true }] });
+  }
+  // One player, pair or team: every hole of every round
+  function player(rec, key, back) {
+    const s = standings(rec.live), r = s.rows.find(x => x.key === key), t = rec.live.t;
+    if (!r) return;
+    const p = r.ids.length === 1 ? rec.live.players.find(x => x.id === r.ids[0]) : null, was = view;
+    const goBack = () => { view = was; back(); };
+    view = { code: rec.code, draw: () => {} };
+    page({
+      key: `who-${key}`, title: r.name, meta: [r.pos ? `${r.tied ? 'Joint ' : ''}${ORD(r.pos)}` : 'Not started', p ? `index ${app.fmtIndex(p.adj ?? p.hcp)}${p.adj != null && p.adj !== p.hcp ? `, was ${app.fmtIndex(p.hcp)}` : ''}` : r.sub].filter(Boolean).join(', '), back: goBack,
+      lead: `<div class="res-top"><div class="res-lbl"><small>${s.low ? 'Net to par' : 'Points'}</small><b>${r.per.length > 1 ? `${plural(r.per.length, 'round')}` : 'Total'}</b></div><div class="res-val"><b>${r.started ? showTotal(s.low, r.total) : '–'}</b></div></div>`,
+      body: r.per.length ? [...r.per].reverse().map(x => {
+        const rd = t.rounds.find(q => q.n === x.n), m = holesModel(rec, s, x.n, [r]);
+        const gross = x.g?.some(v => typeof v === 'number');
+        if (gross) { m.cols = [{ label: 'Gross', total: String(x.gross), key: null }, { label: s.low ? 'To par' : 'Points', total: showTotal(s.low, x.total), key: null }]; m.rows.forEach(l => { const k = l.nine ? null : l.i; l.cells = l.nine ? [m.rows.filter(q => !q.nine && (l.nine === 'OUT' ? q.n <= 9 : q.n > 9)).reduce((n, q) => n + (Number(x.g[q.i]) || 0), 0) || null, l.cells[0]] : [typeof x.g[k] === 'number' ? { v: x.g[k], pickup: !!x.up?.[k] } : null, l.cells[0]]; }); }
+        m.legend = x.closed && x.thru < x.count ? `Round closed with ${plural(x.count - x.thru, 'hole')} missing${missingHole(t.settings) ? `, each scored as ${signed(missingHole(t.settings))}` : ', scored as no points'}.` : gross ? 'P = picked up.' : `${s.low ? 'Net score to par' : 'Points'} on each hole.`;
+        return `${label(`Round ${x.n}${rd.course ? `, ${esc(rd.course.name)}` : ''}`, x.thru < x.count && !x.closed ? `Through ${x.thru}` : '')}<div class="tn-board is-one">${boardHtml(m).replace('<span> Tap a hole for detail.</span>', '')}</div>`;
+      }).join('') : '<div class="empty-card"><b>No scores yet</b><p>They appear here hole by hole.</p></div>',
+    });
+  }
+  const prizeText = p => (p.kind === 'ld' ? `${p.value} yds` : `${p.value} cm`);
+  const prizeList = rec => { const t = rec.live.t; return prizes(rec.live).filter(p => p.round <= (currentRound(t)?.n ?? t.rounds.length)); };
+  function prizeCard(rec) {
+    const nm = firstNames(rec.live.players), many = rec.live.t.rounds.length > 1;
+    return `<div class="su-card">${prizeList(rec).map(p => `<div class="su-row"><span class="su-id"><b>${p.kind === 'ld' ? 'Longest drive' : 'Nearest the pin'}</b><small>${many ? `Round ${p.round}, hole` : 'Hole'} ${p.hole}</small></span><span class="tn-win">${p.id ? `<b>${esc(nm(p.id))}</b><small>${prizeText(p)}</small>` : '<small>Not marked</small>'}</span></div>`).join('')}</div>`;
+  }
+  function shareStandings(rec) {
+    const s = standings(rec.live), t = rec.live.t, done = t.status === 'finished', rows = s.rows.filter(r => r.pos).slice(0, done ? 5 : 10);
+    share({ title: t.name, text: [`${t.name}${done ? ', final result' : ''}`, ...rows.map(r => `${r.tied ? 'T' : ''}${r.pos}. ${r.name} ${showTotal(s.low, r.total)}${s.low ? '' : ' pts'}`)].join('\n'), url: linkFor(rec.code) });
+  }
+
+  // ================================================================
+  // BETWEEN ROUNDS, AND THE RESULT
+  // ================================================================
+  function between(rec, n) {
+    view = { code: rec.code, draw: () => between(all.get(rec.code), n) };
+    const { t } = rec.live, s = standings(rec.live, { upTo: n }), next = t.rounds.find(r => r.n === n + 1), top = s.rows.filter(r => r.pos === 1), org = isOrg(rec), rd = t.rounds.find(r => r.n === n);
+    const mine = editable(t, rd) && rec.rounds[n]?.roundId && !rec.rounds[n].lost;
+    const need = next && !roundClosed(next) && !next.groups.some(g => g.players.length);
+    page({
+      key: `between-${rec.code}`, title: `Round ${n} closed`, meta: t.name, back: () => home(rec),
+      lead: `<div class="res-top"><div class="res-lbl"><small>${top.length > 1 ? 'Level' : 'Leads'} after round ${n}</small><b>${esc(list(top.slice(0, 3).map(r => (r.ids.length > 1 ? r.name : r.name.split(' ')[0]))))}</b></div><div class="res-val"><b>${top.length ? showTotal(s.low, top[0].total) : ''}</b><small>${s.low ? 'to par' : 'pts'}</small></div></div>`,
+      body: `${s.rows.slice(0, 4).map(r => rowHtml(rec, s, r, { sub: [r.ids.length === 1 && groupOf(rd, r.ids[0]) ? `Group ${groupOf(rd, r.ids[0]).id.slice(1)}` : esc(r.sub ?? ''), r.behind ? `${r.behind} behind` : r.why ? `on ${r.why}` : ''].filter(Boolean).join(', ') })).join('')}
+        ${s.rows.length > 4 ? `<button type="button" class="su-second tn-wide" data-a="board">See all ${s.rows.length}</button>` : '<button type="button" class="su-second tn-wide" data-a="board">Hole by hole</button>'}
+        ${next ? `${label('Next')}<div class="su-card"><div class="su-row"><span class="su-id"><b>Round ${next.n}, ${esc(next.course?.name ?? 'course to be picked')}</b><small>${[dayText(next.date), next.course ? `${esc(next.course.tee.name)} tees` : ''].filter(Boolean).join(', ') || 'No date set'}</small></span></div></div>` : ''}
+        ${changes(rec, n)}
+        ${mine ? `<button type="button" class="su-second tn-wide" data-a="fix">Fix a score in round ${n}</button>` : ''}
+        <button type="button" class="su-second tn-wide" data-a="share">Share standings</button>`,
+      foot: need && org ? footer(`Set up round ${next.n} groups`, { note: isTeamGame(gameById(t.settings.game)) ? 'The teams stay the same' : 'Keep the same groups or redraw by position' }) : footer('Go to tournament', { a: 'home' }),
+      on: { fix: () => fix(rec, n), next: () => nextGroups(rec), home: () => home(rec), board: () => board(rec, { from: null }), share: () => shareStandings(rec), who: v => player(rec, v, () => between(rec, n)) },
+    });
+  }
+  function changes(rec, n) {
+    const got = rec.live.players.map(p => ({ p, c: p.changes?.filter(c => c.n === n).pop() })).filter(x => x.c && x.c.before !== x.c.after);
+    return got.length ? `${label(`Handicap changes after round ${n}`)}<div class="su-card">${got.map(({ p, c }) => `<div class="su-row"><span class="su-id"><b>${esc(p.name)}</b></span><span class="tn-win"><b>${app.fmtIndex(c.before)} to ${app.fmtIndex(c.after)}</b></span></div>`).join('')}</div>` : '';
+  }
+
+  function finalPage(rec) {
+    view = { code: rec.code, draw: () => finalPage(all.get(rec.code)) };
+    const { t } = rec.live, s = standings(rec.live), top = s.rows.filter(r => r.pos === 1), first = r => (r.ids.length > 1 ? r.name : r.name.split(' ')[0]);
+    const tie = s.rows.find((r, i) => i === 0 && r.why && s.rows[1]?.total === r.total) ? s.rows.slice(0, 2) : null;
+    const scored = top.length > 0;
+    page({
+      key: `final-${rec.code}`, title: 'Final result', meta: `${t.name}, ${plural(t.rounds.length, 'round')}`, pill: 'FINAL', back: hub,
+      lead: scored ? `<div class="res-top"><div class="res-lbl"><small>${top.length > 1 ? 'Shared' : `Winner${tie ? ', on countback' : ''}`}</small><b>${esc(list(top.map(first)))}</b></div><div class="res-val"><b>${showTotal(s.low, top[0].total)}</b><small>${s.low ? 'to par' : 'pts'}</small></div></div>` : '',
+      body: `${scored ? s.rows.filter(r => r.pos && r.pos <= 3).slice(0, 6).map(r => rowHtml(rec, s, r, { sub: r.per.length > 1 ? r.per.map(p => showTotal(s.low, p.total)).join(' and ') : esc(r.sub ?? '') })).join('') : '<div class="empty-card"><b>No scores</b><p>This tournament finished before anyone had a score.</p></div>'}
+        ${tie ? `<p class="su-lead">${esc(first(tie[0]))} and ${esc(first(tie[1]))} tied. ${esc(first(tie[0]))} ${s.low ? 'scored fewer' : 'scored more'} in ${tie[0].why}, so ${esc(first(tie[0]))} wins on countback.</p>` : ''}
+        ${prizeList(rec).length ? `${label('Prizes')}${prizeCard(rec)}` : ''}
+        ${scored ? '<button type="button" class="su-second tn-wide" data-a="board">See all players and rounds</button>' : ''}
+        <button type="button" class="tn-link" data-a="leave">Remove from this phone</button>`,
+      foot: scored ? footer('Share result', { note: 'Saved in History for every player who joined' }) : '',
+      on: { next: () => shareStandings(rec), board: () => board(rec, { from: null }), who: v => player(rec, v, () => finalPage(rec)), leave: () => leave(rec) },
+    });
+  }
+
+  // ================================================================
+  // ORGANISER CONTROLS
+  // ================================================================
+  // Every change starts from the latest copy, so two organisers don't undo each other
+  async function change(rec, make) {
+    const live = await api(`/${rec.code}`);
+    take(rec, live);
+    const patch = make(rec.live);
+    if (!patch) return false;
+    take(rec, await api(`/${rec.code}`, 'PUT', patch, rec.secret));
+    return true;
+  }
+  async function run(btn, busy, fn) {
+    const was = btn?.textContent;
+    if (btn) { btn.disabled = true; btn.textContent = busy; }
+    try { return await fn(); } catch (e) {
+      sheet({ title: 'That didn’t save', text: e.message, buttons: [{ label: 'OK', main: true }] });
+      if (btn?.isConnected) { btn.disabled = false; btn.textContent = was; }
+      return null;
+    }
+  }
+  const roundStarted = (live, r) => roundClosed(r) || Object.keys(live.scores?.[r.n] ?? {}).length > 0 || Object.keys(live.claims?.[r.n] ?? {}).length > 0;
+  const startedGroups = (live, r) => new Set([...Object.keys(live.scores?.[r.n] ?? {}), ...Object.keys(live.claims?.[r.n] ?? {})]);
+  const stateText = g => (g.state === 'in' ? 'finished' : g.state === 'waiting' ? 'not started' : `through ${g.thru}`);
+
+  function controls(rec) {
+    view = { code: rec.code, draw: () => controls(all.get(rec.code)) };
+    const { t } = rec.live, r = currentRound(t), groups = r ? groupStates(rec.live, r.n) : [], begun = r && roundStarted(rec.live, r), loose = rec.live.players.filter(p => r && !groupOf(r, p.id));
+    page({
+      key: `ctl-${rec.code}`, title: 'Organiser controls', meta: t.name, back: () => home(rec),
+      body: `${label(`Round ${r.n}, ${begun ? 'in progress' : 'not started'}`)}
+        <div class="su-card">${groups.map(g => `<div class="su-row">${badge(g.id.slice(1))}<span class="su-id"><b>Group ${g.id.slice(1)}</b><small>${esc(g.scorer ? `${g.scorer} scoring, ` : '')}${stateText(g)}</small></span>${g.state === 'in' ? tag('All in') : g.state === 'waiting' ? tag('Waiting', 'amber') : tag(g.state === 'scored' ? 'Not sent' : 'Playing', 'amber')}</div>`).join('') || '<div class="su-row"><span class="su-id"><b>No groups yet</b></span></div>'}
+          ${begun ? `<button type="button" class="tn-dark tn-in" data-a="close">Close round ${r.n}</button>` : groups.length ? '' : `<button type="button" class="tn-dark tn-in" data-a="groups">Set up round ${r.n} groups</button>`}</div>
+        ${label('Players and groups')}${loose.length ? `<div class="su-note is-amber tn-first"><b>${plural(loose.length, 'player')} without a group</b><span>${esc(list(loose.slice(0, 4).map(p => p.name)))}${loose.length > 4 ? ' and others' : ''}</span></div>` : ''}
+        <div class="su-card">${menuRow('late', begun ? 'Add a late player' : 'Add a player', begun ? 'Joins a group that has not started, or the next round' : 'Then put them in a group')}
+          ${menuRow('groups', 'Move players between groups', 'Groups that have not started')}
+          ${menuRow('hcps', 'Change a handicap', begun ? 'Between rounds only' : 'For round ' + r.n + ' on')}</div>
+        ${label('Tournament')}
+        <div class="su-card">${menuRow('details', 'Edit details and options', 'Name, dates, ties, prizes')}${menuRow('rounds', 'Courses and rounds', 'Rounds that have not started')}
+          ${menuRow('code', 'Code and invite link', rec.code)}${menuRow('second', 'Second organiser', 'Send them a private link')}</div>
+        <button type="button" class="tn-red" data-a="finish">Finish tournament early</button>`,
+      on: {
+        close: () => closePage(rec), late: () => late(rec), groups: () => (groups.length ? moveGroups(rec) : nextGroups(rec)), details: () => editDetails(rec), rounds: () => editRounds(rec), code: () => published(rec.code), second: () => secondOrganiser(rec), finish: () => finishEarly(rec),
+        hcps: () => { if (begun) say(`Wait until round ${r.n} is closed`); else handicaps(rec); },
+      },
+    });
+    if (Date.now() - rec.seenAt > 5000) refresh(rec.code).then(() => { if (shown === `ctl-${rec.code}` && isShown()) controls(all.get(rec.code)); }).catch(() => {});
+  }
+
+  function secondOrganiser(rec) {
+    const url = `${app.siteUrl}?t=${rec.code}#org=${rec.secret}`;
+    sheet({ title: 'Second organiser', text: 'Send this private link to one person you trust. Whoever opens it can close rounds and change players, the same as you.', buttons: [
+      { label: 'Send the private link', main: true, run: () => share({ title: rec.name, text: `You are a second organiser of ${rec.name}. Keep this link to yourself.`, url }) }, { label: 'Not now', quiet: true }] });
+  }
+
+  // ── Closing a round ────────────────────────────────────────────
+  async function closePage(rec) {
+    view = { code: rec.code, draw: () => closePage(all.get(rec.code)) };
+    const draw = () => {
+      const { t, players } = rec.live, r = currentRound(t), s = t.settings, groups = groupStates(rec.live, r.n), nm = firstNames(players), next = t.rounds.find(x => x.n === r.n + 1);
+      const open = groups.filter(g => g.left > 0), unsent = groups.filter(g => g.state === 'scored'), miss = missingHole(s) ? 'a net double bogey each' : 'no points', auto = s.change === 'auto' && next;
+      const late = open.length ? open : unsent;
+      page({
+        key: `close-${rec.code}`, title: `Close round ${r.n}`, meta: t.name, back: () => controls(rec), nav: true,
+        body: `${open.length ? `<div class="su-note is-amber tn-first"><b>Group ${list(open.map(g => g.id.slice(1)))} ${open.length > 1 ? 'have' : 'has'} not finished</b><span>${open.map(g => `${esc(list(g.players.map(nm)))} ${g.players.length > 1 ? 'have' : 'has'} ${plural(g.left, 'hole')} left.`).join(' ')} Closing now scores those holes as ${miss}.</span></div>`
+          : unsent.length ? `<div class="su-note is-amber tn-first"><b>Group ${list(unsent.map(g => g.id.slice(1)))} ${unsent.length > 1 ? 'have' : 'has'} not sent the final card</b><span>Every hole is in, but the scorer may still be checking it.</span></div>` : '<div class="su-note is-lime tn-first"><b>Every group is in</b><span>Nothing is missing.</span></div>'}
+          <div class="su-card su-gap">${groups.map(g => `<div class="su-row">${badge(g.id.slice(1))}<span class="su-id"><b>Group ${g.id.slice(1)}</b><small>${plural(g.thru, 'hole')}${g.state === 'in' ? ', card sent' : ''}</small></span>${g.state === 'in' ? tag('Ready') : tag(g.left ? `${g.left} to play` : 'Not sent', 'amber')}</div>`).join('')}</div>
+          ${label('Closing the round will')}<div class="su-card"><ul class="tn-list"><li>${s.lock === 'closed' ? `lock every score in round ${r.n}` : `end round ${r.n}. Scores can still be fixed until the tournament finishes`}</li>${s.ties === 'countback' ? '<li>settle ties by countback</li>' : ''}${auto ? '<li>change handicaps from the round’s points</li>' : ''}<li>${next ? `open round ${next.n}${next.course ? ` at ${esc(next.course.name)}` : ''}` : 'finish the tournament and show the result'}</li></ul></div>
+          ${late.length ? `<button type="button" class="tn-dark" data-a="wait">Wait for group ${list(late.map(g => g.id.slice(1)))}</button><button type="button" class="tn-red" data-a="go">Close round ${r.n} anyway</button>` : `<button type="button" class="tn-dark" data-a="go">Close round ${r.n}</button>`}`,
+        on: {
+          wait: () => controls(rec),
+          go: (_, b) => run(b, 'Closing…', async () => {
+            const seen = groups.map(g => `${g.id}:${g.thru}:${g.sent}`).join();
+            let moved = false;
+            const ok = await change(rec, live => {
+              if (!live.t.rounds[r.n - 1] || roundClosed(live.t.rounds[r.n - 1])) return null;
+              // More scores came in since this page was drawn: show them first
+              if (groupStates(live, r.n).map(g => `${g.id}:${g.thru}:${g.sent}`).join() !== seen) { moved = true; return null; }
+              const rounds = live.t.rounds.map(x => (x.n === r.n ? { ...x, status: 'closed', closedAt: Date.now() } : x));
+              const moves = s.change === 'auto' && next && ownBall(gameById(s.game)) ? new Map(autoHandicaps(live, r.n).map(c => [c.id, c])) : new Map();
+              const list2 = moves.size ? { players: live.players.map(p => { const c = moves.get(p.id); return c ? { ...p, adj: c.after, changes: [...(p.changes ?? []), { n: r.n, before: c.before, after: c.after, auto: true }] } : p; }) } : {};
+              return { rounds, ...(next ? {} : { status: 'finished' }), ...list2 };
+            });
+            if (moved) { draw(); say('New scores have just come in. Check them, then close.'); return; }
+            if (!ok) { home(rec); return; }
+            if (next) between(rec, r.n); else finalPage(rec);
+          }),
+        },
+      });
+    };
+    draw();
+    if (Date.now() - rec.seenAt > 3000) refresh(rec.code).then(() => { if (shown === `close-${rec.code}` && isShown() && currentRound(rec.live.t)) draw(); }).catch(() => {});
+  }
+  function finishEarly(rec) {
+    const { t } = rec.live, scored = t.rounds.filter(r => Object.values(rec.live.scores?.[r.n] ?? {}).some(c => c.thru > 0) || roundClosed(r)), left = t.rounds.length - scored.length, now = currentRound(t);
+    const part = now && scored.includes(now) ? groupStates(rec.live, now.n).filter(g => g.left > 0) : [];
+    sheet({
+      title: 'Finish the tournament now?',
+      text: [scored.length ? '' : 'Nobody has a score yet, so there will be no result.', left && scored.length ? `${plural(left, 'round')} not played will be taken out.` : '', part.length ? `Group ${list(part.map(g => g.id.slice(1)))} still ${part.length > 1 ? 'have' : 'has'} holes to play. Those holes score ${missingHole(t.settings) ? 'a net double bogey' : 'no points'}.` : '', 'This can’t be undone.'].filter(Boolean).join(' '),
+      buttons: [{ label: 'Finish tournament', danger: true, run: () => run(null, '', async () => {
+        await change(rec, live => {
+          const done = live.t.rounds.filter(r => roundClosed(r) || Object.values(live.scores?.[r.n] ?? {}).some(c => c.thru > 0));
+          return { status: 'finished', rounds: (done.length ? done : live.t.rounds.slice(0, 1)).map(r => (done.length ? { ...r, status: 'closed', closedAt: r.closedAt ?? Date.now() } : r)) };
+        });
+        finalPage(rec);
+      }) }, { label: 'Keep playing', main: true }],
+    });
+  }
+
+  // ── Groups ─────────────────────────────────────────────────────
+  function nextGroups(rec) {
+    const { t } = rec.live, r = currentRound(t), game = gameById(t.settings.game), size = t.settings.size, had = [...t.rounds].reverse().find(x => x.n < r.n && x.groups.length)?.groups;
+    const everyone = rec.live.players, keepOld = () => {
+      const ids = new Set(everyone.map(p => p.id)), out = had.map(g => ({ ...g, players: g.players.filter(id => ids.has(id)) }));
+      // Anyone new goes in the first group with room
+      if (!isTeamGame(game) && !isPairsGame(game)) everyone.filter(p => !out.some(g => g.players.includes(p.id))).forEach(p => { const to = out.find(g => g.players.length < size); if (to) to.players.push(p.id); else out.push({ id: `g${out.length + 1}`, time: '', players: [p.id] }); });
+      return out;
+    };
+    const st = { picked: null, how: had ? 'same' : 'new', groups: had ? keepOld() : makeGroups(everyone.map(p => p.id), size, game) };
+    groupEditor(rec, r, st, { title: `Round ${r.n} groups`, pick: had && !isTeamGame(game) });
+  }
+  function moveGroups(rec) {
+    const r = currentRound(rec.live.t);
+    groupEditor(rec, r, { picked: null, groups: r.groups.map(g => ({ ...g, players: [...g.players] })) }, { title: 'Move players' });
+  }
+  function groupEditor(rec, r, st, { title, pick = false }) {
+    const { t } = rec.live, game = gameById(t.settings.game), size = isPairsGame(game) ? 4 : t.settings.size, pairs = isPairsGame(game) ? (r.n > 1 ? 'keep' : 'show') : '';
+    const locked = startedGroups(rec.live, r);
+    const draw = () => {
+      view = { code: rec.code, draw: () => {} };
+      const part = groupsPart(ctx, st, draw, { players: rec.live.players, size, pairs, locked });
+      page({
+        key: 'groups', title, meta: t.name, back: () => controls(rec),
+        body: `${pick ? `${seg('how', [['same', 'Same groups'], ['pos', 'By position'], ...(pairs ? [] : [['mix', 'Mix up']])], st.how)}<p class="su-lead su-gap">${{ same: 'The same people play together again.', pos: 'Drawn from the standings. The leaders go out in the last group.', mix: 'A fresh random draw.' }[st.how] ?? ''}</p>` : `<p class="su-lead">Tap a player, then who to swap with or a space.${locked.size ? ' Groups that have started can’t change.' : ''}</p>`}
+          ${part.html}<button type="button" class="su-second tn-wide" data-a="more">Add another group</button>`,
+        foot: footer('Save groups'),
+        segs: { how: v => { st.how = v; st.picked = null; if (v === 'same') { nextGroups(rec); return; } st.groups = v === 'pos' ? redrawGroups(rec.live, size) : makeGroups(shuffle(rec.live.players.map(p => p.id)), size, game, st.groups); draw(); } },
+        on: {
+          ...part.on, more: () => { let n = 1; while (st.groups.some(g => g.id === `g${n}`)) n++; if (n < 100) st.groups.push({ id: `g${n}`, time: '', players: [] }); draw(); },
+          next: (_, b) => run(b, 'Saving…', async () => {
+            let clash = false;
+            await change(rec, live => {
+              const now = startedGroups(live, r), cur = live.t.rounds[r.n - 1];
+              // A group that started while this page was open keeps its players
+              if ([...now].some(id => !locked.has(id) && (cur.groups.find(g => g.id === id)?.players.join() !== st.groups.find(g => g.id === id)?.players.join()))) { clash = true; return null; }
+              return { rounds: live.t.rounds.map(x => (x.n === r.n ? { ...x, groups: st.groups.filter(g => g.players.length) } : x)) };
+            });
+            if (clash) { sheet({ title: 'A group has just started', text: 'Its players can’t be moved now. Make your changes again.', buttons: [{ label: 'OK', main: true }] }); moveGroups(rec); return; }
+            say('Groups saved'); if (pick) home(rec); else controls(rec);
+          }),
+        },
+        wire: part.wire,
+      });
+    };
+    draw();
+  }
+
+  // ── Players and handicaps ──────────────────────────────────────
+  function late(rec) {
+    addPage(ctx, {
+      title: 'Add players', taken: () => rec.live.players.map(p => p.name), back: () => controls(rec),
+      done: more => run($('screen-tourn').querySelector('[data-a="next"]'), 'Adding…', async () => {
+        await change(rec, live => {
+          const r = currentRound(live.t), begun = roundStarted(live, r), full = startedGroups(live, r).size >= r.groups.length && r.groups.length > 0, next = live.t.rounds.find(x => x.n === r.n + 1);
+          const add = more.filter(p => !live.players.some(x => same(x.name) === same(p.name))).map(p => ({ id: newId(), name: p.name, hcp: p.hcp, adj: p.hcp, from: begun && full && next ? next.n : r.n }));
+          return { players: [...live.players, ...add] };
+        });
+        const r = currentRound(rec.live.t);
+        if (r.groups.length && startedGroups(rec.live, r).size < r.groups.length) moveGroups(rec); else { say('Added. Put them in a group before the next round.'); controls(rec); }
+      }),
+    });
+  }
+  function handicaps(rec) {
+    const { t, players } = rec.live, r = currentRound(t), now = new Map(players.map(p => [p.id, p.adj ?? p.hcp]));
+    const draw = () => {
+      view = { code: rec.code, draw: () => {} };
+      const moved = players.filter(p => now.get(p.id) !== (p.adj ?? p.hcp));
+      page({
+        key: 'hcps', title: 'Change a handicap', meta: `For round ${r.n} on`, back: () => controls(rec),
+        body: `<p class="su-lead">Tap a player to change their index for this tournament only.</p><div class="su-card">${players.map(p => `<button type="button" class="su-row" data-a="one" data-v="${p.id}"><span class="su-id"><b>${esc(p.name)}</b><small>${now.get(p.id) !== p.hcp ? `Started on ${app.fmtIndex(p.hcp)}` : 'Index'}</small></span><b class="tn-num">${app.fmtIndex(now.get(p.id))}</b>${chevron}</button>`).join('')}</div>
+          ${r.course && r.groups.length ? '<button type="button" class="su-second tn-wide" data-a="shots">See shots by hole</button>' : ''}
+          <button type="button" class="tn-link" data-a="gone">Take a player out of the tournament</button>`,
+        foot: footer('Save handicaps', { why: moved.length ? '' : 'Nothing changed yet' }),
+        on: {
+          one: v => { const p = players.find(x => x.id === v); ctx.askIndex(p.name, app.fmtIndex(now.get(v)), h => { now.set(v, h); draw(); }); },
+          shots: () => ctx.shots({ settings: t.settings, round: r, groups: r.groups, players: players.map(p => ({ ...p, adj: now.get(p.id) })), back: draw, title: `Handicaps, round ${r.n}` }),
+          next: (_, b) => run(b, 'Saving…', async () => {
+            await change(rec, live => ({ players: live.players.map(p => { const v = now.get(p.id), was = p.adj ?? p.hcp; return !moved.some(m => m.id === p.id) || v === was ? p : r.n === 1 ? { ...p, hcp: v, adj: v } : { ...p, adj: v, changes: [...(p.changes ?? []), { n: r.n - 1, before: was, after: v, auto: false }] }; }) }));
+            say('Handicaps saved'); controls(rec);
+          }),
+          gone: () => takeOut(rec),
+        },
+      });
+    };
+    draw();
+  }
+  function takeOut(rec) {
+    const { players, t } = rec.live, scored = new Set(Object.values(rec.live.scores ?? {}).flatMap(r => Object.values(r).filter(c => c.thru > 0).flatMap(c => (c.players ?? []).map(p => p.id))));
+    const free = players.filter(p => !scored.has(p.id));
+    sheet({ title: 'Take a player out', text: free.length ? 'Only players with no scores can be taken out.' : 'Everyone has a score already, so nobody can be taken out. Leave them out of the next groups instead.',
+      html: free.length ? `<div class="su-card tn-scroll">${free.map((p, i) => `<button type="button" class="su-row" data-i="${i}"><span class="su-id"><b>${esc(p.name)}</b></span></button>`).join('')}</div>` : '', buttons: [{ label: 'Cancel', quiet: true }],
+      wire: el => el.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => {
+        const id = free[Number(b.dataset.i)].id; closeSheet();
+        run(null, '', async () => { await change(rec, live => ({ players: live.players.filter(p => p.id !== id), removed: [id], rounds: live.t.rounds.map(r => (roundClosed(r) ? r : { ...r, groups: r.groups.map(g => ({ ...g, players: g.players.filter(x => x !== id) })).filter(g => g.players.length) })) })); say('Taken out'); controls(rec); });
+      })) });
+  }
+
+  // ── Details, options, courses ──────────────────────────────────
+  function editDetails(rec) {
+    const { t } = rec.live, begun = t.rounds.some(r => roundStarted(rec.live, r));
+    const d = { name: t.name, desc: t.desc ?? '', starts: t.starts, ends: t.ends, settings: { ...t.settings, ld: [...t.settings.ld], ntp: [...t.settings.ntp] }, rounds: t.rounds };
+    const draw = () => {
+      view = { code: rec.code, draw: () => {} };
+      const part = optionsPart(ctx, d, draw, { scoring: !begun });
+      page({
+        key: 'details', title: 'Details and options', meta: t.name, back: () => controls(rec),
+        body: `<label class="su-field"><span>Tournament name</span><input data-f="name" type="text" maxlength="60" value="${esc(d.name)}"></label><label class="su-field"><span>Description, optional</span><input data-f="desc" type="text" maxlength="300" value="${esc(d.desc)}"></label>
+          <div class="su-two"><label class="su-field"><span>Starts, optional</span><input data-f="starts" type="date" value="${esc(d.starts ?? '')}"></label><label class="su-field"><span>Ends, optional</span><input data-f="ends" type="date" value="${esc(d.ends ?? '')}"></label></div>
+          ${begun ? `<p class="su-lead su-gap">${esc(gameName(t.settings))}, ${t.settings.pct}%. The format and allowance can’t change once a round has started.</p>` : ''}${part.html}<p class="su-err" id="td-err"></p>`,
+        foot: footer('Save changes'), segs: part.segs,
+        on: { ...part.on, next: (_, b) => {
+          if (!d.name.trim()) { $('td-err').textContent = 'Give the tournament a name.'; return; }
+          if (d.starts && d.ends && d.ends < d.starts) { $('td-err').textContent = 'The end date is before the start date.'; return; }
+          run(b, 'Saving…', async () => { await change(rec, () => ({ name: d.name, desc: d.desc, starts: d.starts, ends: d.ends, settings: d.settings })); say('Saved'); controls(rec); });
+        } },
+        wire: el => el.querySelectorAll('[data-f]').forEach(i => i.addEventListener('input', () => { d[i.dataset.f] = i.type === 'date' ? i.value || null : i.value; })),
+      });
+    };
+    draw();
+  }
+  function editRounds(rec) {
+    const { t } = rec.live, d = { same: false, rounds: t.rounds.map(r => ({ ...r })) }, first = currentRound(t).n;
+    const shut = r => r.n <= t.rounds.length && roundStarted(rec.live, r);
+    const c = { ...ctx, pickCourse: done => pickCourse((course, cancelled) => (cancelled ? draw() : done(course))) };
+    const draw = () => {
+      view = { code: rec.code, draw: () => {} };
+      const part = roundsPart(c, d, draw, { locked: shut });
+      const bad = d.rounds.some(r => courseProblem(r)?.blocked) ? 'One of these courses can’t be scored yet' : '';
+      page({
+        key: 'rounds', title: 'Courses and rounds', meta: t.name, back: () => controls(rec), body: part.html, foot: footer('Save changes', { why: bad }), segs: part.segs,
+        on: { ...part.on, dropRound: () => { if (shut(d.rounds[d.rounds.length - 1])) return; part.on.dropRound(); }, next: (_, b) => run(b, 'Saving…', async () => {
+          await change(rec, live => ({ rounds: d.rounds.map((r, i) => { const now = live.t.rounds[i]; return now && roundStarted(live, now) ? now : { ...r, groups: now?.groups ?? [], status: 'open' }; }) }));
+          say('Saved'); if (first === currentRound(rec.live.t)?.n && !t.rounds[first - 1].course) home(rec); else controls(rec);
+        }) },
+        wire: part.wire,
+      });
+    };
+    draw();
+  }
+  // In the wizard, leaving the course list without a choice keeps the one before
+  const plainPick = ctx.pickCourse;
+  ctx.pickCourse = done => plainPick((course, cancelled) => (cancelled ? startWizard(ctx, { resume: true }) : done(course)));
+
+  // ================================================================
+  // STARTING UP
+  // ================================================================
+  async function start() {
+    await loadAll();
+    const link = read(PENDING, null);
+    if (link?.code && app.me()) { write(PENDING, null); if (Date.now() - link.at < 7 * 864e5) { arrive(link); return true; } }
+    if (Object.keys(outbox()).length) flush();
+    return false;
+  }
+  const finished = async () => { await loadAll(); return [...all.values()].filter(r => r.live && r.status === 'finished' && (r.me || r.secret)).map(r => ({ code: r.code, name: r.name, meta: `${gameName(r.live.t.settings)}, ${plural(r.live.t.rounds.length, 'round')}`, won: winners(r), at: Math.max(0, ...r.live.t.rounds.map(x => x.closedAt ?? 0)), mine: (() => { const s = standings(r.live), m = s.rows.find(x => x.ids.includes(r.me)); return m?.pos ? ORD(m.pos) : ''; })() })); };
+
+  return {
+    hub, open, join, arrive, start, saved, send, dropped, forRound, finishing, finished, get,
+    boardFor: async code => { const rec = await get(code); if (rec?.live) board(rec, { from: 'round' }); },
+    onPaint: fn => { painter = fn; }, watch: code => refresh(code).then(paint).catch(() => {}),
+  };
+}
+
+// The i page for tournaments, in the shape openRules() takes
+const TOURNEY_RULES = { id: 'tournament', title: 'Tournaments', rules: TOURNAMENT_RULES };

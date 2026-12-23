@@ -199,6 +199,22 @@ const E = (await call('POST', '/api/players', { ip: '7.7.7.1', body: { displayNa
 r = await call('GET', '/api/me', { token: E.deviceToken }); assert.equal(r.j.data.recoveryEmail, null); assert.equal(r.j.data.emailAvailable, true);
 // 2. Add recovery email → confirmation link
 r = await call('POST', '/api/me/recovery-email', { token: E.deviceToken, body: { email: 'not-an-email' } }); assert.equal(r.j.error.code, 'invalid_email');
+// Resend refusal: the owner sees Resend's status and error name; logs hold no key or address
+{
+  const saveFetch = globalThis.fetch, saveErr = console.error, logs = [];
+  globalThis.fetch = async (url, init) => String(url).startsWith('https://api.resend.com/')
+    ? new Response(JSON.stringify({ statusCode: 403, name: 'validation_error', message: 'You can only send to your own address (owner@example.org) until a domain is verified.' }), { status: 403 })
+    : saveFetch(url, init);
+  console.error = (...a) => logs.push(a.join(' '));
+  env.RESEND_API_KEY = ' "re_secretvalue123" ';
+  r = await call('POST', '/api/me/recovery-email', { token: E.deviceToken, body: { email: 'fail.case@example.net' } });
+  console.error = saveErr; globalThis.fetch = saveFetch; env.RESEND_API_KEY = 're_test';
+  assert.equal(r.status, 502); assert.equal(r.j.error.provider.status, 403);
+  assert.match(r.j.error.provider.error, /^validation_error You can only send/);
+  const all = logs.join('\n') + JSON.stringify(r.j);
+  assert.match(logs.join(' '), /status=403 .*key=len=\d+ prefix=re_ has-whitespace has-quotes fromDomain=mail\.ldrbd\.app/);
+  for (const bad of ['secretvalue', 'fail.case', 'owner@example.org', 'example.net']) assert.equal(all.includes(bad), false, 'no ' + bad + ' in logs or reply');
+}
 r = await call('POST', '/api/me/recovery-email', { token: E.deviceToken, body: { email: '  Steve.Tester@Example.co.uk ' } });
 assert.equal(r.j.data.hint, 's•••@e•••.uk'); assert.equal(sent.length, 1);
 assert.deepEqual(sent[0].to, ['steve.tester@example.co.uk']);

@@ -33,7 +33,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261223o';
+const CACHE_NAME = 'leaderboard-v20261223p';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -70,19 +70,23 @@ const ESSENTIAL_URLS = [
   '/',
   '/index.html',
   '/privacy.html',
-  '/styles.css?v=20261223o',
+  '/styles.css?v=20261223p',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261223o',
-  '/js/board.js?v=20261223n',
-  '/js/formats.js?v=20261223n',
-  '/js/setup.js?v=20261223n',
+  '/js/app.js?v=20261223p',
+  '/js/board.js?v=20261223p',
+  '/js/formats.js?v=20261223p',
+  '/js/setup.js?v=20261223p',
+  '/js/standings.js?v=20261223p',
+  '/js/tourn-setup.js?v=20261223p',
+  '/js/tournament.js?v=20261223p',
+  '/js/scan.js?v=20261223p',
   '/js/cloud.js?v=20261223o',
   '/js/cloud-backup.js?v=20261223o',
-  '/scoring.js?v=20261223n',
+  '/scoring.js?v=20261223p',
   '/game.js?v=20260704l',
   '/db.js?v=20261128a',
-  '/provider.js?v=20261223b',
-  '/local.js?v=20261223b',
+  '/provider.js?v=20261223p',
+  '/local.js?v=20261223p',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not
@@ -179,6 +183,13 @@ self.addEventListener('fetch', event => {
   const inviteMatch = url.pathname.match(/^\/f\/([A-Za-z0-9\-]{1,12})\/?$/);
   if (inviteMatch && request.mode === 'navigate') {
     event.respondWith(Response.redirect(new URL('/?f=' + encodeURIComponent(inviteMatch[1]), self.location.origin).href, 302));
+    return;
+  }
+
+  // Tournament links (/t/CODE) in the same way
+  const tournMatch = url.pathname.match(/^\/t\/([A-Za-z0-9]{6})\/?$/);
+  if (tournMatch && request.mode === 'navigate') {
+    event.respondWith(Response.redirect(new URL('/?t=' + tournMatch[1], self.location.origin).href, 302));
     return;
   }
 
