@@ -33,7 +33,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261219f';
+const CACHE_NAME = 'leaderboard-v20261223a';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -69,9 +69,10 @@ const PASSTHROUGH_PREFIXES = [
 const ESSENTIAL_URLS = [
   '/',
   '/index.html',
-  '/styles.css?v=20261219f',
+  '/styles.css?v=20261223a',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261219f',
+  '/js/app.js?v=20261223a',
+  '/scoring.js?v=20261223a',
   '/game.js?v=20260704l',
   '/db.js?v=20261128a',
   '/provider.js?v=20261021a',
@@ -207,6 +208,7 @@ function isKnownAppAsset(pathname) {
     pathname.startsWith('/js/') ||
     pathname.startsWith('/styles') ||
     pathname.startsWith('/game.js') ||
+    pathname.startsWith('/scoring.js') ||
     pathname.startsWith('/db.js') ||
     pathname.startsWith('/provider.js') ||
     pathname.startsWith('/local.js') ||
