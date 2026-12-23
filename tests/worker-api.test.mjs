@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { makeD1 } from './d1-shim.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const worker = (await import(root + 'cloudflare-worker.js')).default;
-const env = { DB: makeD1(root + 'cloudflare/migrations/0001_identity_invites.sql', root + 'cloudflare/migrations/0002_cloud_backup.sql') };
+const env = { DB: makeD1(root + 'cloudflare/migrations/0001_identity_invites.sql', root + 'cloudflare/migrations/0002_cloud_backup.sql', root + 'cloudflare/migrations/0003_recovery_security.sql') };
 const ctx = { waitUntil: p => p };
 async function call(method, path, { body, token, ip = '1.1.1.1', raw, headers: extra } = {}) {
   const headers = { 'CF-Connecting-IP': ip, ...(extra ?? {}) };
@@ -179,4 +179,139 @@ r = await call('DELETE', '/api/me/backup', { token: newDev }); assert.equal(r.j.
 assert.equal(env.DB._db.prepare('SELECT COUNT(*) n FROM backup_versions WHERE player_id = ?').get(P.player.id).n, 0);
 assert.equal(env.DB._db.prepare('SELECT COUNT(*) n FROM backup_chunks').get().n, 0);
 r = await call('GET', '/api/me/backup', { token: newDev }); assert.equal(r.j.data.backup, null);
+
+// ================= Phase 3: recovery email, moves, devices, privacy =================
+// Unknown vs revoked tokens
+r = await call('GET', '/api/me', { token: 'z'.repeat(43) }); assert.equal(r.j.error.reason, 'unknown_device');
+r = await call('GET', '/api/health'); assert.deepEqual(r.j.data, { db: true, email: false });
+r = await call('POST', '/api/recovery/email/start', { body: { email: 'a@b.co' } }); assert.equal(r.status, 503, 'email off without secrets');
+// Turn email on with a fake Resend
+const sent = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+  if (String(url).startsWith('https://api.resend.com/')) { sent.push(JSON.parse(init.body)); return new Response('{"id":"x"}', { status: 200 }); }
+  return realFetch(url, init);
+};
+Object.assign(env, { RESEND_API_KEY: 're_test', EMAIL_HASH_KEY: 'k'.repeat(40), EMAIL_FROM: 'Leaderboard <recovery@mail.ldrbd.app>' });
+r = await call('GET', '/api/health'); assert.equal(r.j.data.email, true);
+// 1. Profile without email
+const E = (await call('POST', '/api/players', { ip: '7.7.7.1', body: { displayName: 'Email Tester', handicapIndex: 12, deviceLabel: 'iPhone' } })).j.data;
+r = await call('GET', '/api/me', { token: E.deviceToken }); assert.equal(r.j.data.recoveryEmail, null); assert.equal(r.j.data.emailAvailable, true);
+// 2. Add recovery email → confirmation link
+r = await call('POST', '/api/me/recovery-email', { token: E.deviceToken, body: { email: 'not-an-email' } }); assert.equal(r.j.error.code, 'invalid_email');
+r = await call('POST', '/api/me/recovery-email', { token: E.deviceToken, body: { email: '  Steve.Tester@Example.co.uk ' } });
+assert.equal(r.j.data.hint, 's•••@e•••.uk'); assert.equal(sent.length, 1);
+assert.deepEqual(sent[0].to, ['steve.tester@example.co.uk']);
+const vtok = sent[0].text.match(/verify-email=([A-Za-z0-9_\-]+)/)[1];
+const dbDump = () => JSON.stringify(['recovery_emails', 'magic_links', 'devices', 'recovery_identities', 'players'].map(t => env.DB._db.prepare('SELECT * FROM ' + t).all()));
+assert.equal(dbDump().toLowerCase().includes('example.co.uk'), false, 'address never stored');
+assert.equal(dbDump().includes(vtok), false, 'token never stored');
+r = await call('GET', '/api/me', { token: E.deviceToken }); assert.equal(r.j.data.recoveryEmail, null, 'not active until confirmed');
+r = await call('POST', '/api/recovery-email/verify', { body: { token: vtok } }); assert.equal(r.j.data.verified, true);
+r = await call('POST', '/api/recovery-email/verify', { body: { token: vtok } }); assert.equal(r.j.error.code, 'link_invalid', 'verify link single use');
+r = await call('GET', '/api/me', { token: E.deviceToken }); assert.equal(r.j.data.recoveryEmail.hint, 's•••@e•••.uk');
+// 3. Back up
+r = await upload(E.deviceToken, { schema: 1, owner: { first_name: 'Email' }, rounds: [1] }, { base: 0 }); assert.equal(r.j.data.backup.revision, 1);
+// generic answers: unknown address gets the same reply and no email
+const before = sent.length;
+r = await call('POST', '/api/recovery/email/start', { ip: '7.7.7.2', body: { email: 'nobody@example.com' } });
+assert.deepEqual(r.j.data, { sent: true, expiresInMinutes: 15 }); assert.equal(sent.length, before);
+// 4. Recover on device 2 by email
+r = await call('POST', '/api/recovery/email/start', { ip: '7.7.7.2', body: { email: 'STEVE.TESTER@example.co.uk' } });
+assert.deepEqual(r.j.data, { sent: true, expiresInMinutes: 15 }); assert.equal(sent.length, before + 1);
+const mail = sent.at(-1); const ecode = mail.text.match(/recover=([A-Z0-9]{12})/)[1];
+assert.ok(mail.text.includes(ecode.match(/.{4}/g).join('-')), 'typed code in email');
+assert.equal(mail.text.includes(E.deviceToken), false); assert.equal(dbDump().includes(ecode), false, 'email code never stored');
+r = await call('POST', '/api/recovery/email/redeem', { ip: '7.7.7.3', body: { code: ecode.toLowerCase().match(/.{4}/g).join(' '), deviceLabel: 'iPad' } });
+assert.equal(r.status, 200, JSON.stringify(r.j)); assert.equal(r.j.data.player.id, E.player.id); assert.equal(r.j.data.method, 'email');
+const E2 = r.j.data.deviceToken;
+r = await call('GET', '/api/me/backup', { token: E2 }); assert.equal(r.j.data.backup.revision, 1);
+// 7. reused link fails
+r = await call('POST', '/api/recovery/email/redeem', { ip: '7.7.7.3', body: { code: ecode } }); assert.equal(r.j.error.code, 'recovery_failed', 'email code single use');
+// expired link fails
+r = await call('POST', '/api/recovery/email/start', { ip: '7.7.7.2', body: { email: 'steve.tester@example.co.uk' } });
+const ecode2 = sent.at(-1).text.match(/recover=([A-Z0-9]{12})/)[1];
+env.DB._db.prepare("UPDATE magic_links SET expires_at = '2020-01-01T00:00:00Z' WHERE purpose = 'recover' AND used_at IS NULL").run();
+r = await call('POST', '/api/recovery/email/redeem', { ip: '7.7.7.3', body: { code: ecode2 } }); assert.equal(r.j.error.code, 'recovery_failed', 'expired');
+// a newer email replaces the older code
+const clearAddrLimit = () => env.DB._db.prepare("DELETE FROM rate_limits WHERE key LIKE 'email_start_addr:%'").run();
+clearAddrLimit();
+r = await call('POST', '/api/recovery/email/start', { ip: '7.7.6.1', body: { email: 'steve.tester@example.co.uk' } });
+const ecode3 = sent.at(-1).text.match(/recover=([A-Z0-9]{12})/)[1];
+r = await call('POST', '/api/recovery/email/start', { ip: '7.7.6.2', body: { email: 'steve.tester@example.co.uk' } });
+const ecode4 = sent.at(-1).text.match(/recover=([A-Z0-9]{12})/)[1]; assert.notEqual(ecode4, ecode3);
+r = await call('POST', '/api/recovery/email/redeem', { ip: '7.7.7.3', body: { code: ecode3 } }); assert.equal(r.j.error.code, 'recovery_failed', 'superseded');
+// per-address limit: 3 an hour, then the same answer and no email
+r = await call('POST', '/api/recovery/email/start', { ip: '7.7.6.3', body: { email: 'steve.tester@example.co.uk' } });
+const sentNow = sent.length;
+r = await call('POST', '/api/recovery/email/start', { ip: '7.7.6.4', body: { email: 'steve.tester@example.co.uk' } });
+assert.deepEqual(r.j.data, { sent: true, expiresInMinutes: 15 }); assert.equal(sent.length, sentNow, 'no email past the limit');
+clearAddrLimit();
+// IP limit on starting
+for (let i = 0; i < 6; i++) r = await call('POST', '/api/recovery/email/start', { ip: '7.7.7.9', body: { email: `x${i}@example.com` } });
+assert.equal(r.status, 429);
+// 5. Devices: list, revoke the first device, it loses access
+r = await call('GET', '/api/me', { token: E2 }); assert.equal(r.j.data.devices.length, 2);
+const firstDev = r.j.data.devices.find(d => !d.thisDevice); assert.equal(firstDev.label, 'iPhone');
+// another player cannot revoke it (or even see it)
+r = await call('DELETE', '/api/me/devices/' + firstDev.id, { token: a.deviceToken }); assert.equal(r.status, 404);
+r = await call('DELETE', '/api/me/devices/' + firstDev.id, { token: E2 }); assert.equal(r.j.data.revoked, true); assert.equal(r.j.data.thisDevice, false);
+r = await call('GET', '/api/me', { token: E.deviceToken }); assert.equal(r.status, 401); assert.equal(r.j.error.reason, 'device_revoked');
+r = await call('GET', '/api/me/backup/download', { token: E.deviceToken }); assert.equal(r.status, 401);
+r = await upload(E.deviceToken, { schema: 1, evil: true }, { base: 1, force: true }); assert.equal(r.status, 401, 'revoked device cannot overwrite');
+// 6. Repeat recovery using the recovery code
+r = await call('POST', '/api/recovery/code/create', { token: E2 }); const erc = r.j.data.code;
+r = await call('POST', '/api/recovery/code/redeem', { ip: '7.7.8.1', body: { code: erc, deviceLabel: 'Android' } });
+assert.equal(r.j.data.player.id, E.player.id); const E3 = r.j.data.deviceToken;
+r = await call('GET', '/api/me/backup', { token: E3 }); assert.equal(r.j.data.backup.revision, 1);
+// incorrect codes fail safely, with one generic message
+r = await call('POST', '/api/recovery/code/redeem', { ip: '7.7.8.2', body: { code: 'ABCD-EFGH-JKMN-PQRS' } }); assert.equal(r.j.error.code, 'recovery_failed');
+r = await call('POST', '/api/recovery/email/redeem', { ip: '7.7.8.2', body: { code: 'ABCD-EFGH-JKMN' } }); assert.equal(r.j.error.code, 'recovery_failed');
+r = await call('POST', '/api/transfer/redeem', { ip: '7.7.8.2', body: { code: 'ABCDE-FGHJK' } }); assert.equal(r.j.error.code, 'transfer_failed');
+// Move from the old phone: short-lived, single use, no token inside
+r = await call('POST', '/api/me/transfer', { token: E3 }); const mv = r.j.data;
+assert.match(mv.code, /^[A-Z2-9]{5}-[A-Z2-9]{5}$/); assert.equal(mv.link, 'https://ldrbd.app/#move=' + mv.code.replace('-', ''));
+assert.equal(mv.link.includes(E3), false); assert.ok(Date.parse(mv.expiresAt) - Date.now() <= 10 * 60 * 1000 + 1000);
+assert.equal(dbDump().includes(mv.code.replace('-', '')), false, 'move code never stored');
+r = await call('POST', '/api/transfer/redeem', { ip: '7.7.8.3', body: { code: mv.code.toLowerCase() } }); assert.equal(r.j.data.player.id, E.player.id); const E4 = r.j.data.deviceToken;
+r = await call('POST', '/api/transfer/redeem', { ip: '7.7.8.3', body: { code: mv.code } }); assert.equal(r.j.error.code, 'transfer_failed', 'single use');
+r = await call('POST', '/api/me/transfer', { token: E3 }); const mv2 = r.j.data;
+env.DB._db.prepare("UPDATE magic_links SET expires_at = '2020-01-01T00:00:00Z' WHERE purpose = 'transfer' AND used_at IS NULL").run();
+r = await call('POST', '/api/transfer/redeem', { ip: '7.7.8.3', body: { code: mv2.code } }); assert.equal(r.j.error.code, 'transfer_failed', 'expired');
+// any recovery revokes open move codes
+r = await call('POST', '/api/me/transfer', { token: E3 }); const mv3 = r.j.data;
+r = await call('POST', '/api/recovery/code/create', { token: E3 }); const erc2 = r.j.data.code;
+r = await call('POST', '/api/recovery/code/redeem', { ip: '7.7.8.4', body: { code: erc2 } }); const E5 = r.j.data.deviceToken;
+r = await call('POST', '/api/transfer/redeem', { ip: '7.7.8.3', body: { code: mv3.code } }); assert.equal(r.j.error.code, 'transfer_failed', 'revoked by recovery');
+// 8. Another player can't reach this player's data by changing ids
+r = await call('GET', '/api/me/backup', { token: a.deviceToken }); assert.notEqual(r.j.data.backup?.revision, 1);
+r = await call('DELETE', '/api/friends/' + E.player.id, { token: a.deviceToken }); assert.equal(r.j.data.removed, true);
+assert.equal((await call('GET', '/api/me/backup', { token: E5 })).j.data.backup.revision, 1, 'untouched');
+r = await call('GET', '/api/me/backup?player=' + E.player.id, { token: a.deviceToken }); assert.notEqual(r.j.data.backup?.revision, 1);
+r = await call('GET', `/api/players/${E.player.id}/backup`, { token: a.deviceToken }); assert.equal(r.status, 404);
+// Remove and change the recovery email
+r = await call('DELETE', '/api/me/recovery-email', { token: E5 }); assert.equal(r.j.data.removed, true);
+r = await call('POST', '/api/recovery/email/start', { ip: '7.7.9.1', body: { email: 'steve.tester@example.co.uk' } });
+assert.equal(r.j.data.sent, true);
+// one address can't be confirmed for two profiles
+r = await call('POST', '/api/me/recovery-email', { token: a.deviceToken, body: { email: 'shared@example.com' } });
+const vA = sent.at(-1).text.match(/verify-email=([A-Za-z0-9_\-]+)/)[1];
+await call('POST', '/api/recovery-email/verify', { body: { token: vA } });
+r = await call('POST', '/api/me/recovery-email', { token: E5, body: { email: 'shared@example.com' } });
+const vE = sent.at(-1).text.match(/verify-email=([A-Za-z0-9_\-]+)/)[1];
+r = await call('POST', '/api/recovery-email/verify', { body: { token: vE } }); assert.equal(r.j.error.code, 'email_in_use');
+// Export holds no secrets
+r = await call('GET', '/api/me/export', { token: E5 });
+assert.equal(r.j.data.player.id, E.player.id); assert.ok(r.j.data.devices.length >= 4); assert.equal(r.j.data.cloudBackup.revision, 1);
+const ex = JSON.stringify(r.j.data); for (const t of [E.deviceToken, E2, E5, erc2]) assert.equal(ex.includes(t), false);
+assert.equal(/token_hash|identifier_hash|email_hash/.test(ex), false);
+// Delete account
+r = await call('DELETE', '/api/me', { token: E5, body: {} }); assert.equal(r.j.error.code, 'confirm_required');
+r = await call('DELETE', '/api/me', { token: E5, body: { confirm: 'DELETE' } }); assert.equal(r.j.data.deleted, true);
+for (const t of ['backups', 'backup_versions', 'recovery_emails', 'recovery_identities', 'magic_links'])
+  assert.equal(env.DB._db.prepare(`SELECT COUNT(*) n FROM ${t} WHERE player_id = ?`).get(E.player.id).n, 0, t);
+assert.equal(env.DB._db.prepare('SELECT display_name FROM players WHERE id = ?').get(E.player.id).display_name, 'Deleted player');
+r = await call('GET', '/api/me', { token: E4 }); assert.equal(r.j.error.reason, 'device_revoked', 'other phones see it as signed out, not unknown');
+r = await call('POST', '/api/recovery/code/redeem', { ip: '7.7.9.2', body: { code: erc2 } }); assert.equal(r.j.error.code, 'recovery_failed');
+globalThis.fetch = realFetch;
 console.log('ALL WORKER TESTS PASSED');
