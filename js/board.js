@@ -13,8 +13,8 @@
 
 import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
-  combinedScoreUsesNet, best2Counting, split6Totals,
-} from '../scoring.js?v=20261223e';
+  combinedScoreUsesNet, best2Counting, split6Totals, pairTotalsMode, isScramblePairTotals,
+} from '../scoring.js?v=20261223f';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = a => a.reduce((t, v) => t + (v ?? 0), 0);
@@ -50,9 +50,9 @@ export function shotsOnHole(gs, pi, h) {
     : strokesOnHole(gs.matchHandicaps?.[pi] ?? 0, si);
 }
 
-const is2v2Scramble  = gs => gs.format === 'texas' && gs.texasScoringFmt === 'match';
+const is2v2Scramble  = gs => gs.format === 'texas' && (gs.texasScoringFmt === 'match' || isScramblePairTotals(gs));
 const isOneBallPairs = gs => ['foursomes', 'greensomes'].includes(gs.format) || is2v2Scramble(gs);
-const pairMode       = gs => (is2v2Scramble(gs) ? 'match' : gs.teamScoringMode ?? 'match');
+const pairMode       = gs => (is2v2Scramble(gs) ? gs.texasScoringFmt : gs.teamScoringMode ?? 'match');
 
 const net       = (e, pi) => e.nets?.[pi] ?? (e.grosses[pi] - (e.extras?.[pi] ?? 0));
 const bothUp    = (e, side) => !!(e.pickups?.[side * 2] && e.pickups?.[side * 2 + 1]);
@@ -90,6 +90,16 @@ function gapView(gs, labels, keys, cell, { low, totals, legend }) {
   };
 }
 
+// Better Ball and Combined Score on Stableford or Stroke Play: what each pair counted.
+function pairTotalsView(gs, labels, what) {
+  const low = pairTotalsMode(gs) === 'stroke', par = parSoFar(gs) * (gs.format === 'csm' ? 2 : 1);
+  return gapView(gs, labels, [{ side: 0 }, { side: 1 }], (e, s) => ({ v: e.sideScores[s], pickup: bothUp(e, s) }), {
+    low,
+    totals: [0, 1].map(s => (low ? signed((gs.teamNets?.[s] ?? 0) - par) : String(gs.teamPts?.[s] ?? 0))),
+    legend: low ? `${what} net, totals to par.` : `${what} points.`,
+  });
+}
+
 // Winner / chair names when they are all short, otherwise initials.
 function tags(gs, first) {
   const names = gs.names.map((_, i) => first(i));
@@ -123,9 +133,10 @@ const VIEWS = {
   skins(gs, { first }) {
     const tag = tags(gs, first);
     const won = e => e.winner != null && e.winner >= 0;
+    const tied = e => (e.sharedBy ? 'Shared' : gs.skinsCarry === false ? 'None' : 'Carry');
     return {
       cols: playerCols(gs, first, gs.skins),
-      right: { label: 'Skin', cell: e => (won(e) ? `${tag[e.winner]}${e.potWon > 1 ? ` ×${e.potWon}` : ''}` : 'Carry') },
+      right: { label: 'Skin', cell: e => (won(e) ? `${tag[e.winner]}${e.potWon > 1 ? ` ×${e.potWon}` : ''}` : tied(e)) },
       cell: (e, pi) => ({ v: net(e, pi), pickup: e.pickups?.[pi], win: won(e) && e.winner === pi }),
       legend: 'Net scores. Shaded = won the skin.',
     };
@@ -150,11 +161,13 @@ const VIEWS = {
   },
 
   betterball(gs, { side }) {
+    if (pairTotalsMode(gs)) return pairTotalsView(gs, [side(0), side(1)], 'Counting');
     return matchView(gs, [side(0), side(1)], [{ side: 0 }, { side: 1 }],
       (e, s) => ({ v: (s ? e.bbB : e.bbA)?.net, pickup: bothUp(e, s) }), 'Counting net');
   },
 
   csm(gs, { side }) {
+    if (pairTotalsMode(gs)) return pairTotalsView(gs, [side(0), side(1)], 'Combined');
     return matchView(gs, [side(0), side(1)], [{ side: 0 }, { side: 1 }],
       (e, s) => ({ v: s ? e.totalB : e.totalA, pickup: bothUp(e, s) }), combinedScoreUsesNet(gs) ? 'Combined net' : 'Combined points');
   },
@@ -301,15 +314,16 @@ export function holeDetail(gs, h, names) {
       sub: [work(e.gross, e.teamExtra ?? 0, stroke ? null : e.pts ?? 0), drive(e.driverIdx)].filter(Boolean).join('. ') }];
   }
 
-  const inPts   = fmt === 'stableford' || fmt === 'best2' || (fmt === 'csm' && !combinedScoreUsesNet(gs));
+  const totals  = pairTotalsMode(gs);
+  const inPts   = fmt === 'stableford' || fmt === 'best2' || totals === 'stableford' || (fmt === 'csm' && !totals && !combinedScoreUsesNet(gs));
   const count2  = e && fmt === 'best2' ? best2Counting(e.holePts) : [];
-  const bbNet   = e && fmt === 'betterball' ? [e.bbA?.net, e.bbB?.net] : null;
+  const bbBest  = e && fmt === 'betterball' ? (totals ? e.sideScores : [e.bbA?.net, e.bbB?.net]) : null;
   return gs.names.map((_, i) => {
     const extra = shotsOnHole(gs, i, h);
     if (!e) return { name: names.first(i), sub: extra ? `Gets ${shots(extra)}` : 'No shots here', value: '', on: false };
     const gross = e.grosses[i], n = gross - extra;
     const p = inPts ? stablefordPoints(gross, extra, par) : null;
-    const counts = fmt === 'best2' ? count2.includes(i) : bbNet ? n === bbNet[i < 2 ? 0 : 1] : null;
+    const counts = fmt === 'best2' ? count2.includes(i) : bbBest ? (inPts ? p : n) === bbBest[i < 2 ? 0 : 1] : null;
     const share  = fmt === 'split6' ? e.holePts[i] : null;
     return {
       name: names.first(i), on: counts ?? false,

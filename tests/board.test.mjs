@@ -80,6 +80,20 @@ assert.deepEqual(heads(model(play(start('stroke', 2), [[5, 3], [4, 4]]))), ['Sam
   assert.deepEqual(right(st, 2), ['+1', 'Level']);
   assert.deepEqual(heads(st), ['P0 +1', 'P1 +1']);
 }
+// Better Ball, Combined Score and 2 vs 2 Scramble on running totals
+{
+  const o = m => ({ pairTotals: true, teamScoringMode: m });
+  const bb = model(play(start('betterball', 4, o('stableford')), [[4, 6, 5, 5], [5, 5, 4, 7]]));
+  assert.deepEqual([heads(bb), right(bb, 2)], [['P0 3', 'P1 3'], ['+1', 'Level']]);
+  const g = play(start('csm', 4, o('stroke')), [[4, 6, 5, 6]]);
+  assert.deepEqual([heads(model(g)), wins(model(g), 0)], [['P0 +2', 'P1 +3'], ['P0']]);
+  assert.equal(B.holeDetail(g, 0, names(g))[0].value, '4');
+  const t = play(start('texas', 4, { texasScoringFmt: 'stroke', scramblePairs: true }), [[4, 5, 0, 2]]);
+  assert.deepEqual([heads(model(t)), right(model(t), 1)], [['P0 E', 'P1 +1'], ['+1']]);
+  assert.equal(S.buildScorecardRows(t)[0].players[1].gross, 5);
+}
+// Skins without carry-over
+assert.deepEqual(right(model(play(start('skins', 3, { skinsCarry: false }), [[4, 4, 5], [4, 5, 5]])), 2), ['None', 'Steve']);
 // Team scramble: gross, net, points, drive with two letters where initials clash
 {
   const g = { ...start('texas', 3, { texasScoringFmt: 'stableford' }), teamHcp: 1 };

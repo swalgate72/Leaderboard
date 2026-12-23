@@ -11,7 +11,7 @@ export {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
   stablefordPoints, matchPlayStatus, matchPlayIsOver,
-  getResultSummary, buildScorecardRows,
+  getResultSummary,
   foursomedPairHandicap,
   buildMultiGroupLeaderboard,
   texasTeamHandicap,
@@ -22,10 +22,20 @@ export {
 //   (none) — rounds started before build 20261223a
 //   1      — Greensomes pair handicap is 60% of the lower + 40% of the higher
 //   2      — Combined Score Match Play: the lower combined net wins the hole
-export const RULES_VERSION = 2;
+//   3      — rounds from the new setup carry their own options: pairTotals, scramblePairs,
+//            skinsCarry and skinsLast (a round without them scores as it did before)
+export const RULES_VERSION = 3;
+
+// Setup options that this file understands and the engine does not
+const OPTIONS = ['pairTotals', 'scramblePairs', 'skinsCarry', 'skinsLast'];
 
 export function buildInitialState(opts) {
-  return { ...engine.buildInitialState(opts), rulesVersion: RULES_VERSION };
+  const state = { ...engine.buildInitialState(opts), rulesVersion: RULES_VERSION };
+  if (opts.format === 'texas' && opts.texasScoringFmt) state.texasScoringFmt = opts.texasScoringFmt; // the engine always starts on Stableford
+  OPTIONS.forEach(k => { if (opts[k] != null) state[k] = opts[k]; });
+  const mode = pairTotalsMode(state) ?? (isScramblePairTotals(state) ? state.texasScoringFmt : null);
+  if (mode) state[mode === 'stroke' ? 'teamNets' : 'teamPts'] = [0, 0];
+  return state;
 }
 
 // Greensomes pair handicap (WHS): 60% of the lower + 40% of the higher.
@@ -37,12 +47,31 @@ export function greensomesPairHandicap(hcpA, hcpB, rulesVersion = RULES_VERSION)
   return Math.round((6 * lower + 4 * higher) / 10); // whole-number sum avoids 0.6/0.4 float error
 }
 
-// Run an engine call for a round. For Greensomes under current rules, the engine
-// is given the finished pair handicaps as a Foursomes round (the average of two
-// equal numbers is that number); all other scoring is identical in both formats.
+// 2 vs 2 Scramble scored on Stableford points or strokes. (Scramble match play has
+// always been pairs; without this flag the other two make one team of everybody.)
+export function isScramblePairTotals(state) {
+  return state?.format === 'texas' && state.scramblePairs === true && state.texasScoringFmt !== 'match';
+}
+
+// Better Ball or Combined Score scored on running totals rather than holes won:
+// 'stableford', 'stroke', or null for match play.
+export function pairTotalsMode(state) {
+  if (!state?.pairTotals || !['betterball', 'csm'].includes(state.format)) return null;
+  return ['stableford', 'stroke'].includes(state.teamScoringMode) ? state.teamScoringMode : null;
+}
+
+// Run an engine call for a round. Greensomes under current rules and 2 vs 2 Scramble on
+// totals both go through the engine as a Foursomes round, with the finished pair handicap
+// given to both partners (the average of two equal numbers is that number); all other
+// scoring is identical.
 function withRules(state, run) {
-  if (state.format !== 'greensomes' || (state.rulesVersion ?? 0) < 1) return run(state);
   const mh = state.matchHandicaps ?? [];
+  if (isScramblePairTotals(state)) {
+    const [a, b] = [mh[0] ?? 0, mh[1] ?? 0];
+    const out = run({ ...state, format: 'foursomes', teamScoringMode: state.texasScoringFmt, matchHandicaps: [a, a, b, b] });
+    return { ...out, format: state.format, teamScoringMode: state.teamScoringMode, matchHandicaps: mh };
+  }
+  if (state.format !== 'greensomes' || (state.rulesVersion ?? 0) < 1) return run(state);
   const a  = greensomesPairHandicap(mh[0] ?? 0, mh[1] ?? 0, state.rulesVersion);
   const b  = greensomesPairHandicap(mh[2] ?? 0, mh[3] ?? 0, state.rulesVersion);
   const out = run({ ...state, format: 'foursomes', matchHandicaps: [a, a, b, b] });
@@ -82,8 +111,67 @@ function applyCombinedNet(state) {
   return { ...state, log, matchScore };
 }
 
+// Better Ball and Combined Score on totals. Adds to each hole the score each pair counts,
+// and who had the better of it, then the running totals (teamPts or teamNets).
+function applyPairTotals(state) {
+  const mode = pairTotalsMode(state);
+  if (!mode) return state;
+  const low = mode === 'stroke', combined = state.format === 'csm';
+  let run = [0, 0], held = 0;
+  const log = state.log.map(e => {
+    const each = low ? e.nets : e.grosses.map((g, i) => engine.stablefordPoints(g, e.extras[i], e.par));
+    const sides = [[each[0], each[1]], [each[2], each[3]]]
+      .map(two => (combined ? two[0] + two[1] : low ? Math.min(...two) : Math.max(...two)));
+    const result = Math.sign(sides[0] - sides[1]) * (low ? -1 : 1) || 0;
+    run = [run[0] + sides[0], run[1] + sides[1]];
+    held += result;
+    return {
+      ...e, result, matchAfter: held, sideScores: sides,
+      ...(low ? { teamNetsAfter: run } : { sbPts: each, holePtsA: sides[0], holePtsB: sides[1], teamPtsAfter: run }),
+      ...(combined ? { totalA: sides[0], totalB: sides[1] } : {}),
+    };
+  });
+  return { ...state, log, matchScore: held, [low ? 'teamNets' : 'teamPts']: run };
+}
+
+// Skins options: carry-over off, and sharing what is left when the last hole is tied.
+// Rebuilt from the log, so an edit to any hole flows through.
+const round2 = n => Math.round(n * 100) / 100;
+function applySkinsOptions(state) {
+  if (state.format !== 'skins' || (state.skinsCarry !== false && state.skinsLast !== 'split')) return state;
+  const carry = state.skinsCarry !== false;
+  let skins = state.names.map(() => 0), pot = 1;
+  const log = state.log.map((e, h) => {
+    const nets = e.grosses.map((g, i) => g - (e.extras?.[i] ?? 0));
+    const best = Math.min(...nets);
+    const low  = nets.flatMap((n, i) => (n === best ? [i] : []));
+    const potWon = pot, last = h === (state.numHoles ?? 18) - 1;
+    const shared = low.length > 1 && last && state.skinsLast === 'split' ? low : null;
+    if (low.length === 1 || shared) skins = skins.map((s, i) => (low.includes(i) ? round2(s + pot / low.length) : s));
+    pot = low.length === 1 || shared || !carry ? 1 : pot + 1;
+    const { sharedBy, ...rest } = e;
+    return { ...rest, winner: low.length === 1 ? low[0] : -1, potWon, skinsAfter: skins, ...(shared ? { sharedBy: shared } : {}) };
+  });
+  return { ...state, log, skins, pot };
+}
+
+const applyRules = state => applySkinsOptions(applyPairTotals(applyCombinedNet(state)));
+
+// Rows for the shared scorecard. A 2 vs 2 Scramble has a score per pair, like Foursomes.
+export function buildScorecardRows(state) {
+  const pairs = state.format === 'texas' && (state.texasScoringFmt === 'match' || isScramblePairTotals(state));
+  const rows  = engine.buildScorecardRows(pairs ? { ...state, format: 'foursomes' } : state);
+  if (pairTotalsMode(state) || isScramblePairTotals(state)) rows.forEach(r => { r.matchStr = null; });
+  if (state.format === 'skins') rows.forEach((r, h) => {
+    const e = state.log[h];
+    if (e.sharedBy) r.extra = `Shared (${e.potWon})`;
+    else if (e.winner === -1 && state.skinsCarry === false) r.extra = 'No skin';
+  });
+  return rows;
+}
+
 export function processHole(state, grosses) {
-  return applyCombinedNet(withRules(state, s => engine.processHole(s, grosses)));
+  return applyRules(withRules(state, s => engine.processHole(s, grosses)));
 }
 
 // The engine rebuilds a round from its log after an edit but does not zero these
@@ -101,5 +189,69 @@ function zeroTeamTotals(state) {
 
 export function editHole(state, holeIdx, newGrosses) {
   if (!state.log?.[holeIdx]) return state;
-  return applyCombinedNet(withRules(state, s => engine.editHole(zeroTeamTotals(s), holeIdx, newGrosses)));
+  return applyRules(withRules(state, s => engine.editHole(zeroTeamTotals(s), holeIdx, newGrosses)));
+}
+
+// ================================================================
+// HANDICAPS FOR A NEW ROUND
+// ================================================================
+
+// Scramble team handicap. 'average' is the app's own method. 'weighted' uses the
+// recommended share for the size of the team, lowest handicap first.
+const SCRAMBLE_WEIGHTS = { 1: [1], 2: [0.35, 0.15], 3: [0.30, 0.20, 0.10], 4: [0.25, 0.20, 0.15, 0.10] };
+export function scrambleWeights(size) { return SCRAMBLE_WEIGHTS[size] ?? SCRAMBLE_WEIGHTS[4]; }
+export function scrambleTeamHandicap(courseHcps, method = 'average', pct = 100) {
+  if (!courseHcps.length) return 0;
+  const sorted = [...courseHcps].sort((a, b) => a - b);
+  const w = scrambleWeights(sorted.length);
+  const raw = method === 'weighted'
+    ? sorted.reduce((t, h, i) => t + h * (w[i] ?? 0), 0)
+    : sorted.reduce((t, h) => t + h, 0) / sorted.length;
+  return Math.ceil(raw * pct / 100 - 1e-9);
+}
+
+const roundHalfUp = n => Math.round(n + 1e-9) || 0;
+
+// Everything setup shows about handicaps, and exactly what the round is then scored with.
+//   format  engine format; mode 'stableford' | 'stroke' | 'match' for pairs and scrambles
+//   from    each player's course handicap (or index), unrounded, pairs in order
+//   pct     allowance; method the Scramble team handicap; twoTeams for 2 vs 2 Scramble
+// Returns playing (one per player) and units: who receives shots together, their playing
+// handicap, and the shots they get. relative = shots are the difference from the lowest.
+export function roundHandicaps({ format, mode, from, pct = 100, method = 'average', twoTeams = false }) {
+  const whole = from.map(roundHalfUp);
+  const everyone = from.map((_, i) => i);
+  const units = (groups, hcps, relative) => {
+    const low = relative ? Math.min(...hcps) : 0;
+    // A plus handicap gets no shots where shots are not shared out from the lowest
+    return groups.map((players, i) => ({ players, hcp: hcps[i], shots: Math.max(0, hcps[i] - low) }));
+  };
+
+  if (['foursomes', 'greensomes', 'texas'].includes(format)) {
+    if (format === 'texas' && !twoTeams) {
+      return { playing: whole, relative: false, team: true, units: units([everyone], [scrambleTeamHandicap(whole, method, pct)], false) };
+    }
+    const relative = mode === 'match';
+    const sides = [[0, 1], [2, 3]].filter(([, b]) => b < from.length);
+    const hcps = sides.map(two => {
+      const [a, b] = two.map(i => whole[i]);
+      if (format === 'texas') return scrambleTeamHandicap([a, b], method, pct);
+      const raw = format === 'greensomes' ? (6 * Math.min(a, b) + 4 * Math.max(a, b)) / 10 : (a + b) / 2;
+      return roundHalfUp(raw * pct / 100);
+    });
+    return { playing: whole, relative, team: true, units: units(sides, hcps, relative) };
+  }
+
+  const playing  = from.map(h => roundHalfUp(h * pct / 100));
+  const relative = ['match', 'skins', 'itc', 'split6'].includes(format) || (['betterball', 'csm'].includes(format) && mode === 'match');
+  return { playing, relative, team: false, units: units(everyone.map(i => [i]), playing, relative) };
+}
+
+// The handicap fields of a round's state, from roundHandicaps().
+export function handicapState(h, { format, twoTeams = false }) {
+  const shots = h.units.map(u => u.shots), hcps = h.units.map(u => u.hcp);
+  if (format === 'texas') return twoTeams ? { playingHandicaps: h.playing, matchHandicaps: shots } : { playingHandicaps: h.playing, matchHandicaps: h.playing, teamHcp: hcps[0] };
+  // One ball per pair: both partners carry the finished pair handicap, which the engine averages
+  if (h.team) return { playingHandicaps: h.playing, matchHandicaps: [hcps[0], hcps[0], hcps[1], hcps[1]] };
+  return { playingHandicaps: h.playing, matchHandicaps: shots };
 }

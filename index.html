@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261223e">
+  <link rel="stylesheet" href="styles.css?v=20261223f">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -43,217 +43,30 @@
 </div>
 
 <div id="screen-home" class="screen">
-  <div style="padding: 0 0 calc(5.5rem + env(safe-area-inset-bottom, 0px)); max-width: 480px; margin: 0 auto;">
-
-    <!-- Hero card -->
-    <div class="home-hero">
-
-      <!-- Identity row: gold-ringed avatar + name + subline -->
-      <div class="home-hero-identity">
-        <div class="home-hero-avatar" id="home-hero-avatar">--</div>
-        <div class="home-hero-who">
-          <div class="home-hero-title">Leaderboard</div>
-          <div class="home-hero-subline" id="home-hero-subline"></div>
-        </div>
-      </div>
-
-      <!-- Setup draft reminder (only shown if a game setup is in progress) -->
-      <div id="home-draft-row" style="display:none;margin-bottom:0.75rem;"></div>
-
-      <!-- Stats band hidden — kept for JS back-compat -->
-      <div class="home-hero-stats" id="home-hero-stats-band" style="display:none;">
-        <div class="home-hero-stat">
-          <div class="home-hero-stat-label">Handicap</div>
-          <div class="home-hero-stat-value" id="home-stat-hcp">—</div>
-          <div class="home-hero-stat-sub">WHS Index</div>
-        </div>
-        <div class="home-hero-stat">
-          <div class="home-hero-stat-label">Best</div>
-          <div class="home-hero-stat-value" id="home-stat-best">—</div>
-          <div class="home-hero-stat-sub">Stableford</div>
-        </div>
-        <div class="home-hero-stat">
-          <div class="home-hero-stat-label">Rounds</div>
-          <div class="home-hero-stat-value" id="home-stat-rounds">—</div>
-          <div class="home-hero-stat-sub">Played</div>
-        </div>
-      </div>
-
-      <!-- Round in progress — full width -->
-      <button id="btn-home-active-games" class="home-round-card is-idle" type="button"
-        style="align-items:center;gap:0.6rem;padding:0.6rem 0.85rem;">
-        <span class="home-round-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="21"/><path d="M6 4h11l-2.5 4L17 12H6"/></svg>
-          <span class="home-round-live"></span>
-        </span>
-        <span class="home-round-body">
-          <span class="home-round-status" id="home-round-status">No round in progress</span>
-          <span class="home-round-course" id="home-round-course">Choose a format below</span>
-        </span>
-        <span class="home-round-btn" id="home-round-btn" style="margin-left:auto;flex-shrink:0;">View <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></span>
-        <span id="home-active-games-badge" class="home-hero-cta-badge" style="display:none;"></span>
-      </button>
-
-      <!-- btn-home-join-game: hidden, Join is now in the Tournament tab. Kept for JS back-compat. -->
-      <button id="btn-home-join-game" type="button" style="display:none;" aria-hidden="true"></button>
-
-      <!-- Hidden for JS back-compat -->
-      <button id="btn-home-game-invites" style="display:none;"></button>
-      <span id="home-game-invites-badge" style="display:none;"></span>
+  <header class="app-head home-head">
+    <span data-logo="46"></span>
+    <div class="head-id"><div class="head-title">LEADERBOARD</div><div class="head-meta" id="home-greeting"></div></div>
+    <button type="button" class="home-avatar" id="home-avatar" aria-label="Your profile">–</button>
+  </header>
+  <div class="home-body">
+    <button type="button" class="home-wide is-lime" id="btn-home-continue" hidden><span><b id="home-continue-title"></b><small id="home-continue-sub"></small></span><svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
+    <h1>How many are playing?</h1>
+    <div class="home-counts">
+      <button type="button" class="home-count" data-count="1"><svg viewBox="0 0 24 49" aria-hidden="true"><g transform="translate(0 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g></svg><span><b>1 Player</b><small>Solo round</small></span></button>
+      <button type="button" class="home-count" data-count="2"><svg viewBox="0 0 51 49" aria-hidden="true"><g transform="translate(0 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g><g transform="translate(27 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g></svg><span><b>2 Players</b><small>Head to head</small></span></button>
+      <button type="button" class="home-count" data-count="3"><svg viewBox="0 0 78 49" aria-hidden="true"><g transform="translate(0 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g><g transform="translate(27 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g><g transform="translate(54 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g></svg><span><b>3 Players</b><small>Threeball</small></span></button>
+      <button type="button" class="home-count" data-count="4"><svg viewBox="0 0 105 49" aria-hidden="true"><g transform="translate(0 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g><g transform="translate(27 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g><g transform="translate(54 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g><g transform="translate(81 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g></svg><span><b>4 Players</b><small>Fourball</small></span></button>
     </div>
-
-    <div style="padding:0 0.75rem 0;">
-
-      <!-- Category tiles — tap to expand formats -->
-      <div class="cat-grid">
-
-        <!-- Solo Scoring -->
-        <button class="cat-tile" id="cat-solo" aria-expanded="false" aria-controls="cat-solo-formats">
-          <span class="cat-tile-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="5"/><path d="M8.5 11.5 Q12 13 15.5 11.5" stroke-width="1"/><path d="M12 1 L12.9 3.8 L15.9 3.8 L13.5 5.5 L14.4 8.3 L12 6.6 L9.6 8.3 L10.5 5.5 L8.1 3.8 L11.1 3.8 Z" fill="#067a45" stroke="none"/></svg>
-          </span>
-          <span class="cat-tile-text"><span class="cat-tile-label">Solo Scoring</span><span class="cat-tile-sub">Stableford · Stroke Play</span></span>
-          <svg class="cat-tile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="cat-formats" id="cat-solo-formats" hidden>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="stableford"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="5"/><path d="M8.5 11.5 Q12 13 15.5 11.5" stroke-width="1"/><path d="M12 1 L12.9 3.8 L15.9 3.8 L13.5 5.5 L14.4 8.3 L12 6.6 L9.6 8.3 L10.5 5.5 L8.1 3.8 L11.1 3.8 Z" fill="var(--gold)" stroke="none"/></svg>Stableford</button></div>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="stroke"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="4" y1="8" x2="20" y2="8"/><line x1="8" y1="11" x2="8" y2="15"/><line x1="10.5" y1="11" x2="10.5" y2="15"/><line x1="13" y1="11" x2="13" y2="15"/><line x1="15.5" y1="11" x2="15.5" y2="15"/><line x1="7" y1="15" x2="16.5" y2="11" stroke="var(--green)"/></svg>Stroke Play</button></div>
-        </div>
-
-        <!-- Head to Head -->
-        <button class="cat-tile" id="cat-h2h" aria-expanded="false" aria-controls="cat-h2h-formats">
-          <span class="cat-tile-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="4" x2="14" y2="14"/><rect x="2" y="12" width="4" height="4" rx="1" transform="rotate(-45 4 14)"/><line x1="20" y1="4" x2="10" y2="14"/><rect x="18" y="12" width="4" height="4" rx="1" transform="rotate(45 20 14)"/><circle cx="12" cy="12" r="2.8" fill="var(--surface,#1a2e1a)" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/></svg>
-          </span>
-          <span class="cat-tile-text"><span class="cat-tile-label">Head to Head</span><span class="cat-tile-sub">Match Play · Skins · Chair · Split 6 (3 Players)</span></span>
-          <svg class="cat-tile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="cat-formats" id="cat-h2h-formats" hidden>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="match"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="4" x2="14" y2="14"/><rect x="2" y="12" width="4" height="4" rx="1" transform="rotate(-45 4 14)"/><line x1="20" y1="4" x2="10" y2="14"/><rect x="18" y="12" width="4" height="4" rx="1" transform="rotate(45 20 14)"/><circle cx="12" cy="12" r="2.8" fill="var(--surface,#1a2e1a)" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/></svg>Match Play</button></div>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="skins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="17" rx="7" ry="3" stroke="var(--gold)"/><ellipse cx="12" cy="15.5" rx="7" ry="3" stroke="var(--gold)" fill="var(--surface,#1a2e1a)"/><circle cx="12" cy="9" r="4.5"/><path d="M8.5 7.5 Q12 9.5 15.5 7.5" stroke-width="1"/></svg>Skins</button></div>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="itc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 13 L6 6 Q6 4 8 4 L16 4 Q18 4 18 6 L18 13"/><rect x="5" y="13" width="14" height="4" rx="1"/><path d="M5 13 L3 13 Q2 13 2 14 L2 16 Q2 17 3 17 L5 17"/><path d="M19 13 L21 13 Q22 13 22 14 L22 16 Q22 17 21 17 L19 17"/><line x1="7" y1="17" x2="6" y2="21"/><line x1="17" y1="17" x2="18" y2="21"/></svg>In the Chair</button></div>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="split6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><text x="12" y="18" text-anchor="middle" font-size="18" font-weight="800" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">6</text><line x1="12" y1="2" x2="12" y2="22" stroke="var(--surface,#1a2e1a)" stroke-width="2.5"/><line x1="12" y1="2" x2="12" y2="22" stroke="var(--green,#067a45)" stroke-width="1.2" stroke-dasharray="2 1.5"/></svg>Split 6 <span style="font-weight:400;font-size:0.8em;">(3 Players)</span></button></div>
-        </div>
-
-        <!-- 2v2 -->
-        <button class="cat-tile" id="cat-2v2" aria-expanded="false" aria-controls="cat-2v2-formats">
-          <span class="cat-tile-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="13" r="5"/><path d="M5 11 Q8 13 11 11" stroke-width="1"/><circle cx="16" cy="13" r="5" stroke="var(--gold)" stroke-width="2"/><path d="M13 11 Q16 13 19 11" stroke-width="1" stroke="var(--gold)"/></svg>
-          </span>
-          <span class="cat-tile-text"><span class="cat-tile-label">2 vs 2</span><span class="cat-tile-sub">Better Ball · Combined · Scramble · Foursomes</span></span>
-          <svg class="cat-tile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="cat-formats" id="cat-2v2-formats" hidden>
-
-          <!-- Better Ball -->
-          <div class="p2v2-row" data-fmt="betterball">
-            <button class="p2v2-fmt-btn" type="button">
-              <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="13" r="5"/><path d="M5 11 Q8 13 11 11" stroke-width="1"/><circle cx="16" cy="13" r="5" stroke="var(--gold)" stroke-width="2"/><path d="M13 11 Q16 13 19 11" stroke-width="1" stroke="var(--gold)"/></svg></span>
-              <span class="p2v2-label">Better Ball</span>
-              <svg class="p2v2-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div class="p2v2-modes" hidden>
-              <button class="p2v2-mode-btn" data-mode="stableford" type="button">Stableford</button>
-              <button class="p2v2-mode-btn" data-mode="stroke" type="button">Stroke Play</button>
-              <button class="p2v2-mode-btn" data-mode="match" type="button">Match Play</button>
-            </div>
-          </div>
-
-          <!-- Combined Score -->
-          <div class="p2v2-row" data-fmt="csm">
-            <button class="p2v2-fmt-btn" type="button">
-              <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="14" r="4"/><path d="M3.5 12.5 Q6 14 8.5 12.5" stroke-width="1"/><line x1="11" y1="14" x2="13" y2="14" stroke-width="2"/><line x1="12" y1="13" x2="12" y2="15" stroke-width="2"/><circle cx="18" cy="14" r="4"/><path d="M15.5 12.5 Q18 14 20.5 12.5" stroke-width="1"/></svg></span>
-              <span class="p2v2-label">Combined Score</span>
-              <svg class="p2v2-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div class="p2v2-modes" hidden>
-              <button class="p2v2-mode-btn" data-mode="stableford" type="button">Stableford</button>
-              <button class="p2v2-mode-btn" data-mode="stroke" type="button">Stroke Play</button>
-              <button class="p2v2-mode-btn" data-mode="match" type="button">Match Play</button>
-            </div>
-          </div>
-
-          <!-- Scramble -->
-          <div class="p2v2-row" data-fmt="texas">
-            <button class="p2v2-fmt-btn" type="button">
-              <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 36 28" width="24" height="19" fill="none" xmlns="http://www.w3.org/2000/svg"><ellipse cx="18" cy="22" rx="16" ry="4.5" fill="currentColor" opacity="0.18"/><path d="M4 22c0 0 2-1 14-1s14 1 14 1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 22V14c0-5 2.5-9 8-9s8 4 8 9v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 14H4.5C3 14 2 15.2 2 16.5c0 2 1.5 4 3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M26 14h5.5c1.5 0 2.5 1.2 2.5 2.5c0 2-1.5 4-3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10c0-1 0.5-2.5 4-2.5s4 1.5 4 2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
-              <span class="p2v2-label">Scramble</span>
-              <svg class="p2v2-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div class="p2v2-modes" hidden>
-              <button class="p2v2-mode-btn" data-mode="stableford" type="button">Stableford</button>
-              <button class="p2v2-mode-btn" data-mode="stroke" type="button">Stroke Play</button>
-              <button class="p2v2-mode-btn" data-mode="match" type="button">Match Play</button>
-            </div>
-          </div>
-
-          <!-- Foursomes -->
-          <div class="p2v2-row" data-fmt="foursomes">
-            <button class="p2v2-fmt-btn" type="button">
-              <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="5" r="2.5"/><circle cx="17" cy="5" r="2.5"/><circle cx="12" cy="19" r="3"/><path d="M9.8 17.8 Q12 19 14.2 17.8" stroke-width="0.9"/><path d="M7 8 Q7 14 10.5 17.5" stroke-width="1.3"/><polyline points="9,16.5 10.5,17.5 10,15.8" stroke-width="1.3"/><path d="M17 8 Q17 14 13.5 17.5" stroke-width="1.3" stroke-dasharray="2.5 1.5"/></svg></span>
-              <span class="p2v2-label">Foursomes</span>
-              <svg class="p2v2-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div class="p2v2-modes" hidden>
-              <button class="p2v2-mode-btn" data-mode="stableford" type="button">Stableford</button>
-              <button class="p2v2-mode-btn" data-mode="stroke" type="button">Stroke Play</button>
-              <button class="p2v2-mode-btn" data-mode="match" type="button">Match Play</button>
-            </div>
-          </div>
-
-          <!-- Greensomes -->
-          <div class="p2v2-row" data-fmt="greensomes">
-            <button class="p2v2-fmt-btn" type="button">
-              <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="4.5" r="2.5"/><circle cx="17" cy="4.5" r="2.5"/><circle cx="8" cy="14" r="3"/><path d="M5.8 12.8 Q8 14 10.2 12.8" stroke-width="0.9"/><circle cx="16" cy="14" r="3" stroke="var(--gold)" stroke-width="2"/><path d="M13.8 12.8 Q16 14 18.2 12.8" stroke-width="0.9" stroke="var(--gold)"/><polyline points="14.5,14 15.5,15.3 17.8,12.5" stroke-width="1.5" stroke="var(--gold)"/><line x1="7" y1="7.5" x2="7.5" y2="10.5" stroke-width="1.2"/><line x1="17" y1="7.5" x2="16.5" y2="10.5" stroke-width="1.2"/></svg></span>
-              <span class="p2v2-label">Greensomes</span>
-              <svg class="p2v2-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <div class="p2v2-modes" hidden>
-              <button class="p2v2-mode-btn" data-mode="stableford" type="button">Stableford</button>
-              <button class="p2v2-mode-btn" data-mode="stroke" type="button">Stroke Play</button>
-              <button class="p2v2-mode-btn" data-mode="match" type="button">Match Play</button>
-            </div>
-          </div>
-
-        </div>
-
-        <!-- Team Events -->
-        <button class="cat-tile" id="cat-team" aria-expanded="false" aria-controls="cat-team-formats">
-          <span class="cat-tile-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="12" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="19.5" cy="14" r="3.5"/><path d="M2.2 12.8 Q4.5 14 6.8 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M9.7 12.8 Q12 14 14.3 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M17.2 12.8 Q19.5 14 21.8 12.8" stroke-width="0.9"/><path d="M2.2 18 L2.2 19.5 L14.3 19.5 L14.3 18" stroke-width="1.2" stroke="var(--gold)"/></svg>
-          </span>
-          <span class="cat-tile-text"><span class="cat-tile-label">Team Events</span><span class="cat-tile-sub">Best 2 · Group Scramble</span></span>
-          <svg class="cat-tile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
-        <div class="cat-formats" id="cat-team-formats" hidden>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="best2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="12" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="19.5" cy="14" r="3.5"/><path d="M2.2 12.8 Q4.5 14 6.8 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M9.7 12.8 Q12 14 14.3 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M17.2 12.8 Q19.5 14 21.8 12.8" stroke-width="0.9"/><text x="8.25" y="7.5" text-anchor="middle" font-size="5" font-weight="700" font-family="system-ui" fill="var(--gold)" stroke="none">2</text><path d="M2.2 18 L2.2 19.5 L14.3 19.5 L14.3 18" stroke-width="1.2" stroke="var(--gold)"/></svg>Best 2</button></div>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="groupscramble"><svg viewBox="0 0 36 28" width="24" height="19" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="18" cy="22" rx="16" ry="4.5" fill="currentColor" opacity="0.18"/><path d="M4 22c0 0 2-1 14-1s14 1 14 1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 22V14c0-5 2.5-9 8-9s8 4 8 9v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 14H4.5C3 14 2 15.2 2 16.5c0 2 1.5 4 3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M26 14h5.5c1.5 0 2.5 1.2 2.5 2.5c0 2-1.5 4-3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10c0-1 0.5-2.5 4-2.5s4 1.5 4 2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Group Scramble</button></div>
-        </div>
-
-        <!-- Tournament Mode -->
-        <button class="cat-tile cat-tile--tournament" id="cat-tournament">
-          <span class="cat-tile-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
-          </span>
-          <span class="cat-tile-text"><span class="cat-tile-label">Tournament Mode</span><span class="cat-tile-sub">Multiple Groups · Multiple Rounds</span></span>
-          <svg class="cat-tile-chevron cat-tile-chevron--go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
-        </button>
-
-        <!-- Handicap Calculator -->
-        <button class="cat-tile cat-tile--hcpcalc" id="cat-hcp-calc">
-          <span class="cat-tile-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2"/><rect x="8" y="5.5" width="8" height="4" rx="0.8"/><circle cx="9" cy="13" r="0.6" fill="currentColor"/><circle cx="12" cy="13" r="0.6" fill="currentColor"/><circle cx="15" cy="13" r="0.6" fill="currentColor"/><circle cx="9" cy="16" r="0.6" fill="currentColor"/><circle cx="12" cy="16" r="0.6" fill="currentColor"/><circle cx="15" cy="16" r="0.6" fill="currentColor"/><circle cx="9" cy="19" r="0.6" fill="currentColor"/><circle cx="12" cy="19" r="0.6" fill="currentColor"/><circle cx="15" cy="19" r="0.6" fill="currentColor"/></svg>
-          </span>
-          <span class="cat-tile-text"><span class="cat-tile-label">Handicap Calculator</span><span class="cat-tile-sub">Playing HCP · Allowance %</span></span>
-          <svg class="cat-tile-chevron cat-tile-chevron--go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
-        </button>
-
-      </div><!-- /cat-grid -->
-
-    </div>
+    <button type="button" class="home-wide is-dark" id="btn-home-tournament"><svg class="home-flag" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M6 4.500l12 3.500-12 4z" fill="#d9ff62"/></svg><span><b>Tournament</b><small>Start or join a multi-group event</small></span><svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
+    <button type="button" class="home-wide" id="btn-home-calc"><span><b>Handicap Calculator</b><small>Course and playing handicap</small></span><svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
   </div>
-
 </div>
+
+<!-- New round: the game list, then the setup steps. Filled in by js/setup.js -->
+<div id="screen-games" class="screen"></div>
+<div id="screen-setup" class="screen"></div>
+<div id="setup-sheet" class="su-shade"></div>
+<div id="rules-page" class="rules-page" role="dialog" aria-modal="true"></div>
 
 <!-- QR Scanner modal -->
 <!-- Join Competition confirmation modal -->
@@ -814,6 +627,7 @@
       </div>
       <button id="game-code-pill" class="gh-code" type="button" onclick="openLiveLeaderboard()" style="display:none;"></button>
       <span class="live-pill">LIVE</span>
+      <button id="btn-game-rules" class="info-btn is-lime" type="button" aria-label="Rules for this game">i</button>
     </div>
     <div class="gh-hole">
       <button id="btn-hole-pager" class="gh-hole-btn" type="button" aria-label="Choose or edit a hole">
@@ -1817,7 +1631,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261223e"></script>
+<script type="module" src="js/app.js?v=20261223f"></script>
 
 
 <!-- ══════════════════════════════════════════
