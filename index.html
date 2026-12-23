@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500;600;700;800&family=Lato:wght@300;400;700&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261223a">
+  <link rel="stylesheet" href="styles.css?v=20261223b">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -1462,10 +1462,10 @@
                  font-size:0.95rem;padding:0.85rem;">
           👤 Add Player
         </button>
-        <button class="btn btn-outline btn-full" id="btn-swap-friend-codes"
+        <button class="btn btn-outline btn-full" id="btn-friend-invite"
           style="border-color:var(--gold-border);color:var(--gold);font-weight:800;
                  font-size:0.95rem;padding:0.85rem;">
-          🔄 Swap Friend Codes
+          📲 Add Friend
         </button>
       </div>
     </div>
@@ -2077,7 +2077,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261223a"></script>
+<script type="module" src="js/app.js?v=20261223b"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -3450,6 +3450,66 @@
 </div>
 
 <!-- ── Share Players modal ──────────────────────────────────── -->
+<!-- ══════════════════════════════════════════
+     FRIEND INVITE MODAL — QR / share link / 6-char code
+     ══════════════════════════════════════════ -->
+<div id="modal-friend-invite" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="fi-title">
+  <div class="modal-box" style="max-width:360px;width:92%;text-align:center;">
+    <div class="modal-header" style="justify-content:space-between;">
+      <span class="modal-title" id="fi-title">📲 Add a Friend</span>
+      <button class="btn btn-ghost" id="btn-fi-close" style="font-size:1.2rem;" aria-label="Close">✕</button>
+    </div>
+    <div style="padding:0 1rem 1.25rem;">
+      <p style="font-size:0.85rem;color:var(--muted);margin:0 0 0.6rem;line-height:1.45;">
+        Let your friend scan this, send them the link, or read out the code.
+      </p>
+      <div id="fi-qr" aria-label="Friend invite QR code"
+        style="background:#fff;border-radius:12px;padding:10px;margin:0 auto 0.6rem;
+               width:240px;height:240px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#555;font-size:0.85rem;">
+        …
+      </div>
+      <div id="fi-code" style="font-size:2.4rem;font-weight:800;letter-spacing:0.18em;color:var(--gold);
+           line-height:1.1;min-height:2.7rem;font-family:'Plus Jakarta Sans',sans-serif;">······</div>
+      <div id="fi-expiry" style="font-size:0.8rem;color:var(--muted);min-height:1.1em;margin:0.2rem 0 0.75rem;"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin-bottom:0.4rem;">
+        <button id="btn-fi-share" class="btn btn-gold btn-full" style="font-weight:800;" disabled>Share link</button>
+        <button id="btn-fi-copy" class="btn btn-outline btn-full" style="font-weight:800;" disabled>Copy code</button>
+      </div>
+      <button id="btn-fi-new" class="btn btn-ghost btn-full" style="font-size:0.85rem;color:var(--muted);" disabled>Make a new code</button>
+      <div id="fi-status" style="font-size:0.82rem;color:var(--muted);min-height:1.2em;margin:0.25rem 0 0.5rem;"></div>
+
+      <div style="border-top:1px solid var(--border);margin:0.5rem 0 0.75rem;"></div>
+      <p style="font-size:0.85rem;color:var(--muted);margin:0 0 0.5rem;">Got a code from a friend?</p>
+      <div style="display:flex;gap:0.5rem;">
+        <input id="fi-enter-code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false"
+          inputmode="text" placeholder="K7P4QX" aria-label="Friend's invite code"
+          style="flex:1;min-width:0;background:var(--surface2);border:1.5px solid var(--gold-border);color:var(--text);
+                 border-radius:0.5rem;padding:0.55rem 0.6rem;font-size:1.35rem;font-weight:700;letter-spacing:0.18em;
+                 text-align:center;text-transform:uppercase;outline:none;box-sizing:border-box;">
+        <button id="btn-fi-enter" class="btn btn-gold" style="font-weight:800;padding:0 1rem;" disabled>Go</button>
+      </div>
+      <div id="fi-enter-status" style="font-size:0.82rem;color:var(--muted);min-height:1.2em;margin-top:0.4rem;"></div>
+
+      <button id="btn-fi-old-swap" class="btn btn-ghost btn-full" style="font-size:0.78rem;color:var(--muted);margin-top:0.5rem;">
+        Use an old 5-digit swap code instead
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ INVITE CONFIRM MODAL — shown for /f/CODE links and typed codes ══ -->
+<div id="modal-invite-confirm" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="ic-title">
+  <div class="modal-box" style="max-width:340px;width:92%;text-align:center;">
+    <div style="padding:1.25rem 1rem 1.25rem;">
+      <div style="font-size:2.2rem;line-height:1;margin-bottom:0.5rem;" aria-hidden="true">🤝</div>
+      <div id="ic-title" style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.15rem;line-height:1.35;margin-bottom:0.4rem;">…</div>
+      <div id="ic-sub" style="font-size:0.85rem;color:var(--muted);line-height:1.45;margin-bottom:1rem;min-height:1.2em;"></div>
+      <button id="btn-ic-accept" class="btn btn-gold btn-full" style="font-weight:800;margin-bottom:0.5rem;">Accept</button>
+      <button id="btn-ic-cancel" class="btn btn-ghost btn-full" style="font-weight:700;">Not now</button>
+    </div>
+  </div>
+</div>
+
 <!-- ══════════════════════════════════════════
      SWAP FRIEND CODES MODAL
      ══════════════════════════════════════════ -->
