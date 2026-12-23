@@ -33,7 +33,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261223b';
+const CACHE_NAME = 'leaderboard-v20261223c';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -69,11 +69,11 @@ const PASSTHROUGH_PREFIXES = [
 const ESSENTIAL_URLS = [
   '/',
   '/index.html',
-  '/styles.css?v=20261223b',
+  '/styles.css?v=20261223c',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261223b',
+  '/js/app.js?v=20261223c',
   '/js/cloud.js?v=20261223b',
-  '/scoring.js?v=20261223a',
+  '/scoring.js?v=20261223c',
   '/game.js?v=20260704l',
   '/db.js?v=20261128a',
   '/provider.js?v=20261223b',
