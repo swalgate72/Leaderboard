@@ -49,9 +49,9 @@ const oldRound = holes.reduce((s, h) => S.processHole(s, h), old);
 same(oldRound, play({ format: 'greensomes', teamScoringMode: 'stableford' }, holes, engine));
 same(S.editHole(oldRound, 0, holes[0]), oldRound);
 
-// Every other format matches the engine exactly
+// Formats without rules of their own match the engine exactly
 const four = [[4, 5, 5, 6], [3, 3, 4, 4], [5, 6, 5, 7], [4, 5, 4, 5]];
-for (const format of ['stableford', 'stroke', 'skins', 'itc', 'betterball', 'csm', 'best2', 'match', 'split6']) {
+for (const format of ['stableford', 'stroke', 'skins', 'betterball', 'best2', 'match', 'split6']) {
   const n = format === 'match' ? 2 : format === 'split6' ? 3 : 4;
   const cut = k => base[k].slice(0, n);
   const o = { format, names: cut('names'), handicapIndexes: cut('handicapIndexes'), playingHandicaps: cut('playingHandicaps'), matchHandicaps: cut('matchHandicaps') };
@@ -59,4 +59,35 @@ for (const format of ['stableford', 'stroke', 'skins', 'itc', 'betterball', 'csm
   const { rulesVersion: _, ...mine } = S.editHole(play(o, hs), 1, hs[2]);
   same(mine, engine.editHole(play(o, hs, engine), 1, hs[2]), format);
 }
+
+// Level handicaps from here on, so each gross score is also the net score
+const level = { handicapIndexes: [0, 0, 0, 0], playingHandicaps: [0, 0, 0, 0], matchHandicaps: [0, 0, 0, 0] };
+const asOld = s => { const { rulesVersion: _v, ...rest } = s; return rest; };
+
+// In the Chair: win, defend, tie for lowest while seated, others tie below, takeover
+const itc = { ...level, format: 'itc' };
+const chairHoles = [[5, 4, 5, 5], [5, 3, 4, 4], [4, 4, 5, 5], [4, 5, 4, 5], [4, 4, 5, 5], [3, 4, 4, 4]];
+const c = play(itc, chairHoles);
+same(c.log.map(e => e.newChair), [1, 1, 1, null, null, 0]);
+same(c.log.map(e => e.pointScoredBy), [null, 1, null, null, null, null]);
+same(c.pts, [0, 1, 0, 0]);
+assert.equal(c.chair, 0);
+const chairEdited = chairHoles.map((h, i) => (i === 0 ? [4, 5, 5, 5] : h));
+same(S.editHole(c, 0, chairEdited[0]), play(itc, chairEdited), 'chair edit = replay');
+const oldChair = chairHoles.reduce((s, h) => S.processHole(s, h), asOld(play(itc, [])));
+same(oldChair, play(itc, chairHoles, engine), 'chair rounds already started keep the old rule');
+
+// Combined Score Match Play: the lower combined net wins
+const csm = { ...level, format: 'csm', teamScoringMode: 'match' };
+const pairHoles = [[3, 8, 5, 7], [4, 3, 4, 4], [5, 5, 4, 6]];
+const m = play(csm, pairHoles);
+same(m.log.map(e => [e.totalA, e.totalB, e.result, e.matchAfter]), [[11, 12, 1, 1], [7, 8, 1, 2], [10, 10, 0, 2]]);
+assert.equal(m.matchScore, 2);
+const pairEdited = [[6, 8, 5, 7], ...pairHoles.slice(1)];
+same(S.editHole(m, 0, pairEdited[0]), play(csm, pairEdited), 'combined edit = replay');
+assert.equal(S.combinedScoreUsesNet(m), true);
+const byPoints = play({ ...csm, teamScoringMode: 'stableford' }, pairHoles);
+assert.equal(S.combinedScoreUsesNet(byPoints), false);
+same(asOld(byPoints), play({ ...csm, teamScoringMode: 'stableford' }, pairHoles, engine), 'Stableford choice still compares points');
+same(pairHoles.reduce((s, h) => S.processHole(s, h), asOld(play(csm, []))), play(csm, pairHoles, engine), 'old combined rounds unchanged');
 console.log('scoring tests passed');

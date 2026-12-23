@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223a';
+window.APP_BUILD = '20261223c';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -64,7 +64,8 @@ import {
   buildMultiGroupLeaderboard,
   texasTeamHandicap,
   gpsDistanceYards, buildSideCompResults,
-} from '../scoring.js?v=20261223a';
+  combinedScoreUsesNet,
+} from '../scoring.js?v=20261223c';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
 
 
@@ -3259,7 +3260,7 @@ const SOLO_FORMATS = [
 
 const TEAM_FORMATS = [
   { key: 'betterball', icon: '⛳', label: 'Better Ball',    desc: 'Pairs · best net score per pair competes' },
-  { key: 'csm',        icon: '📊', label: 'Combined Score', desc: 'Pairs · combined stableford · match play' },
+  { key: 'csm',        icon: '📊', label: 'Combined Score', desc: 'Pairs · both partners’ scores count' },
   { key: 'foursomes',  icon: '🤝', label: 'Foursomes Match Play', desc: 'Pairs · alternate shots, one ball · combined handicap (50% of pair total)' },
   { key: 'greensomes', icon: '🤝', label: 'Greensomes Match Play', desc: 'Pairs · both drive, then alternate · combined handicap (60/40 split)' },
   { key: 'best2',        icon: '🥇', label: 'Best 2',           desc: 'Best 2 stableford scores per group · groups vs groups' },
@@ -9791,7 +9792,7 @@ function _renderAmendScorecard() {
           const won = result > 0;
           const halved = result === 0;
           if (fmt === 'betterball') return { score: e.bbA?.net, label: 'net', won, halved };
-          if (fmt === 'csm')        return { score: e.totalA,  label: 'pts', won, halved };
+          if (fmt === 'csm')        return { score: e.totalA,  label: combinedScoreUsesNet(gameState) ? 'net' : 'pts', won, halved };
           // foursomes/greensomes
           const net = e.nets?.[0] ?? e.grosses?.[0];
           return { score: net, label: 'net', won, halved };
@@ -9822,7 +9823,7 @@ function _renderAmendScorecard() {
           const won = result < 0; // pair B wins when result < 0
           const halved = result === 0;
           if (fmt === 'betterball') return { score: e.bbB?.net, label: 'net', won, halved };
-          if (fmt === 'csm')        return { score: e.totalB,  label: 'pts', won, halved };
+          if (fmt === 'csm')        return { score: e.totalB,  label: combinedScoreUsesNet(gameState) ? 'net' : 'pts', won, halved };
           const net = e.nets?.[1] ?? e.grosses?.[1];
           return { score: net, label: 'net', won, halved };
         },
@@ -11155,7 +11156,7 @@ function buildMatchLeaderboard(state) {
     : (state.names[1] ?? 'Player 2');
 
   // Score column label per format
-  const scoreLabel = isCSM ? 'Pts' : 'Net';
+  const scoreLabel = isCSM && !combinedScoreUsesNet(state) ? 'Pts' : 'Net';
 
   // Show names row in the HTML shell
   const namesRow = document.getElementById('leaderboard-names-row');
@@ -11750,7 +11751,7 @@ function _buildPairPlayersHtml(gs, s) {
       .ph-tbl td{padding:.5rem .15rem;border-bottom:1px solid var(--border);}
       .ph-tbl .ph-h{font-weight:800;color:var(--muted2);}
     </style>
-    <table class="ph-tbl"><thead><tr><th>Hole</th><th>Par</th><th>SI</th><th>Gross<br>${_esc(shortName(names[i0] ?? ''))} | ${_esc(shortName(names[i1] ?? ''))}</th><th>Net</th><th>${isCsm ? 'Pts' : 'Best'}</th><th>Hole</th></tr></thead>
+    <table class="ph-tbl"><thead><tr><th>Hole</th><th>Par</th><th>SI</th><th>Gross<br>${_esc(shortName(names[i0] ?? ''))} | ${_esc(shortName(names[i1] ?? ''))}</th><th>Net</th><th>${!isCsm ? 'Best' : combinedScoreUsesNet(gs) ? 'Pair' : 'Pts'}</th><th>Hole</th></tr></thead>
     <tbody>${rows}<tr style="border-top:2px solid var(--border2);font-weight:800;"><td class="ph-h">Tot</td><td></td><td></td><td></td><td></td><td>${isCsm ? tP : tB}</td><td></td></tr></tbody></table>
     <div style="margin-top:.9rem;padding:.7rem .9rem;border:1px solid var(--border);border-radius:10px;color:var(--muted2);display:flex;flex-direction:column;gap:.25rem;">
       <div>Won <b>${won}</b> · Halved <b>${halved}</b> · Lost <b>${lost}</b></div>
@@ -11975,6 +11976,8 @@ function flashHoleResult(holeIdx) {
     if (entry.pointScoredBy !== null && entry.pointScoredBy !== undefined) {
       msg = `<span style="color:${pHex(entry.pointScoredBy)};font-weight:700;">${shortName(gameState.names[entry.pointScoredBy])} scores! 🪑 +1</span>`;
       bg = 'rgba(212,168,67,0.07)'; border = 'rgba(212,168,67,0.25)';
+    } else if (entry.newChair != null && entry.newChair === entry.prevChair) {
+      msg = `<span style="color:${pHex(entry.newChair)};font-weight:700;">Tied — ${shortName(gameState.names[entry.newChair])} keeps the chair 🪑</span>`;
     } else if (entry.newChair !== null && entry.newChair !== undefined) {
       msg = `<span style="color:${pHex(entry.newChair)};font-weight:700;">${shortName(gameState.names[entry.newChair])} takes the chair 🪑</span>`;
     } else {
@@ -17139,7 +17142,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223a';
+const APP_BUILD = '20261223c';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -17423,6 +17426,18 @@ document.getElementById('btn-hole-edit-confirm')?.addEventListener('click', asyn
     const newM = rebuiltState.matchScore ?? 0;
     if (oldM !== newM) {
       diffLines.push(`<div>Match score: ${oldM > 0 ? '+' : ''}${oldM} -> ${newM > 0 ? '+' : ''}${newM}</div>`);
+    }
+  }
+
+  if (isITC) {
+    gameState.names.forEach((name, pi) => {
+      const oldP = gameState.pts?.[pi] ?? 0;
+      const newP = rebuiltState.pts?.[pi] ?? 0;
+      if (oldP !== newP) diffLines.push(`<div>${name}: ${oldP} -> ${newP} pts</div>`);
+    });
+    const chairName = s => (s.chair != null ? s.names[s.chair] : 'Empty');
+    if (chairName(gameState) !== chairName(rebuiltState)) {
+      diffLines.push(`<div>Chair: ${chairName(gameState)} -> ${chairName(rebuiltState)}</div>`);
     }
   }
 
@@ -19366,6 +19381,8 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
           if (ti >= 0) setup.teeIdx = ti;
         }
         setup.scoring   = tournRecord?.format ?? 'stableford';
+        // Tournaments offer Combined Score as Stableford only
+        if (setup.scoring === 'csm') setup.teamScoringMode = 'stableford';
         setup.holes     = 18;
         setup.numGroups  = 1;
         setup.numPlayers = selectedPlayers.length;

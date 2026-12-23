@@ -21,7 +21,9 @@ export {
 // Stamped on every new round, so a round always keeps the rules it started with.
 //   (none) — rounds started before build 20261223a
 //   1      — Greensomes pair handicap is 60% of the lower + 40% of the higher
-export const RULES_VERSION = 1;
+//   2      — In the Chair: a seated player who ties for the lowest net keeps the chair
+//            Combined Score Match Play: the lower combined net wins the hole
+export const RULES_VERSION = 2;
 
 export function buildInitialState(opts) {
   return { ...engine.buildInitialState(opts), rulesVersion: RULES_VERSION };
@@ -48,8 +50,45 @@ function withRules(state, run) {
   return { ...out, format: state.format, matchHandicaps: state.matchHandicaps };
 }
 
+// True when a Combined Score round compares net totals rather than Stableford points.
+export function combinedScoreUsesNet(state) {
+  return state?.format === 'csm' && state.teamScoringMode === 'match' && (state.rulesVersion ?? 0) >= 2;
+}
+
+// Re-score a round's log under the version 2 rules. The engine has already worked out
+// strokes and nets for each hole; only who wins the hole, and what follows, changes.
+function applyVersion2Rules(state) {
+  if (combinedScoreUsesNet(state)) {
+    let matchScore = 0;
+    const log = state.log.map(e => {
+      const totalA = e.nets[0] + e.nets[1];
+      const totalB = e.nets[2] + e.nets[3];
+      const result = Math.sign(totalB - totalA);
+      matchScore += result;
+      return { ...e, totalA, totalB, result, matchAfter: matchScore };
+    });
+    return { ...state, log, matchScore };
+  }
+  if (state.format === 'itc' && (state.rulesVersion ?? 0) >= 2) {
+    let chair = null;
+    let pts   = state.names.map(() => 0);
+    const log = state.log.map(e => {
+      const hole = engine.itcProcessHole({ chair, grosses: e.grosses, extras: e.extras });
+      if (hole.winner === -1 && chair !== null) {
+        const nets = e.grosses.map((g, i) => g - e.extras[i]);
+        if (nets[chair] === Math.min(...nets)) hole.newChair = chair;
+      }
+      if (hole.pointScoredBy !== null) pts = pts.map((p, i) => (i === hole.pointScoredBy ? p + 1 : p));
+      chair = hole.newChair;
+      return { ...e, ...hole, ptsAfter: pts };
+    });
+    return { ...state, log, chair, pts };
+  }
+  return state;
+}
+
 export function processHole(state, grosses) {
-  return withRules(state, s => engine.processHole(s, grosses));
+  return applyVersion2Rules(withRules(state, s => engine.processHole(s, grosses)));
 }
 
 // The engine rebuilds a round from its log after an edit but does not zero these
@@ -67,5 +106,5 @@ function zeroTeamTotals(state) {
 
 export function editHole(state, holeIdx, newGrosses) {
   if (!state.log?.[holeIdx]) return state;
-  return withRules(state, s => engine.editHole(zeroTeamTotals(s), holeIdx, newGrosses));
+  return applyVersion2Rules(withRules(state, s => engine.editHole(zeroTeamTotals(s), holeIdx, newGrosses)));
 }
