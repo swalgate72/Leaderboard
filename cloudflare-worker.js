@@ -343,7 +343,11 @@ export default {
       return handleScoresGet(path.split('/')[2].toUpperCase(), env);
     }
 
+    // ── Tournaments, from build 20261223p on (see TOURNAMENTS 2) ──
+    if (path === '/t' || path.startsWith('/t/')) return handleT2(request, env, method, path);
+
     // ── Tournament routes ─────────────────────────────────────────
+    // Older tournaments only. Kept so ones already running still open.
 
     // POST /tournament — create a new tournament
     if (method === 'POST' && path === '/tournament') {
@@ -1174,6 +1178,256 @@ async function handleRosterAddPlayer(code, request, env) {
   const ttlRemaining = Math.max(1, Math.floor((record.expiresAt - Date.now()) / 1000) + GRACE_SECS);
   await env.GAMES.put('roster:' + code, JSON.stringify(updatedRoster), { expirationTtl: ttlRemaining });
   return json({ ok: true, playerId: newPlayer.playerId, name: newPlayer.name }, 201);
+}
+
+// ================================================================
+// TOURNAMENTS 2
+// ================================================================
+// KV only (binding GAMES), all under their own keys, so older tournaments are untouched:
+//   t2:<CODE>                      the tournament, its rounds and groups
+//   t2:<CODE>:players              players, saved by the organiser
+//   t2:<CODE>:joined               { [playerId]: { at, name?, hcp? } } — who has opened the link.
+//                                  name and hcp only for someone the organiser had not listed
+//   t2:<CODE>:claim:<round>:<group>  which phone is scoring a group
+//   t2:<CODE>:card:<round>:<group>   that group's scores
+//   t2:<CODE>:closed:<round>       every card, frozen when the round was closed
+// The order, countback and handicap changes are worked out in the app (js/standings.js).
+// The organiser's secret and each scorer's id are stored only as SHA-256.
+
+const T2_TTL        = 400 * 24 * 3600;
+const T2_MAX_BODY   = 200 * 1024;
+const T2_MAX_CARD   = 60 * 1024;
+const T2_MAX_PEOPLE = 144;
+const T2_MAX_ROUNDS = 12;
+const T2_ID         = /^P-[a-z0-9]{8}$/;
+const T2_GROUP      = /^g\d{1,2}$/;
+
+const t2fail = (code, message, status = 400, extra = {}) => json({ error: message, code, ...extra }, status);
+const t2get  = (env, key) => env.GAMES.get('t2:' + key, { type: 'json' });
+const t2put  = (env, key, value) => env.GAMES.put('t2:' + key, JSON.stringify(value), { expirationTtl: T2_TTL });
+const t2text = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').trim().slice(0, max);
+const t2hcp  = v => (Number.isFinite(Number(v)) ? Math.min(54, Math.max(-10, Math.round(Number(v) * 10) / 10)) : 0);
+const t2same = name => t2text(name, 40).toLowerCase().replace(/\s+/g, ' ');
+
+async function t2body(request, max) {
+  const text = await request.text();
+  if (text.length > max) return null;
+  try { const b = JSON.parse(text); return b && typeof b === 'object' && !Array.isArray(b) ? b : null; } catch { return null; }
+}
+
+function t2players(list) {
+  if (!Array.isArray(list) || list.length > T2_MAX_PEOPLE) return null;
+  const seen = new Set(), out = [];
+  for (const p of list) {
+    const name = t2text(p?.name, 40);
+    if (!T2_ID.test(p?.id ?? '') || !name || seen.has(p.id)) return null;
+    seen.add(p.id);
+    out.push({ id: p.id, name, hcp: t2hcp(p.hcp), adj: t2hcp(p.adj ?? p.hcp), from: Math.max(1, parseInt(p.from, 10) || 1),
+      ...(Array.isArray(p.changes) ? { changes: p.changes.slice(-T2_MAX_ROUNDS * 2).map(c => ({ n: parseInt(c?.n, 10) || 0, before: t2hcp(c?.before), after: t2hcp(c?.after), auto: !!c?.auto })) } : {}) });
+  }
+  return out;
+}
+
+function t2rounds(list) {
+  if (!Array.isArray(list) || !list.length || list.length > T2_MAX_ROUNDS) return null;
+  const out = [];
+  for (const [i, r] of list.entries()) {
+    const groups = Array.isArray(r?.groups) ? r.groups : [], placed = new Set(), ids = new Set();
+    if (groups.length > T2_MAX_PEOPLE / 2) return null;
+    for (const g of groups) {
+      if (!T2_GROUP.test(g?.id ?? '') || ids.has(g.id) || !Array.isArray(g.players) || g.players.length > 4) return null;
+      ids.add(g.id);
+      for (const p of g.players) { if (!T2_ID.test(p) || placed.has(p)) return null; placed.add(p); }
+    }
+    const c = r.course, tee = c?.tee;
+    const nums = a => (Array.isArray(a) && a.length <= 18 ? a.map(n => Number(n) || 0) : []);
+    out.push({
+      n: i + 1, status: r.status === 'closed' ? 'closed' : 'open',
+      holes: ['front9', 'back9'].includes(r.holes) ? r.holes : 18, date: /^\d{4}-\d\d-\d\d$/.test(r.date ?? '') ? r.date : null,
+      course: c && tee ? { id: t2text(c.id, 80), name: t2text(c.name, 80), tee: { name: t2text(tee.name, 40), par: nums(tee.par), si: nums(tee.si), courseRating: Number(tee.courseRating) || null, slopeRating: Number(tee.slopeRating) || null } } : null,
+      groups: groups.map(g => ({ id: g.id, time: /^\d\d:\d\d$/.test(g.time ?? '') ? g.time : '', players: g.players })),
+      ...(r.closedAt ? { closedAt: Number(r.closedAt) || 0 } : {}),
+    });
+  }
+  return out;
+}
+
+function t2settings(s) {
+  if (!s || typeof s !== 'object' || !/^[a-z0-9]{2,20}$/.test(s.game ?? '')) return null;
+  const holes = a => (Array.isArray(a) ? [...new Set(a.map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 18))] : []);
+  const pick = (v, ok, other) => (ok.includes(v) ? v : other);
+  const num  = (v, lo, hi) => (v == null || !Number.isFinite(Number(v)) ? null : Math.min(hi, Math.max(lo, Math.round(Number(v)))));
+  return {
+    game: s.game, mode: pick(s.mode, ['stableford', 'stroke'], null), size: num(s.size, 2, 4) ?? 4,
+    pct: num(s.pct, 0, 100) ?? 100, basis: pick(s.basis, ['course', 'index'], 'course'), method: pick(s.method, ['average', 'weighted'], 'average'),
+    count: num(s.count, 1, 2) ?? 1, minDrives: num(s.minDrives, 1, 9), relief: pick(s.relief, ['club1', 'club2', 'card'], 'club1'),
+    drives: num(s.drives, 1, 9), drives3: num(s.drives3, 1, 9),
+    change: pick(s.change, ['off', 'hand', 'auto'], 'off'), ties: pick(s.ties, ['countback', 'share'], 'countback'), lock: pick(s.lock, ['closed', 'finished'], 'closed'),
+    ld: holes(s.ld), ntp: holes(s.ntp),
+  };
+}
+
+// What the organiser can set, checked. Only the fields that were sent.
+function t2fields(b) {
+  const out = {};
+  if ('name' in b) { out.name = t2text(b.name, 60); if (!out.name) return null; }
+  if ('desc' in b) out.desc = t2text(b.desc, 300);
+  ['starts', 'ends'].forEach(k => { if (k in b) out[k] = /^\d{4}-\d\d-\d\d$/.test(b[k] ?? '') ? b[k] : null; });
+  if ('organiser' in b) out.organiser = t2text(b.organiser, 40);
+  if ('settings' in b) { out.settings = t2settings(b.settings); if (!out.settings) return null; }
+  if ('rounds' in b) { out.rounds = t2rounds(b.rounds); if (!out.rounds) return null; }
+  if ('status' in b) out.status = b.status === 'finished' ? 'finished' : 'open';
+  return out;
+}
+
+const t2strip = card => { const { state: _s, scorerHash: _h, ...rest } = card; return rest; };
+
+async function t2cards(env, code, t, n, keepAll = false) {
+  const r = t.rounds.find(x => x.n === n), out = {};
+  await Promise.all((r?.groups ?? []).map(async g => {
+    const c = await t2get(env, `${code}:card:${n}:${g.id}`);
+    if (c) out[g.id] = keepAll ? c : t2strip(c);
+  }));
+  return out;
+}
+const t2frozen = (t, r) => r.status === 'closed' && (t.settings.lock === 'closed' || t.status === 'finished');
+
+// Everything a phone needs to draw the tournament, in one answer
+async function t2live(env, code, t) {
+  const { organiserHash: _o, ...safe } = t;
+  const [saved, joined] = await Promise.all([t2get(env, code + ':players'), t2get(env, code + ':joined')]);
+  const players = saved ?? [], known = new Set(players.map(p => p.id)), scores = {}, claims = {};
+  const added = Object.entries(joined ?? {}).filter(([id, j]) => j.name && !known.has(id)).map(([id, j]) => ({ id, name: j.name, hcp: j.hcp, adj: j.hcp, from: j.from ?? 1, added: true }));
+  await Promise.all(t.rounds.map(async r => {
+    if (t2frozen(t, r)) { scores[r.n] = (await t2get(env, `${code}:closed:${r.n}`)) ?? await t2cards(env, code, t, r.n); return; }
+    scores[r.n] = await t2cards(env, code, t, r.n);
+    if (r.status === 'closed') return;
+    claims[r.n] = {};
+    await Promise.all(r.groups.map(async g => {
+      const c = await t2get(env, `${code}:claim:${r.n}:${g.id}`);
+      if (c) claims[r.n][g.id] = { name: c.name, at: c.at };
+    }));
+  }));
+  return { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, at: Date.now() };
+}
+
+async function handleT2(request, env, method, path) {
+  if (!env.GAMES) return t2fail('not_configured', 'Tournaments are not set up on the server', 503);
+  const [, , rawCode, what, a, b, extra] = path.split('/');
+  if (extra != null) return err('Not found', 404);
+
+  if (!rawCode) {
+    if (method !== 'POST') return err('Not found', 404);
+    const body = await t2body(request, T2_MAX_BODY);
+    const f = body && t2fields(body), players = body && t2players(body.players ?? []);
+    if (!f?.name || !f.settings || !f.rounds || !players) return t2fail('invalid', 'Some tournament details are missing or not valid');
+    if (!/^[0-9a-f]{64}$/.test(body.organiserHash ?? '')) return t2fail('invalid', 'organiserHash required');
+    let code = null;
+    for (let i = 0; i < 6 && !code; i++) {
+      const c = makeCode(6);
+      const used = await Promise.all(['t2:', 'tourn:', 'game:'].map(k => env.GAMES.get(k + c)));
+      if (!used.some(Boolean)) code = c;
+    }
+    if (!code) return t2fail('busy', 'Could not make a code. Try again.', 503);
+    const t = { desc: '', starts: null, ends: null, organiser: '', ...f, v: 2, code, status: 'open', organiserHash: body.organiserHash, createdAt: Date.now() };
+    await Promise.all([t2put(env, code, t), t2put(env, code + ':players', players)]);
+    return json({ code }, 201);
+  }
+
+  const code = decodeURIComponent(rawCode).toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return t2fail('not_found', 'That code did not work', 404);
+  const t = await t2get(env, code);
+  if (!t) return t2fail('not_found', 'That code did not work', 404);
+
+  if (!what && method === 'GET') return json(await t2live(env, code, t));
+
+  // ── Organiser ─────────────────────────────────────────────────
+  if (what === 'organiser' && method === 'GET') return await isOrganiser(request, t) ? json({ ok: true }) : t2fail('not_organiser', 'This link is not for an organiser of this tournament', 401);
+  if (!what && method === 'PUT') {
+    if (!await isOrganiser(request, t)) return t2fail('not_organiser', 'Only an organiser can change this', 401);
+    const body = await t2body(request, T2_MAX_BODY), f = body && t2fields(body), players = body?.players ? t2players(body.players) : null;
+    if (!f || (body.players && !players)) return t2fail('invalid', 'Those changes are not valid');
+    const next = { ...t, ...f, updatedAt: Date.now() }, closing = next.rounds.filter(r => r.status === 'closed');
+    // Freeze the cards of a round as it closes, and of every closed round when the tournament finishes
+    await Promise.all(closing.filter(r => t2frozen(next, r) && !(t.rounds[r.n - 1] && t2frozen(t, t.rounds[r.n - 1])))
+      .map(async r => t2put(env, `${code}:closed:${r.n}`, await t2cards(env, code, next, r.n))));
+    if (players) {
+      await t2put(env, code + ':players', players);
+      // Someone who joined by the link and was then taken out must not come back
+      const gone = Array.isArray(body.removed) ? body.removed : [];
+      if (gone.length) {
+        const joined = (await t2get(env, code + ':joined')) ?? {};
+        gone.forEach(id => { delete joined[id]; });
+        await t2put(env, code + ':joined', joined);
+      }
+    }
+    await t2put(env, code, next);
+    // Answered from what was just saved: a fresh read could still be the old copy
+    const live = await t2live(env, code, next);
+    if (players) live.players = [...players, ...live.players.filter(p => p.added && !players.some(x => x.id === p.id) && !(body.removed ?? []).includes(p.id))];
+    return json(live);
+  }
+
+  // ── Joining: safe to repeat, and never adds the same person twice ──
+  if (what === 'join' && method === 'POST') {
+    const body = await t2body(request, 2000);
+    if (!body || !T2_ID.test(body.id ?? '')) return t2fail('invalid', 'Could not join. Try again.');
+    if (t.status === 'finished') return t2fail('finished', 'This tournament has finished', 409);
+    const players = (await t2get(env, code + ':players')) ?? [], joined = (await t2get(env, code + ':joined')) ?? {};
+    let id = body.id;
+    if (!players.some(p => p.id === id)) {
+      const name = t2text(body.name, 40);
+      if (!name) return t2fail('invalid', 'Enter your name');
+      const clash = players.find(p => t2same(p.name) === t2same(name))?.id ?? Object.keys(joined).find(k => k !== id && joined[k].name && t2same(joined[k].name) === t2same(name));
+      if (clash) id = clash;
+      else {
+        if (players.length + Object.keys(joined).length >= T2_MAX_PEOPLE && !joined[id]) return t2fail('full', 'This tournament is full', 409);
+        const from = t.rounds.find(r => r.status !== 'closed')?.n ?? 1;
+        joined[id] = { ...joined[id], name, hcp: t2hcp(body.hcp), from };
+      }
+    }
+    joined[id] = { ...joined[id], at: joined[id]?.at ?? Date.now() };
+    await t2put(env, code + ':joined', joined);
+    return json({ id });
+  }
+
+  // ── Scoring ───────────────────────────────────────────────────
+  const n = parseInt(a, 10), round = t.rounds.find(r => r.n === n), group = round?.groups.find(g => g.id === b);
+  if (['claim', 'card'].includes(what) && !group) return t2fail('no_group', 'That group is not in this round any more', 404);
+  const claimKey = `${code}:claim:${a}:${b}`, cardKey = `${code}:card:${a}:${b}`;
+
+  if (what === 'claim' && (method === 'POST' || method === 'DELETE')) {
+    const body = await t2body(request, 2000), key = body && await sha256Hex(t2text(body.scorer, 80));
+    if (!body?.scorer) return t2fail('invalid', 'scorer required');
+    const held = await t2get(env, claimKey);
+    if (method === 'DELETE') {
+      if (held?.hash === key) await env.GAMES.delete('t2:' + claimKey);
+      if (body.wipe && held?.hash === key && round.status !== 'closed') await env.GAMES.delete('t2:' + cardKey);
+      return json({ ok: true });
+    }
+    if (t2frozen(t, round)) return t2fail('closed', `Round ${n} is closed`, 409);
+    if (held && held.hash !== key && !body.force) return t2fail('taken', `${held.name || 'Someone'} is already scoring this group`, 409, { name: held.name });
+    await t2put(env, claimKey, { hash: key, name: t2text(body.name, 40), at: Date.now() });
+    return json({ ok: true });
+  }
+
+  if (what === 'card' && method === 'GET') {
+    const card = await t2get(env, cardKey);
+    if (!card) return t2fail('no_card', 'No scores yet', 404);
+    const { scorerHash: _h, ...rest } = card;
+    return json(rest);
+  }
+  if (what === 'card' && method === 'PUT') {
+    const body = await t2body(request, T2_MAX_CARD), card = body?.card;
+    if (!body?.scorer || !card || !Array.isArray(card.units) || card.units.length > 4) return t2fail('invalid', 'Those scores are not valid');
+    if (t2frozen(t, round)) return t2fail('closed', `Round ${n} is closed, so its scores can’t change`, 409);
+    const held = await t2get(env, claimKey), key = await sha256Hex(t2text(body.scorer, 80));
+    if (held && held.hash !== key) return t2fail('taken', `${held.name || 'Someone else'} is now scoring this group`, 409, { name: held.name });
+    const { units, players, thru, count, ld, ntp, sent, state } = card;
+    await t2put(env, cardKey, { units, players, thru, count, ld, ntp, sent: !!sent, state, at: Date.now(), by: t2text(body.name, 40), scorerHash: key });
+    return json({ ok: true });
+  }
+  return err('Not found', 404);
 }
 
 // ================================================================

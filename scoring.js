@@ -451,8 +451,40 @@ export function buildScorecardRows(state) {
 }
 
 export function processHole(state, grosses) {
-  if (OWN_SCORING[state.format]) return addOwnHole(state, grosses);
-  return applyRules(withRules(state, s => engine.processHole(s, grosses)));
+  if (OWN_SCORING[state.format]) return numberHoles(addOwnHole(state, grosses));
+  return numberHoles(applyRules(withRules(state, s => engine.processHole(s, grosses))));
+}
+
+// ── Starting on another hole ─────────────────────────────────────
+// A group that starts on hole 10 plays 10 to 18, then 1 to 9. par, si and log are in the
+// order of play; holeShift says how far that is from the order on the card.
+export const holeNo = (state, i) => (state?.holeOffset ?? 0) + ((i + (state?.holeShift ?? 0)) % (state?.numHoles ?? 18)) + 1;
+// The other way round: where a hole on the card comes in the order of play
+export const holeIndex = (state, n) => {
+  const count = state?.numHoles ?? 18;
+  const at = n - 1 - (state?.holeOffset ?? 0);
+  return at < 0 || at >= count ? -1 : (at - (state?.holeShift ?? 0) + count) % count;
+};
+// Move a list from card order to the order of play
+export const fromHole = (list, shift) => (shift ? [...list.slice(shift), ...list.slice(0, shift)] : list);
+
+function numberHoles(state) {
+  if (state.holeShift) state.log.forEach((e, i) => { e.h1 = holeNo(state, i); });
+  return state;
+}
+
+// A finished round, put back into the order on the card. The totals don't change.
+export function toCardOrder(state) {
+  const shift = state.holeShift ?? 0, count = state.numHoles ?? 18;
+  if (!shift || state.log?.length !== count) return state;
+  const back = list => fromHole(list, count - shift), log = back(state.log);
+  const out = editHole({ ...state, holeShift: 0, par: back(state.par), si: back(state.si), log }, 0, log[0].grosses);
+  out.log.forEach((e, i) => {
+    e.h1 = holeNo(out, i);
+    ['pickups', 'pairPickups', 'edited'].forEach(k => { if (log[i][k]) e[k] = log[i][k]; });
+  });
+  out.hole = state.hole;
+  return out;
 }
 
 // The engine rebuilds a round from its log after an edit but does not zero these
@@ -470,8 +502,8 @@ function zeroTeamTotals(state) {
 
 export function editHole(state, holeIdx, newGrosses) {
   if (!state.log?.[holeIdx]) return state;
-  if (OWN_SCORING[state.format]) return editOwnHole(state, holeIdx, newGrosses);
-  return applyRules(withRules(state, s => engine.editHole(zeroTeamTotals(s), holeIdx, newGrosses)));
+  if (OWN_SCORING[state.format]) return numberHoles(editOwnHole(state, holeIdx, newGrosses));
+  return numberHoles(applyRules(withRules(state, s => engine.editHole(zeroTeamTotals(s), holeIdx, newGrosses))));
 }
 
 // ================================================================

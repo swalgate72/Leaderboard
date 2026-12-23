@@ -14,7 +14,7 @@
 import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
   usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed,
-  combinedScoreUsesNet, best2Counting, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState,
+  combinedScoreUsesNet, best2Counting, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState, holeIndex,
 } from '../scoring.js?v=20261223n';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -276,10 +276,11 @@ export function boardModel(gs, names) {
   if (!view) return null;
   const log = gs.log ?? [], total = gs.numHoles ?? 18, offset = gs.holeOffset ?? 0;
 
-  const holes = Array.from({ length: total }, (_, i) => {
-    const e = log[i];
+  // Always in card order, wherever the round started. i is the hole's place in the order of play.
+  const holes = Array.from({ length: total }, (_, at) => {
+    const n = offset + at + 1, i = holeIndex(gs, n), e = log[i];
     return {
-      i, n: offset + i + 1, par: gs.par?.[i], si: gs.si?.[i],
+      i, n, par: gs.par?.[i], si: gs.si?.[i],
       played: !!e, current: i === log.length, edited: !!e?.edited,
       cells: view.cols.map(c => (e ? view.cell(e, c.key?.player ?? c.key?.side ?? view.cols.indexOf(c), i) : null)),
       right: e && view.right ? view.right.cell(e, i) : '',
