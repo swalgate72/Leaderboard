@@ -5,18 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Leaderboard – Live Scores</title>
   <meta name="description" content="Live golf leaderboard">
+  <meta name="theme-color" content="#06281b">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg:          #0f1923;
-      --surface:     #1a2535;
-      --surface2:    #243045;
-      --gold:        #d4a843;
-      --gold-border: rgba(212,168,67,0.35);
-      --text:        #f0f4f8;
-      --muted:       #a0aec0;
-      --green:       #48bb78;
-      --red:         #e53e3e;
-      --radius:      0.75rem;
+      --bg:          #eef3ef;
+      --surface:     #fff;
+      --surface2:    #f4fff1;
+      --gold:        #067a45;
+      --gold-border: #cbd8cf;
+      --text:        #092e1d;
+      --muted:       #52665a;
+      --green:       #067a45;
+      --red:         #a3271c;
+      --radius:      1.1rem;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -24,38 +27,36 @@
     body {
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       min-height: 100dvh;
       padding: 0 0 2rem;
     }
 
     /* ── Header ── */
     .header {
-      background: var(--surface);
-      border-bottom: 1px solid var(--gold-border);
-      padding: 1rem 1.25rem 0.85rem;
+      background: linear-gradient(135deg, #06281b, #075c39 60%, #0a7a49);
+      padding: calc(0.95rem + env(safe-area-inset-top, 0px)) 1rem 0.95rem;
       position: sticky;
       top: 0;
       z-index: 10;
     }
     .header-title {
       font-size: 1.5rem;
-      font-weight: 800;
+      font-weight: 900;
+      letter-spacing: -0.05em;
       color: #fff;
-      line-height: 1.2;
+      line-height: 1.15;
       margin-bottom: 0.15rem;
     }
     .header-format {
       font-size: 0.82rem;
       font-weight: 600;
-      color: var(--gold);
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
+      color: #d9ff62;
       margin-bottom: 0.2rem;
     }
     .header-meta {
       font-size: 0.78rem;
-      color: var(--muted);
+      color: #c8e8d5;
       margin-bottom: 0.75rem;
     }
     .header-btns {
@@ -63,11 +64,13 @@
       gap: 0.5rem;
     }
     .refresh-btn {
-      background: none;
-      border: 1px solid var(--gold-border);
-      color: var(--gold);
-      border-radius: 0.5rem;
-      padding: 0.35rem 0.7rem;
+      background: rgba(255,255,255,0.14);
+      border: 0;
+      color: #fff;
+      font: inherit;
+      font-weight: 800;
+      border-radius: 999px;
+      padding: 0.5rem 0.85rem;
       font-size: 0.8rem;
       cursor: pointer;
       white-space: nowrap;
@@ -81,7 +84,7 @@
       font-size: 0.75rem;
       color: var(--muted);
       padding: 0.4rem 1rem;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
+      border-bottom: 1px solid #dce6de;
     }
     .status-bar .dot {
       display: inline-block;
@@ -127,9 +130,10 @@
     .code-input::placeholder { color: var(--muted); font-weight: 400; letter-spacing: 0; font-size: 1rem; }
     .code-input:focus { border-color: var(--gold); }
     .btn-go {
-      background: var(--gold);
-      color: #000;
-      font-weight: 700;
+      background: #07351f;
+      color: #fff;
+      font-family: inherit;
+      font-weight: 800;
       border: none;
       border-radius: 0.6rem;
       padding: 0.7rem 2rem;
@@ -169,14 +173,16 @@
       flex-shrink: 0;
     }
     .round-tab.active {
-      background: var(--gold);
-      color: #000;
-      font-weight: 700;
+      background: #07351f;
+      color: #fff;
+      font-weight: 800;
       border-color: transparent;
     }
 
     /* ── Leaderboard table ── */
     .lb-wrap { padding: 0.75rem 1rem; }
+    .lb-wrap .lb-table { background: #fff; border: 1px solid #dce6de; border-radius: 18px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
+    .lb-table th, .lb-table td { border-bottom: 1px solid #dce6de; }
 
     .lb-table {
       width: 100%;
@@ -191,16 +197,16 @@
       text-transform: uppercase;
       letter-spacing: 0.05em;
       padding: 0.4rem 0.5rem;
-      border-bottom: 1px solid rgba(255,255,255,0.08);
+      border-bottom: 1px solid #dce6de;
     }
     .lb-table thead th.num { text-align: center; }
 
     .lb-table tbody tr {
-      border-bottom: 1px solid rgba(255,255,255,0.05);
+      border-bottom: 1px solid #dce6de;
       transition: background 0.15s;
     }
     .lb-table tbody tr:last-child { border-bottom: none; }
-    .lb-table tbody tr:hover { background: rgba(255,255,255,0.03); }
+    .lb-table tbody tr:hover { background: #f4fff1; }
 
     .lb-table td {
       padding: 0.65rem 0.5rem;
@@ -231,9 +237,9 @@
       border-radius: 0.3rem;
       padding: 0.1rem 0.35rem;
     }
-    .score-pill.plus  { background: rgba(72,187,120,0.18); color: var(--green); }
-    .score-pill.zero  { background: rgba(212,168,67,0.18);  color: var(--gold); }
-    .score-pill.minus { background: rgba(229,62,62,0.18);   color: var(--red); }
+    .score-pill.plus  { background: #e5f6eb; color: var(--green); }
+    .score-pill.zero  { background: #eef3ef;  color: var(--gold); }
+    .score-pill.minus { background: #fff0ee;   color: var(--red); }
 
     .total-pts {
       font-weight: 700;
@@ -282,8 +288,8 @@
   <div class="header-format" id="hdr-format"></div>
   <div class="header-meta" id="hdr-meta"></div>
   <div class="header-btns">
-    <button class="refresh-btn" id="btn-copy-link" onclick="copyLink()">⎘ Copy URL</button>
-    <button class="refresh-btn" id="btn-refresh">↻ Refresh</button>
+    <button class="refresh-btn" id="btn-copy-link" onclick="copyLink()">Copy link</button>
+    <button class="refresh-btn" id="btn-refresh">Refresh</button>
   </div>
 </header>
 
@@ -295,7 +301,7 @@
 <main id="main">
   <!-- Code entry screen shown when no ?code= param -->
   <div class="code-screen" id="screen-code">
-    <div style="font-size:2.5rem">⛳</div>
+    <svg width="76" height="76" viewBox="0 0 64 64" fill="none" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M18 54V10" stroke="#07351f"/><path d="M18 11l27 8-27 9z" fill="#067a45"/><path d="M12 54h40" stroke="#6f927d"/><path d="M34 54V43M43 54V37M52 54V31" stroke="#067a45"/></svg>
     <h2>Live Leaderboard</h2>
     <p>Enter the game code to view scores</p>
     <input class="code-input" id="code-input" maxlength="6" placeholder="e.g. X7K2AB" autocomplete="off" spellcheck="false">
@@ -323,9 +329,8 @@ function copyLink() {
   const btn = document.getElementById('btn-copy-link');
   navigator.clipboard.writeText(url).then(() => {
     const orig = btn.textContent;
-    btn.textContent = '✓ Copied!';
-    btn.style.color = '#48bb78';
-    setTimeout(() => { btn.textContent = orig; btn.style.color = ''; }, 2000);
+    btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = orig; btn.style.color = ''; }, 2000);
   }).catch(() => {
     // Fallback: select a temporary input
     const inp = document.createElement('input');
@@ -336,9 +341,8 @@ function copyLink() {
     document.execCommand('copy');
     document.body.removeChild(inp);
     const orig = btn.textContent;
-    btn.textContent = '✓ Copied!';
-    btn.style.color = '#48bb78';
-    setTimeout(() => { btn.textContent = orig; btn.style.color = ''; }, 2000);
+    btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = orig; btn.style.color = ''; }, 2000);
   });
 }
 
@@ -428,8 +432,8 @@ function renderRoundTabs(rounds, active, isTournament) {
   return `
     <div class="round-tabs" id="round-tabs">
       <button class="round-tab${active === 'total' ? ' active' : ''}" data-round="total"
-        style="${active === 'total' ? '' : 'border-color:rgba(212,168,67,0.4);color:var(--gold);'}">
-        🏆 Total
+        style="${active === 'total' ? '' : 'border-color:rgba(6,122,69,0.12);color:var(--gold);'}">
+        Total
       </button>
       ${rounds.map(r => `
         <button class="round-tab${r === active ? ' active' : ''}" data-round="${r}">
@@ -668,7 +672,7 @@ function renderLeaderboard(game, scores, round) {
                     <td><div class="player-name">${p0.name ?? '?'}</div><div class="player-hcp">HCP ${p0.hcp ?? '–'}</div></td>
                     <td class="num" style="font-weight:700">${p0.grossTotal ?? (p0.scores?.reduce((s,v)=>s+(v??0),0)||null) ?? dash}</td>
                   </tr>
-                  <tr style="border-top:1px solid rgba(255,255,255,0.08)">
+                  <tr style="border-top:1px solid #dce6de">
                     <td><div class="player-name">${p1.name ?? '?'}</div><div class="player-hcp">HCP ${p1.hcp ?? '–'}</div></td>
                     <td class="num" style="font-weight:700">${p1.grossTotal ?? (p1.scores?.reduce((s,v)=>s+(v??0),0)||null) ?? dash}</td>
                   </tr>
@@ -707,7 +711,7 @@ function renderLeaderboard(game, scores, round) {
                       <td class="num">${p.grossTotal ?? (p.scores?.reduce((s,v)=>s+(v??0),0)||null) ?? dash}</td>
                       <td class="num" style="font-weight:700">${p.pts ?? dash}</td>
                     </tr>`).join('')}
-                  <tr style="border-top:2px solid rgba(255,255,255,0.12);background:rgba(212,168,67,0.06);">
+                  <tr style="border-top:2px solid rgba(255,255,255,0.12);background:rgba(6,122,69,0.12);">
                     <td style="font-weight:700;font-size:0.85rem;color:var(--gold);">${pairLabel} Total</td>
                     <td></td>
                     <td class="num" style="font-weight:800;color:var(--gold);font-size:1rem;">${teamPts}</td>
