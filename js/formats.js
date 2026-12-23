@@ -20,6 +20,7 @@ export const ALLOWANCES = [85, 90, 95, 100];
 export const GAMES = [
   { id: 'match',      title: 'Match Play',      tab: 'solo',  sizes: [2],          format: 'match',      allowance: 100, line: 'Win more holes than your opponent', win: 'Most holes' },
   { id: 'wolf',       title: 'Wolf',            tab: 'solo',  sizes: [3, 4],       format: 'wolf',       allowance: 90,  line: 'Pick a partner or go alone', win: 'Most points' },
+  { id: 'rowan',      title: 'Rowan',           tab: 'solo',  sizes: [3],          format: 'rowan',      allowance: 90,  line: 'The leader takes on the other two', win: 'Finish ahead' },
   { id: 'split6',     title: 'Split 6',         tab: 'solo',  sizes: [3],          format: 'split6',     allowance: 100, line: 'Six points shared out on every hole', win: 'Most points' },
   { id: 'stableford', title: 'Stableford',      tab: 'solo',  sizes: [1, 2, 3, 4], format: 'stableford', allowance: 95,  line: 'Points on every hole', win: 'Most points' },
   { id: 'stroke',     title: 'Stroke Play',     tab: 'solo',  sizes: [1, 2, 3, 4], format: 'stroke',     allowance: 95,  line: 'Every shot counts', win: 'Lowest score' },
@@ -73,13 +74,14 @@ export const RELIEF = { club1: '1 club', club2: '2 clubs', card: 'Scorecard' };
 const RELIEF_LINE = { club1: 'drop within 1 club-length', club2: 'drop within 2 club-lengths', card: 'drop within a scorecard’s length' };
 
 // Games that can compare gross scores, with no handicap shots
-export const canBeGross = game => ['daytona', 'wolf'].includes(game?.id);
+export const canBeGross = game => ['daytona', 'wolf', 'rowan'].includes(game?.id);
 
-// Daytona, Shamble and Wolf choices in words, from setup's flow or from choicesOf(round).
+// Daytona, Shamble, Wolf and Rowan choices in words, from setup's flow or from choicesOf(round).
 export function gameChoices(game, o) {
   if (game?.id === 'daytona') return [o.gross ? 'gross scores' : 'net scores', `birdie flip ${o.flip === false ? 'off' : 'on'}`, o.cap ? `maximum score ${DAYTONA_CAP}` : 'no maximum score'];
   // Only four players have a catch-up Wolf: with three, everyone is Wolf equally often
   if (game?.id === 'wolf') return [o.gross ? 'gross scores' : 'net scores', o.size === 3 || o.catchUp == null ? '' : `catch-up Wolf ${o.catchUp ? 'on' : 'off'}`].filter(Boolean);
+  if (game?.id === 'rowan') return [o.gross ? 'gross scores' : 'net scores', `${o.twoUp ? 'Two-up' : 'Standard'} start to 1 vs 2`];
   if (isShamble(game)) return [
     isPairsGame(game) ? (o.count === 2 ? 'both scores count' : 'best 1 counts') : 'best 2 count',
     o.minDrives ? `at least ${o.minDrives} drive${o.minDrives === 1 ? '' : 's'} each` : 'no minimum drives',
@@ -87,7 +89,7 @@ export function gameChoices(game, o) {
   ].filter(Boolean);
   return [];
 }
-export const choicesOf = gs => ({ gross: gs.daytonaGross ?? gs.wolfGross, catchUp: gs.wolfCatchUp, flip: gs.daytonaFlip, cap: gs.daytonaCap, count: gs.shambleCount, minDrives: gs.minDrives, relief: gs.relief });
+export const choicesOf = gs => ({ gross: gs.daytonaGross ?? gs.wolfGross ?? gs.rowanGross, twoUp: gs.rowanTwoUp, catchUp: gs.wolfCatchUp, flip: gs.daytonaFlip, cap: gs.daytonaCap, count: gs.shambleCount, minDrives: gs.minDrives, relief: gs.relief });
 
 // ── Rules pages ──────────────────────────────────────────────────
 // chips: at a glance. Sections: aim, how, scoring, handicaps, example, choices, note.
@@ -157,6 +159,17 @@ export const RULES = {
     example: 'The Wolf picks Alex. Their best net score is 4 and the other side’s best is 5, so the Wolf and Alex score 1 point each. Had the Wolf won alone, it would be 2 points.',
     choices: ['Wolf order: random, or chosen by you', 'Catch-up Wolf on or off, for four players', 'Net or gross scores', 'Handicap allowance, 90% suggested'],
     note: 'Some groups make the Wolf decide on each player before the next one tees off. The app lets you choose at any time, so agree that before you start.',
+  },
+  rowan: {
+    lead: 'Start as individuals. The leader then has to hold off the other two.',
+    chips: ['3 players', 'Own ball', 'Leader at the end wins'],
+    aim: 'Sides change with the score. When one player goes ahead, the other two join up to pull the match back to all square.',
+    how: ['Everyone plays their own ball. The lowest net score wins the hole.', 'Standard: the first player to win a hole outright goes 1 up and plays on their own from the next hole.', 'Two-up: win a hole outright and you score 1 point. Get two points clear of both players and you go 2 up, on your own from the next hole.', 'In 1 vs 2, the solo player’s net score is compared with the better net score of the other two.', 'If the solo player wins the hole, their lead grows by one. If the other two win it, the lead falls by one. A halved hole changes nothing.', 'When the lead is gone, everyone is back to individual play. In Two-up, the points start again from 0.'],
+    scoring: ['If one player is ahead after the last hole, they win.', 'In Two-up, if nobody is playing on their own at the end, the most points wins.', 'If it is level after the last hole, finish as a draw or go to a play-off.', 'Play-off: choose any hole from the round. The lowest net score wins it. Players who tie for lowest can play another hole or call it a draw.', 'Win the last hole to go ahead and you win the game.'],
+    handicaps: 'Net scores are compared. The player with the lowest handicap plays off zero and the others get the difference. You can choose gross scores instead, with no shots.',
+    example: 'In Two-up, Priya wins two of the first three holes and the other is halved. She is 2 up, so from hole 4 it is Priya against the better score of the other two, until they bring her back to all square.',
+    choices: ['When 1 vs 2 starts: Standard or Two-up', 'Net or gross scores', 'Handicap allowance, 90% suggested'],
+    note: 'The other two are never a fixed pair. Whoever takes the lead next plays the other two.',
   },
   split6: {
     lead: 'Six points are shared out on every hole.',

@@ -26,7 +26,8 @@ export {
 //            skinsCarry and skinsLast (a round without them scores as it did before)
 //   4      — Daytona and Shamble added; both are scored entirely in this file
 //   5      — Wolf added, also scored entirely in this file
-export const RULES_VERSION = 5;
+//   6      — Rowan added, also scored entirely in this file
+export const RULES_VERSION = 6;
 
 // Setup options that this file understands and the engine does not
 const OPTIONS = [
@@ -34,6 +35,7 @@ const OPTIONS = [
   'daytonaFlip', 'daytonaCap', 'daytonaGross',                 // birdie flip on/off, most a score can count as, gross not net
   'shamblePairs', 'shambleCount', 'minDrives', 'relief',       // 2 vs 2, scores counted per pair, drives each, drop from the drive
   'wolfCatchUp', 'wolfGross',                                  // fewest points is Wolf on the closing holes, gross not net
+  'rowanTwoUp', 'rowanGross',                                  // 1 vs 2 starts on a two-point lead, gross not net
 ];
 
 // ── What kind of game a round is ─────────────────────────────────
@@ -292,7 +294,103 @@ export function wolfRecord(state) {
   });
 }
 
+// ================================================================
+// ROWAN, 3 PLAYERS
+// Everyone plays for themselves until somebody goes ahead. That player is then on their own
+// against the better ball of the other two, until they are pulled back to all square.
+// Where the game stands is { solo, lead, points }: who is on their own (null in individual
+// play), how many up they are, and the holes each player has won in this spell of individual
+// play. Each hole keeps where it stood after it, so an edit rebuilds every later hole.
+// ================================================================
+const ROWAN_START = { solo: null, lead: 0, points: [0, 0, 0] };
+
+// Where a round stood before a hole (0-based), or stands now
+export const rowanBefore = (state, h = state.log?.length ?? 0) => state.log?.[h - 1]?.after ?? ROWAN_START;
+
+function rowanHole(state, grosses, si) {
+  const extras = state.names.map((_, i) => engine.strokesOnHole(state.matchHandicaps?.[i] ?? 0, si));
+  const nets   = extras.map((x, i) => grosses[i] - x);
+  const was    = rowanBefore(state, state.hole);
+
+  if (was.solo == null) {
+    const low = Math.min(...nets), winners = nets.flatMap((n, i) => (n === low ? [i] : []));
+    if (winners.length > 1) return { extras, nets, solo: null, winners: [], result: 0, after: was };
+    const [w] = winners;
+    const points = was.points.map((p, i) => p + (i === w ? 1 : 0));
+    const gap    = points[w] - Math.max(...points.filter((_, i) => i !== w));
+    const starts = state.rowanTwoUp ? gap >= 2 : true;
+    return {
+      extras, nets, solo: null, winners, result: 1, ...(starts ? { starts: true } : {}),
+      after: starts ? { solo: w, lead: state.rowanTwoUp ? 2 : 1, points } : { ...was, points },
+    };
+  }
+
+  const { solo } = was, pair = [0, 1, 2].filter(i => i !== solo);
+  const best    = Math.min(...pair.map(i => nets[i]));
+  const counted = pair.filter(i => nets[i] === best);
+  const result  = Math.sign(best - nets[solo]) || 0;    // 1 = the solo player won
+  const lead    = was.lead + result;
+  return {
+    extras, nets, solo, pair, best, counted, result,
+    winners: result > 0 ? [solo] : result < 0 ? counted : [],
+    after: lead ? { ...was, lead } : ROWAN_START,
+  };
+}
+
+// Each player's score as the game stands: the lead for a solo player, holes won in Two-up
+// individual play, and otherwise nothing. Highest wins, and level at the top is a draw.
+export function rowanScores(state) {
+  const { solo, lead, points } = rowanBefore(state);
+  return state.names.map((_, i) => (solo != null ? (i === solo ? lead : 0) : state.rowanTwoUp ? points[i] : 0));
+}
+
+// Where the game stood after a hole, in a few characters: "Ann 2 UP", "2–1–0" or "AS".
+// order: the players in the order their points are read out
+export function rowanState(entry, labels, twoUp, order = labels.map((_, i) => i)) {
+  const { solo, lead, points } = entry.after;
+  return solo != null ? `${labels[solo]} ${lead} UP` : twoUp ? order.map(i => points[i]).join('–') : 'AS';
+}
+
+// How each player has done: { won, holes, soloWon }: holes won in individual play, holes
+// played on their own, and how many of those they won
+export function rowanRecord(state) {
+  const log = state.log ?? [];
+  return state.names.map((_, i) => {
+    const solo = log.filter(e => e.solo === i);
+    return { won: log.filter(e => e.solo == null && e.winners.includes(i)).length, holes: solo.length, soloWon: solo.filter(e => e.result > 0).length };
+  });
+}
+
+// The players level at the top once every hole is played, or [] when somebody has won
+export function rowanLevel(state) {
+  if ((state.log?.length ?? 0) < (state.numHoles ?? 18) || rowanBefore(state).solo != null) return [];
+  const scores = rowanScores(state), top = Math.max(...scores);
+  const level = scores.flatMap((s, i) => (s === top ? [i] : []));
+  return level.length > 1 ? level : [];
+}
+
+// A play-off after a level finish, one hole at a time: the lowest net score stays in, and the
+// last player left wins. state.playoff lists the holes as { h, players, grosses }, with grosses
+// in the order of players and left out until the hole has been played.
+//   players  who is still level    winner  player or null
+//   holes    those played          pending the hole chosen but not yet scored, or null
+// An edit to the round can change who was level; holes played by other players are then left out.
+export function rowanPlayoff(state) {
+  let players = rowanLevel(state), pending = null;
+  const holes = [];
+  for (const p of players.length ? state.playoff ?? [] : []) {
+    if (players.length < 2 || p.players.join() !== players.join()) break;
+    if (!p.grosses) { pending = p.h; break; }
+    const extras = p.players.map(i => engine.strokesOnHole(state.matchHandicaps?.[i] ?? 0, state.si[p.h]));
+    const nets = p.grosses.map((g, k) => g - extras[k]), low = Math.min(...nets);
+    players = p.players.filter((_, k) => nets[k] === low);
+    holes.push({ ...p, extras, nets, through: players });
+  }
+  return { players, winner: players.length === 1 ? players[0] : null, holes, pending };
+}
+
 const OWN_SCORING = {
+  rowan: { start: () => ({}), hole: rowanHole },
   wolf: { start: s => ({ totals: s.names.map(() => 0) }), hole: wolfHole },
   daytona: { start: () => ({ teamScoringMode: 'stableford', teamPts: [0, 0] }), hole: daytonaHole },
   shamble: {
@@ -332,9 +430,9 @@ function ownScorecardRows(state) {
     holeDisplay: e.h1, par: e.par, si: e.si, matchStr: null,
     players: state.names.map((_, i) => ({
       gross: e.grosses[i], extras: e.extras[i], net: e.nets[i], pts: e.holePts?.[i],
-      isBest: e.counted?.includes(i) ?? (state.format === 'wolf' && e.holePts[i] > 0), pickup: e.pickups?.[i] ?? false,
+      isBest: e.winners?.includes(i) ?? e.counted?.includes(i) ?? (state.format === 'wolf' && e.holePts[i] > 0), pickup: e.pickups?.[i] ?? false,
     })),
-    extra: state.format === 'wolf' ? `${state.names[e.wolf].split(' ')[0]}${e.lone ? ', alone' : ''}` : e.sideScores ? e.sideScores.join('–') : `Best 2: ${e.holeB2} pts`,
+    extra: state.format === 'rowan' ? rowanState(e, state.names.map(n => n.split(' ')[0]), state.rowanTwoUp) : state.format === 'wolf' ? `${state.names[e.wolf].split(' ')[0]}${e.lone ? ', alone' : ''}` : e.sideScores ? e.sideScores.join('–') : `Best 2: ${e.holeB2} pts`,
   }));
 }
 
@@ -428,7 +526,7 @@ export function roundHandicaps({ format, mode, from, pct = 100, method = 'averag
   }
 
   const playing  = from.map(h => (gross ? 0 : roundHalfUp(h * pct / 100)));
-  const relative = ['match', 'skins', 'itc', 'split6', 'daytona', 'wolf'].includes(format) || (['betterball', 'csm'].includes(format) && mode === 'match');
+  const relative = ['match', 'skins', 'itc', 'split6', 'daytona', 'wolf', 'rowan'].includes(format) || (['betterball', 'csm'].includes(format) && mode === 'match');
   return { playing, relative, team: false, units: units(everyone.map(i => [i]), playing, relative) };
 }
 

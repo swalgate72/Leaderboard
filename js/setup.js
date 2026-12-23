@@ -33,6 +33,7 @@ export function gameDefaults(game) {
     carry: true, last: 'none', drives: null, drives3: null,
     flip: true, cap: false, gross: false,              // Daytona
     count: 1, minDrives: null, relief: 'club1',        // Shamble
+    twoUp: false,                                      // Rowan
     catchUp: true, randomOrder: true, drawnFor: null,  // Wolf; drawnFor = the players the random order was drawn for
   };
 }
@@ -54,6 +55,7 @@ export function roundPlan(flow, from) {
   if (game.id === 'skins') Object.assign(options, { skinsCarry: flow.carry, skinsLast: flow.last });
   if (game.id === 'daytona') Object.assign(options, { daytonaFlip: flow.flip, daytonaGross: flow.gross, daytonaCap: flow.cap ? DAYTONA_CAP : null });
   if (game.id === 'wolf') Object.assign(options, { wolfGross: flow.gross, wolfCatchUp: from.length === 4 ? flow.catchUp : null });
+  if (game.id === 'rowan') Object.assign(options, { rowanTwoUp: flow.twoUp, rowanGross: flow.gross });
   if (isShamble(game)) Object.assign(options, { shamblePairs: pairs, shambleCount: pairs ? flow.count : 2, minDrives: flow.minDrives, relief: flow.relief });
   return { game, h, pairs, options, state: handicapState(h, { format: game.format, twoTeams: game.id === 'scramble2' }) };
 }
@@ -654,6 +656,10 @@ export function createSetup(app) {
           ${toggle('cap', 'Maximum score', f.cap ? `On: no ${f.gross ? 'gross' : 'net'} score counts as more than ${DAYTONA_CAP}.` : 'Off: a ten or more goes first, so 10 and 4 is 104.', f.cap, true)}</div>
           ` : ''}
         ${g.id === 'wolf' && f.size === 4 ? toggle('catchUp', 'Catch-up Wolf', f.catchUp ? `The player with fewest points is Wolf on hole${count >= 18 ? 's' : ''} ${catchUpHoles().join(' and ')}.` : 'Off: the Wolf order carries on to the end.', f.catchUp) : ''}
+        ${g.id === 'rowan' ? `${label('When does 1 vs 2 start?')}<div data-seg="twoUp">${[
+          ['', 'Standard', 'The first player to win a hole outright goes 1 up and plays the other two.'],
+          ['1', 'Two-up', 'Play as individuals until someone leads by two points.'],
+        ].map(([v, title, text]) => `<button type="button" class="su-choice${!!v === !!f.twoUp ? ' active' : ''}" data-v="${v}" aria-pressed="${!!v === !!f.twoUp}"><b>${title}</b><small>${text}</small></button>`).join('')}</div>` : ''}
         ${canBeGross(g) ? `${label('Scores compared')}${seg('gross', [['', 'Net'], ['1', 'Gross']], f.gross ? '1' : '')}` : ''}
         ${g.id === 'shamble2' ? `${label('Which scores count in each pair?')}${seg('count', [[1, 'Best 1'], [2, 'Both count']], f.count)}` : ''}
         ${isShamble(g) ? `<div class="su-card su-gap">
@@ -688,7 +694,7 @@ export function createSetup(app) {
         wireSeg(el, {
           mode: v => { f.mode = v; redraw(); }, last: v => { f.last = v; redraw(); }, method: v => { f.method = v; redraw(); },
           pct: v => { f.pct = Number(v); redraw(); }, basis: v => { f.basis = v; redraw(); },
-          gross: v => { f.gross = !!v; redraw(); }, count: v => { f.count = Number(v); redraw(); }, relief: v => { f.relief = v; redraw(); },
+          gross: v => { f.gross = !!v; redraw(); }, twoUp: v => { f.twoUp = !!v; redraw(); }, count: v => { f.count = Number(v); redraw(); }, relief: v => { f.relief = v; redraw(); },
           drives: v => { f.drives = num(v); redraw(); }, drives3: v => { f.drives3 = num(v); redraw(); },
         });
       },
