@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223i';
+window.APP_BUILD = '20261223j';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -68,10 +68,10 @@ import {
   pairTotalsMode, isScramblePairTotals,
   isOwnBallPairs, isShamblePairs, isBestTwoTeam, usesFullHandicap, drivesUsed,
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF,
-} from '../scoring.js?v=20261223i';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223i';
-import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223i';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223i';
+} from '../scoring.js?v=20261223j';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223j';
+import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223j';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223j';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -2528,12 +2528,14 @@ function toInitials(fullName) {
 }
 
 
-// Flag-and-rising-bars mark. Pass dark=true for use on white surfaces.
+// App logo mark: the drawing from icon.svg without its background.
+// Pass dark=true for use on white surfaces.
 function logoSvg(size, dark = false) {
-  const pole = dark ? '#07351f' : '#fff', flag = dark ? '#067a45' : '#d9ff62', base = dark ? '#6f927d' : '#8fe3b4';
-  return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" stroke-width="4" stroke-linecap="round" aria-hidden="true">
-    <path d="M18 54V10" stroke="${pole}"/><path d="M18 11l27 8-27 9z" fill="${flag}"/>
-    <path d="M12 54h40" stroke="${base}"/><path d="M34 54V43M43 54V37M52 54V31" stroke="${flag}"/></svg>`;
+  const pole = dark ? '#07351f' : '#fff', mid = dark ? '#5fae7f' : '#b8f28b', flag = dark ? '#067a45' : '#d9ff62';
+  return `<svg width="${size}" height="${size}" viewBox="170 170 670 670" aria-hidden="true">
+    <rect x="250" y="660" width="120" height="170" rx="28" fill="${pole}"/><rect x="430" y="560" width="120" height="270" rx="28" fill="${mid}"/>
+    <rect x="610" y="440" width="120" height="390" rx="28" fill="${flag}"/><rect x="313" y="180" width="34" height="490" rx="17" fill="${pole}"/>
+    <path d="M347 205L760 302 347 405z" fill="${flag}"/></svg>`;
 }
 
 function renderLogos() {
@@ -16170,7 +16172,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223i';
+const APP_BUILD = '20261223j';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
