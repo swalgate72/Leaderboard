@@ -8,6 +8,11 @@ until the Worker is updated.
    Name it `leaderboard`.
 2. **Create the tables.** Open the `leaderboard` database → Console. Paste the whole of
    `cloudflare/migrations/0001_identity_invites.sql` and run it. It is safe to run again.
+   The console joins the paste onto one line, which is why the file only uses `/* … */`
+   comments. If you ever see "No SQL statements detected", a `--` comment has crept in:
+   remove it, or use the Upload / `wrangler d1 execute` route instead.
+   Check it worked: run `SELECT name FROM sqlite_master WHERE type='table';` and expect
+   `devices`, `friendships`, `invites`, `players`, `rate_limits` and `schema_migrations`.
 3. **Bind it to the Worker.** Workers & Pages → `leaderboardsync` → Settings → Bindings →
    Add → D1 database. Variable name `DB`, database `leaderboard`. Save.
    (The existing KV bindings stay as they are.)
