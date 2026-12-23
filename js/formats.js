@@ -26,12 +26,15 @@ export const GAMES = [
   { id: 'itc',        title: 'In the Chair',    tab: 'solo',  sizes: [2, 3, 4],    format: 'itc',        allowance: 90,  line: 'Take the chair, then win again to score', win: 'Most points' },
 
   { id: 'betterball', title: 'Better Ball',     tab: 'pairs', sizes: [4],          format: 'betterball', allowance: 85,  modes: TEAM_MODES, line: 'Best score in each pair counts', win: 'Choose scoring' },
+  { id: 'daytona',    title: 'Daytona',         tab: 'pairs', sizes: [4],          format: 'daytona',    allowance: 90,  line: 'Put two scores together as one number', win: 'Most points' },
+  { id: 'shamble2',   title: 'Shamble 2 vs 2',  tab: 'pairs', sizes: [4],          format: 'shamble',    allowance: 85,  line: 'Best drive, then your own ball', win: 'Most points' },
   { id: 'csm',        title: 'Combined Score',  tab: 'pairs', sizes: [4],          format: 'csm',        allowance: 95,  modes: TEAM_MODES, line: 'Both scores in each pair count', win: 'Choose scoring' },
   { id: 'scramble2',  title: 'Scramble 2 vs 2', tab: 'pairs', sizes: [4],          format: 'texas',      allowance: 100, modes: TEAM_MODES, line: 'Each pair plays from its best shot', win: 'Choose scoring' },
   { id: 'foursomes',  title: 'Foursomes',       tab: 'pairs', sizes: [4],          format: 'foursomes',  allowance: 100, modes: TEAM_MODES, line: 'One ball per pair, alternate shots', win: 'Choose scoring' },
   { id: 'greensomes', title: 'Greensomes',      tab: 'pairs', sizes: [4],          format: 'greensomes', allowance: 100, modes: TEAM_MODES, line: 'Both drive, pick one, then alternate', win: 'Choose scoring' },
 
   { id: 'scramble',   title: 'Scramble',        tab: 'teams', sizes: [2, 3, 4],    format: 'texas',      allowance: 100, modes: ['stableford', 'stroke'], line: 'Everyone plays from the best shot', win: 'Choose scoring' },
+  { id: 'shamble',    title: 'Shamble',         tab: 'teams', sizes: [2, 3, 4],    format: 'shamble',    allowance: 85,  line: 'Best drive, then your own ball', win: 'Best 2 count' },
   { id: 'best2',      title: 'Best 2',          tab: 'teams', sizes: [3, 4],       format: 'best2',      allowance: 85,  line: 'Own ball, the two best scores count', win: 'Best 2 count' },
 ];
 
@@ -39,11 +42,13 @@ export const gameById    = id => GAMES.find(g => g.id === id) ?? null;
 export const gamesFor    = size => GAMES.filter(g => g.sizes.includes(size));
 export const isPairsGame = game => game?.tab === 'pairs';
 export const isScramble  = game => game?.format === 'texas';
+export const isShamble   = game => game?.format === 'shamble';
 
 // Which game a round is, from its saved state (older rounds and tournaments included).
 export function gameOfRound(gs) {
   if (gs?.format === 'texas') return gameById(gs.texasScoringFmt === 'match' || gs.scramblePairs ? 'scramble2' : 'scramble');
   if (gs?.format === 'groupscramble') return gameById('scramble');
+  if (gs?.format === 'shamble') return gameById(gs.shamblePairs ? 'shamble2' : 'shamble');
   return GAMES.find(g => g.format === gs?.format) ?? null;
 }
 
@@ -53,6 +58,30 @@ export function driveChoices(holes, teamSize) {
   const wanted = holes <= 9 ? [1, 2, 3, 4] : teamSize >= 4 ? [2, 3, 4] : teamSize === 3 ? [3, 4, 5] : [4, 5, 6];
   return wanted.filter(n => n <= most);
 }
+
+// Shamble: the usual number of drives each when a minimum is set, and the most that can be met.
+export function usualDrives(holes, teamSize) {
+  const full = { 2: 6, 3: 4, 4: 3 }[teamSize];
+  return holes <= 9 ? Math.floor(full / 2) : full;
+}
+export const mostDrives = (holes, teamSize) => Math.floor(holes / teamSize);
+
+// Daytona's maximum score, when it is switched on: no double figures
+export const DAYTONA_CAP = 9;
+export const RELIEF = { club1: '1 club', club2: '2 clubs', card: 'Scorecard' };
+const RELIEF_LINE = { club1: 'drop within 1 club-length', club2: 'drop within 2 club-lengths', card: 'drop within a scorecard’s length' };
+
+// Daytona and Shamble choices in words, from setup's flow or from choicesOf(round).
+export function gameChoices(game, o) {
+  if (game?.id === 'daytona') return [o.gross ? 'gross scores' : 'net scores', `birdie flip ${o.flip === false ? 'off' : 'on'}`, o.cap ? `maximum score ${DAYTONA_CAP}` : 'no maximum score'];
+  if (isShamble(game)) return [
+    isPairsGame(game) ? (o.count === 2 ? 'both scores count' : 'best 1 counts') : 'best 2 count',
+    o.minDrives ? `at least ${o.minDrives} drive${o.minDrives === 1 ? '' : 's'} each` : 'no minimum drives',
+    RELIEF_LINE[o.relief] ?? '',
+  ].filter(Boolean);
+  return [];
+}
+export const choicesOf = gs => ({ gross: gs.daytonaGross, flip: gs.daytonaFlip, cap: gs.daytonaCap, count: gs.shambleCount, minDrives: gs.minDrives, relief: gs.relief });
 
 // ── Rules pages ──────────────────────────────────────────────────
 // chips: at a glance. Sections: aim, how, scoring, handicaps, example, choices, note.
@@ -144,6 +173,39 @@ export const RULES = {
     example: 'Stableford points of 3 and 1 make a pair score of 4. In Stroke Play, net 4 and net 6 make 10.',
     choices: ['Stableford, Stroke Play or Match Play', 'Handicap allowance, 95% suggested'],
     note: 'Both balls matter on every hole, so do not pick up early.',
+  },
+  daytona: {
+    lead: 'Pair the scores into a number. Then watch the gaps explode.',
+    chips: ['4 players', '2 pairs', 'Most points wins'],
+    aim: 'Partners do not add their scores. They place them side by side, so one weak score can turn a close hole into a rout.',
+    how: ['Form two fixed pairs. Everyone plays their own ball.', 'After handicap shots, put each pair’s lower net score first and the higher score second.', 'A 4 and a 5 become 45. A 5 and a 6 become 56.', 'The lower team number wins the difference in points: 56 minus 45 is 11 points.', 'If one score is 10 or more, it goes first: 10 and 4 become 104, not 410.'],
+    scoring: ['Add up the points won on each hole. The pair with the higher total wins.', 'Equal team numbers award no points.', 'Birdie flip: if one pair makes a gross birdie or better and the other pair does not, the other pair’s two scores swap places before the gap is worked out.', 'If both pairs make a birdie or better, nothing flips. A net birdie does not count.', 'A team number with a 10 or more in it is not flipped.', 'A player who picks up is scored as a net double bogey.'],
+    handicaps: 'Net scores build the team numbers. The player with the lowest handicap plays off zero and the others get the difference. You can choose gross scores instead, with no shots.',
+    example: 'Your pair has net 4 and 5 for 45. The other pair has net 5 and 6 for 56, so you win 11 points. If one of you made a gross birdie and neither of them did, 56 becomes 65 and you win 20.',
+    choices: ['Birdie flip on or off', 'Maximum score: no score counts as more than 9', 'Net or gross scores', 'Handicap allowance, 90% suggested'],
+    note: 'Swings can be large, so agree on a maximum score before you play.',
+  },
+  shamble2: {
+    lead: 'Share the best drive, then finish the hole your own way.',
+    chips: ['4 players', '2 pairs', 'Own ball after the tee'],
+    aim: 'Shamble starts like a scramble, then every player is on their own. Your partner helps from the tee; after that, your score is yours.',
+    how: ['Both partners tee off, and the pair chooses the drive it wants.', 'Each partner drops a ball beside that drive, no nearer the hole.', 'From there, both play their own ball until they hole out or pick up.'],
+    scoring: ['Every score is turned into Stableford points after handicap shots.', 'Best 1: the higher points score in each pair counts.', 'Both count: the partners’ points are added together.', 'The pair with the most points wins. A pick-up scores 0.'],
+    handicaps: 'Each player keeps their own shots, on the hardest holes first. The allowance is reduced because everyone gains from the best drive.',
+    example: 'Your pair scores 3 points and 1 point. With Best 1 you count 3. With Both count you score 4.',
+    choices: ['Best 1 or Both count', 'Minimum drives used from each player: 6 each is usual over 18 holes', 'How far from the chosen drive you can drop', 'Handicap allowance, 85% suggested'],
+    note: 'Only the tee shot is shared. Once you play on from the chosen drive, this is no longer a scramble.',
+  },
+  shamble: {
+    lead: 'Share the best drive, then finish the hole your own way.',
+    chips: ['2 to 4 players', 'One team', 'Own ball after the tee'],
+    aim: 'Shamble starts like a scramble, then every player is on their own. The team helps from the tee; after that, your score is yours.',
+    how: ['Everyone tees off, and the team chooses the drive it wants.', 'Each player drops a ball beside that drive, no nearer the hole.', 'From there, everyone plays their own ball until they hole out or pick up.'],
+    scoring: ['Every score is turned into Stableford points after handicap shots.', 'The best two points scores are added to make the team score. With two players, both count.', 'The team is playing for the highest total it can make. A pick-up scores 0.'],
+    handicaps: 'Each player keeps their own shots, on the hardest holes first. The allowance is reduced because everyone gains from the best drive.',
+    example: 'The team chooses one drive. The players finish with 3, 2, 1 and 0 points, so the team scores 5.',
+    choices: ['Minimum drives used from each player: over 18 holes, 3 each for four players, 4 for three, 6 for two', 'How far from the chosen drive you can drop', 'Handicap allowance, 85% suggested'],
+    note: 'Only the tee shot is shared. Once you play on from the chosen drive, this is no longer a scramble.',
   },
   scramble2: {
     lead: 'Choose the best shot, then both partners play from there.',

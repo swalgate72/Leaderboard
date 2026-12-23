@@ -13,10 +13,10 @@ assert.deepEqual(titles(1, 'solo'), ['Stableford', 'Stroke Play']);
 assert.deepEqual([titles(1, 'pairs'), titles(1, 'teams')], [[], []]);
 assert.deepEqual(titles(2, 'solo'), ['Match Play', 'Stableford', 'Stroke Play', 'Skins', 'In the Chair']);
 assert.deepEqual(titles(3, 'solo'), ['Split 6', 'Stableford', 'Stroke Play', 'Skins', 'In the Chair']);
-assert.deepEqual(titles(3, 'teams'), ['Scramble', 'Best 2']);
-assert.deepEqual(titles(4, 'pairs'), ['Better Ball', 'Combined Score', 'Scramble 2 vs 2', 'Foursomes', 'Greensomes']);
+assert.deepEqual(titles(3, 'teams'), ['Scramble', 'Shamble', 'Best 2']);
+assert.deepEqual(titles(4, 'pairs'), ['Better Ball', 'Daytona', 'Shamble 2 vs 2', 'Combined Score', 'Scramble 2 vs 2', 'Foursomes', 'Greensomes']);
 // Games that are still to be built must not be listed
-assert.ok(!F.GAMES.some(g => /daytona|shamble|wolf|rowan/i.test(g.id + g.title)));
+assert.ok(!F.GAMES.some(g => /wolf|rowan/i.test(g.id + g.title)));
 
 // Every game has a full rules page, a suggested allowance setup can show, and no page is left over
 for (const g of F.GAMES) {
@@ -47,6 +47,18 @@ for (const g of F.GAMES) for (const size of g.sizes) for (const mode of g.modes 
   rounds++;
 }
 assert.ok(rounds > 100);
+
+// Daytona: 90% of the difference, or nobody gets a shot on gross scores (mock-up figures)
+{
+  const flow = { ...U.gameDefaults(F.gameById('daytona')), size: 4 };
+  const h = U.flowHandicaps(flow, [20, 13, 10, 23]);
+  assert.deepEqual([h.playing, h.units.map(u => u.shots)], [[18, 12, 9, 21], [9, 3, 0, 12]]);
+  assert.deepEqual(U.flowHandicaps({ ...flow, gross: true }, [20, 13, 10, 23]).units.map(u => u.shots), [0, 0, 0, 0]);
+  assert.equal(U.roundPlan({ ...flow, cap: true }, [20, 13, 10, 23]).options.daytonaCap, 9);
+}
+// Shamble minimum drives: the usual number, and never more than can be met
+assert.deepEqual([2, 3, 4].map(n => [F.usualDrives(18, n), F.usualDrives(9, n)]), [[6, 3], [4, 2], [3, 1]]);
+assert.deepEqual([F.mostDrives(18, 4), F.mostDrives(9, 4)], [4, 2]);
 
 // Worked example from the approved mock-up: Better Ball Match Play at 85%
 {

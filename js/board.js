@@ -6,15 +6,16 @@
 // To add a game, add an entry to VIEWS. A view returns:
 //   cols   [{ label, total, key }]   one per player or pair; key is { player } or { side }
 //   right  null | { label, cell(entry, i) → text }   the last column
-//   cell   (entry, colIdx, i) → { v, text?, win?, drop?, pickup? }
+//   cell   (entry, colIdx, i) → { v, text?, win?, drop?, pickup?, add? }   add = what OUT and IN add up, if not v
 //   legend one short sentence
 // Rules for shading: only an outright winner of the hole, or exactly the scores that count.
 // ================================================================
 
 import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
+  usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed,
   combinedScoreUsesNet, best2Counting, split6Totals, pairTotalsMode, isScramblePairTotals,
-} from '../scoring.js?v=20261223f';
+} from '../scoring.js?v=20261223g';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = a => a.reduce((t, v) => t + (v ?? 0), 0);
@@ -40,8 +41,6 @@ export function shortInitials(names) {
 
 // Long names are cut to fit, but keep the surname letter that tells two players apart.
 const fit = label => (label.length > 9 ? label.replace(/^(.{5}).*?( \S)?$/, (_, a, b) => (b ? `${a}…${b}` : label)) : label);
-
-const usesFullHandicap = fmt => ['stableford', 'stroke', 'best2'].includes(fmt);
 
 export function shotsOnHole(gs, pi, h) {
   const si = gs.si?.[h];
@@ -98,6 +97,14 @@ function pairTotalsView(gs, labels, what) {
     totals: [0, 1].map(s => (low ? signed((gs.teamNets?.[s] ?? 0) - par) : String(gs.teamPts?.[s] ?? 0))),
     legend: low ? `${what} net, totals to par.` : `${what} points.`,
   });
+}
+
+const twoDigits = n => String(n).padStart(2, '0');
+
+// Shamble: how many drives each player has had used, once any is recorded
+function drivesLine(gs, { first }) {
+  if (gs.format !== 'shamble' || !(gs.log ?? []).some(e => e.drives?.some(d => d >= 0))) return '';
+  return ` Drives used: ${drivesUsed(gs).map((n, i) => `${first(i)} ${n}`).join(', ')}.`;
 }
 
 // Winner / chair names when they are all short, otherwise initials.
@@ -172,6 +179,25 @@ const VIEWS = {
       (e, s) => ({ v: s ? e.totalB : e.totalA, pickup: bothUp(e, s) }), combinedScoreUsesNet(gs) ? 'Combined net' : 'Combined points');
   },
 
+  // Each pair's number for the hole, with the points won or lost on the right
+  daytona(gs, { side }) {
+    const labels = [side(0), side(1)];
+    return {
+      cols: labels.map((label, s) => ({ label, total: String(gs.teamPts?.[s] ?? 0), key: { side: s } })),
+      right: { label: 'Pts', cell: e => (e.result ? signed(e.holePtsA - e.holePtsB) : '0') },
+      cell: (e, s) => ({
+        v: e.sideScores[s], text: `${twoDigits(e.sideScores[s])}${e.flipped === s ? '<sup class="is-flip">F</sup>' : ''}`,
+        win: (s ? -1 : 1) * e.result > 0, add: s ? e.holePtsB : e.holePtsA,
+      }),
+      legend: `Pair numbers. Shaded = won the hole. F = flipped. Pts are for ${labels[0]}. OUT and IN add up points.`,
+    };
+  },
+
+  shamblePairs(gs, names) {
+    const view = pairTotalsView(gs, [names.side(0), names.side(1)], gs.shambleCount === 2 ? 'Both partners’' : 'Counting');
+    return { ...view, legend: `${view.legend}${drivesLine(gs, names)}` };
+  },
+
   pairs(gs, { side }) {
     const labels = [side(0), side(1)], keys = [{ side: 0 }, { side: 1 }], mode = pairMode(gs);
     const nets = (e, s) => ({ v: e.nets[s], pickup: e.pairPickups?.[s] });
@@ -184,12 +210,13 @@ const VIEWS = {
       { low: false, totals: [0, 1].map(s => String(gs.teamPts?.[s] ?? 0)), legend: 'Pair points.' });
   },
 
-  best2(gs, { first }) {
+  best2(gs, names) {
+    const { first } = names;
     return {
       cols: playerCols(gs, first, gs.totals),
       right: { label: 'Team', total: String(gs.groupTotal ?? 0), cell: e => String(e.holeB2 ?? 0) },
       cell: (e, pi) => { const on = best2Counting(e.holePts).includes(pi); return { v: e.holePts[pi], pickup: e.pickups?.[pi], win: on, drop: !on }; },
-      legend: 'Points. Shaded = the two that count.',
+      legend: `Points. Shaded = the two that count.${drivesLine(gs, names)}`,
     };
   },
 
@@ -212,6 +239,8 @@ const VIEWS = {
 };
 
 function viewFor(gs) {
+  if (isBestTwoTeam(gs)) return VIEWS.best2;
+  if (isShamblePairs(gs)) return VIEWS.shamblePairs;
   if (isOneBallPairs(gs)) return VIEWS.pairs;
   if (gs.format === 'texas' || gs.format === 'groupscramble') return VIEWS.teamScramble;
   return VIEWS[gs.format] ?? null;
@@ -244,7 +273,7 @@ export function boardModel(gs, names) {
     const played = nine.filter(x => x.played);
     rows.push({
       nine: h.n <= 9 ? 'OUT' : 'IN', par: sum(nine.map(x => x.par)),
-      cells: view.cols.map((_, c) => (played.length ? sum(played.map(x => x.cells[c].v)) : null)),
+      cells: view.cols.map((_, c) => (played.length ? sum(played.map(x => x.cells[c].add ?? x.cells[c].v)) : null)),
     });
     nine = [];
   });
@@ -314,8 +343,22 @@ export function holeDetail(gs, h, names) {
       sub: [work(e.gross, e.teamExtra ?? 0, stroke ? null : e.pts ?? 0), drive(e.driverIdx)].filter(Boolean).join('. ') }];
   }
 
+  if (e && fmt === 'daytona') {
+    return [0, 1].flatMap(s => {
+      const two = [s * 2, s * 2 + 1], by = e.birdies.findIndex((b, i) => b && !two.includes(i));
+      const capped = two.some(i => e.counts[i] !== e.nets[i]) ? `, no score over ${gs.daytonaCap} counted` : '';
+      return [{
+        name: names.side(s), value: twoDigits(e.sideScores[s]), on: (s ? -1 : 1) * e.result > 0,
+        sub: `${gs.daytonaGross ? 'Gross' : 'Net'} ${e.counts[two[0]]} and ${e.counts[two[1]]}${capped}${e.flipped === s ? `. ${twoDigits(e.numbersBefore[s])} flipped by ${names.first(by)}’s birdie` : ''}`,
+      }, ...two.map(i => ({
+        name: names.first(i), on: false, value: String(e.nets[i]),
+        sub: `${work(e.grosses[i], e.extras[i], null, e.pickups?.[i])}${e.birdies[i] ? '. Birdie or better' : ''}`,
+      }))];
+    });
+  }
+
   const totals  = pairTotalsMode(gs);
-  const inPts   = fmt === 'stableford' || fmt === 'best2' || totals === 'stableford' || (fmt === 'csm' && !totals && !combinedScoreUsesNet(gs));
+  const inPts   = fmt === 'stableford' || isBestTwoTeam(gs) || totals === 'stableford' || (fmt === 'csm' && !totals && !combinedScoreUsesNet(gs));
   const count2  = e && fmt === 'best2' ? best2Counting(e.holePts) : [];
   const bbBest  = e && fmt === 'betterball' ? (totals ? e.sideScores : [e.bbA?.net, e.bbB?.net]) : null;
   return gs.names.map((_, i) => {
@@ -323,11 +366,11 @@ export function holeDetail(gs, h, names) {
     if (!e) return { name: names.first(i), sub: extra ? `Gets ${shots(extra)}` : 'No shots here', value: '', on: false };
     const gross = e.grosses[i], n = gross - extra;
     const p = inPts ? stablefordPoints(gross, extra, par) : null;
-    const counts = fmt === 'best2' ? count2.includes(i) : bbBest ? (inPts ? p : n) === bbBest[i < 2 ? 0 : 1] : null;
+    const counts = e.counted && fmt === 'shamble' ? e.counted.includes(i) : fmt === 'best2' ? count2.includes(i) : bbBest ? (inPts ? p : n) === bbBest[i < 2 ? 0 : 1] : null;
     const share  = fmt === 'split6' ? e.holePts[i] : null;
     return {
       name: names.first(i), on: counts ?? false,
-      sub: work(gross, extra, p, e.pickups?.[i]) + (counts ? '. Counts' : counts === false ? '. Doesn’t count' : ''),
+      sub: work(gross, extra, p, e.pickups?.[i]) + (counts ? '. Counts' : counts === false ? '. Doesn’t count' : '') + (e.drives?.includes(i) ? '. Drive used' : ''),
       value: share != null ? pts(share) : inPts ? pts(p) : String(n),
     };
   });
