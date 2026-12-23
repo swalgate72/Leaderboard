@@ -73,6 +73,7 @@ const ESSENTIAL_URLS = [
   '/jsQR.min.js?v=1.4.0',
   '/js/app.js?v=20261221a',
   '/js/cloud.js?v=20261221a',
+  '/scoring.js?v=20261223a',
   '/game.js?v=20260704l',
   '/db.js?v=20261128a',
   '/provider.js?v=20261221a',
@@ -216,6 +217,7 @@ function isKnownAppAsset(pathname) {
     pathname.startsWith('/js/') ||
     pathname.startsWith('/styles') ||
     pathname.startsWith('/game.js') ||
+    pathname.startsWith('/scoring.js') ||
     pathname.startsWith('/db.js') ||
     pathname.startsWith('/provider.js') ||
     pathname.startsWith('/local.js') ||

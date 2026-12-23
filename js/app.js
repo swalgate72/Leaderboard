@@ -58,13 +58,13 @@ import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
   stablefordPoints, matchPlayStatus, matchPlayIsOver,
-  buildInitialState, processHole, undoHole, editHole,
+  buildInitialState, processHole, editHole,
   getResultSummary, buildScorecardRows,
   greensomesPairHandicap, foursomedPairHandicap,
   buildMultiGroupLeaderboard,
   texasTeamHandicap,
   gpsDistanceYards, buildSideCompResults,
-} from '../game.js?v=20260704l';
+} from '../scoring.js?v=20261223a';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -8506,10 +8506,10 @@ function renderHolePanel() {
     // Raw team HCPs (used for stableford/stroke)
     const mh = gameState.matchHandicaps ?? [];
     const pairAHcpRaw = fmtGs === 'greensomes'
-      ? greensomesPairHandicap(mh[0]??0, mh[1]??0)
+      ? greensomesPairHandicap(mh[0]??0, mh[1]??0, gameState.rulesVersion ?? 0)
       : foursomedPairHandicap(mh[0]??0, mh[1]??0);
     const pairBHcpRaw = fmtGs === 'greensomes'
-      ? greensomesPairHandicap(mh[2]??0, mh[3]??0)
+      ? greensomesPairHandicap(mh[2]??0, mh[3]??0, gameState.rulesVersion ?? 0)
       : foursomedPairHandicap(mh[2]??0, mh[3]??0);
 
     // For match play: allowance = difference from lowest
@@ -9766,7 +9766,7 @@ function openPairScorePicker(label, h, par, anchorPi) {
   const fmt     = gameState.format;
   const mh      = gameState.matchHandicaps ?? [];
   const pairHcp = fmt === 'greensomes'
-    ? greensomesPairHandicap(mh[p0] ?? 0, mh[p1] ?? 0)
+    ? greensomesPairHandicap(mh[p0] ?? 0, mh[p1] ?? 0, gameState.rulesVersion ?? 0)
     : foursomedPairHandicap(mh[p0] ?? 0, mh[p1] ?? 0);
   const extra   = strokesOnHole(pairHcp, gameState.si[h]);
 
@@ -12138,7 +12138,7 @@ function _buildGameSummaryHtml(gs) {
     ents.push({ label: gs.teamName ?? 'Team', ci: 0, shots: s => strokesOnHole(th, s) });
   } else if (isTeamScoreFmt) {
     // matchHandicaps = four individual playing handicaps (pairs: 0+1 vs 2+3)
-    const pairHcp = (a, b) => fmt === 'greensomes' ? greensomesPairHandicap(a, b) : foursomedPairHandicap(a, b);
+    const pairHcp = (a, b) => fmt === 'greensomes' ? greensomesPairHandicap(a, b, gs.rulesVersion ?? 0) : foursomedPairHandicap(a, b);
     const raw = [pairHcp(mh[0] ?? 0, mh[1] ?? 0), pairHcp(mh[2] ?? 0, mh[3] ?? 0)];
     const lo  = Math.min(...raw);
     [0, 1].forEach(ti => {
@@ -17703,6 +17703,22 @@ document.getElementById('btn-hole-edit-confirm')?.addEventListener('click', asyn
       diffLines.push(`<div style="color:${col};">${name}: ${oldTotal} -> ${newTotal} (${sign}${delta} ${label})</div>`);
     }
   });
+
+  // Team totals (scramble formats, Foursomes / Greensomes Stableford and Stroke Play)
+  const teamDiff = (label, oldV, newV, unit) => {
+    if (oldV !== newV) diffLines.push(`<div>${label}: ${oldV} -> ${newV} ${unit}</div>`);
+  };
+  if (fmt === 'groupscramble' || (fmt === 'texas' && gameState.texasScoringFmt !== 'match')) {
+    const strokeTeam = fmt === 'texas' && gameState.texasScoringFmt === 'stroke';
+    const key = strokeTeam ? 'grossTotal' : 'texasPts';
+    teamDiff(_esc(gameState.teamName ?? 'Team'), gameState[key] ?? 0, rebuiltState[key] ?? 0, strokeTeam ? 'shots' : 'pts');
+  } else if (['foursomes','greensomes'].includes(fmt) && ['stableford','stroke'].includes(gameState.teamScoringMode)) {
+    const strokeTeam = gameState.teamScoringMode === 'stroke';
+    const key = strokeTeam ? 'teamNets' : 'teamPts';
+    [0, 1].forEach(ti => teamDiff(
+      _esc(`${shortName(gameState.names[ti * 2] ?? '')} & ${shortName(gameState.names[ti * 2 + 1] ?? '')}`),
+      gameState[key]?.[ti] ?? 0, rebuiltState[key]?.[ti] ?? 0, strokeTeam ? 'net' : 'pts'));
+  }
 
   if (isMatch) {
     const oldM = beforeMatch;
