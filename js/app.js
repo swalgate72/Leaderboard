@@ -12272,8 +12272,6 @@ function flashHoleResult(holeIdx) {
     if (entry.pointScoredBy !== null && entry.pointScoredBy !== undefined) {
       msg = `<span style="color:${pHex(entry.pointScoredBy)};font-weight:700;">${shortName(gameState.names[entry.pointScoredBy])} scores! 🪑 +1</span>`;
       bg = 'rgba(212,168,67,0.07)'; border = 'rgba(212,168,67,0.25)';
-    } else if (entry.newChair != null && entry.newChair === entry.prevChair) {
-      msg = `<span style="color:${pHex(entry.newChair)};font-weight:700;">Tied — ${shortName(gameState.names[entry.newChair])} keeps the chair 🪑</span>`;
     } else if (entry.newChair !== null && entry.newChair !== undefined) {
       msg = `<span style="color:${pHex(entry.newChair)};font-weight:700;">${shortName(gameState.names[entry.newChair])} takes the chair 🪑</span>`;
     } else {

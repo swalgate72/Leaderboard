@@ -51,7 +51,7 @@ same(S.editHole(oldRound, 0, holes[0]), oldRound);
 
 // Formats without rules of their own match the engine exactly
 const four = [[4, 5, 5, 6], [3, 3, 4, 4], [5, 6, 5, 7], [4, 5, 4, 5]];
-for (const format of ['stableford', 'stroke', 'skins', 'betterball', 'best2', 'match', 'split6']) {
+for (const format of ['stableford', 'stroke', 'skins', 'itc', 'betterball', 'best2', 'match', 'split6']) {
   const n = format === 'match' ? 2 : format === 'split6' ? 3 : 4;
   const cut = k => base[k].slice(0, n);
   const o = { format, names: cut('names'), handicapIndexes: cut('handicapIndexes'), playingHandicaps: cut('playingHandicaps'), matchHandicaps: cut('matchHandicaps') };
@@ -63,19 +63,6 @@ for (const format of ['stableford', 'stroke', 'skins', 'betterball', 'best2', 'm
 // Level handicaps from here on, so each gross score is also the net score
 const level = { handicapIndexes: [0, 0, 0, 0], playingHandicaps: [0, 0, 0, 0], matchHandicaps: [0, 0, 0, 0] };
 const asOld = s => { const { rulesVersion: _v, ...rest } = s; return rest; };
-
-// In the Chair: win, defend, tie for lowest while seated, others tie below, takeover
-const itc = { ...level, format: 'itc' };
-const chairHoles = [[5, 4, 5, 5], [5, 3, 4, 4], [4, 4, 5, 5], [4, 5, 4, 5], [4, 4, 5, 5], [3, 4, 4, 4]];
-const c = play(itc, chairHoles);
-same(c.log.map(e => e.newChair), [1, 1, 1, null, null, 0]);
-same(c.log.map(e => e.pointScoredBy), [null, 1, null, null, null, null]);
-same(c.pts, [0, 1, 0, 0]);
-assert.equal(c.chair, 0);
-const chairEdited = chairHoles.map((h, i) => (i === 0 ? [4, 5, 5, 5] : h));
-same(S.editHole(c, 0, chairEdited[0]), play(itc, chairEdited), 'chair edit = replay');
-const oldChair = chairHoles.reduce((s, h) => S.processHole(s, h), asOld(play(itc, [])));
-same(oldChair, play(itc, chairHoles, engine), 'chair rounds already started keep the old rule');
 
 // Combined Score Match Play: the lower combined net wins
 const csm = { ...level, format: 'csm', teamScoringMode: 'match' };
