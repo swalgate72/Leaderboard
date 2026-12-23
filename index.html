@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- Leaderboard v3.0 - build 20260604-01 -->
-<html lang="en">
+<html lang="en" class="light">
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -9,14 +9,14 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Leaderboard">
-  <meta name="theme-color" content="#d4a843">
+  <meta name="theme-color" content="#06281b">
   <link rel="manifest" href="/manifest.json">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <title>Leaderboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500;600;700;800&family=Lato:wght@300;400;700&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261223c">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=20261223d">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -29,7 +29,7 @@
   border-radius:var(--radius);padding:0.75rem 1rem;
   box-shadow:0 4px 24px rgba(0,0,0,0.25);
   align-items:center;gap:0.75rem;
-  font-family:'Plus Jakarta Sans',sans-serif;white-space:nowrap;
+  font-family:var(--font-ui);white-space:nowrap;
   max-width:calc(100vw - 2rem);">
   <span style="font-size:0.95rem;font-weight:600;color:var(--text);">🆕 Update available</span>
   <button id="update-toast-refresh" style="
@@ -110,13 +110,13 @@
         <!-- Solo Scoring -->
         <button class="cat-tile" id="cat-solo" aria-expanded="false" aria-controls="cat-solo-formats">
           <span class="cat-tile-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="5"/><path d="M8.5 11.5 Q12 13 15.5 11.5" stroke-width="1"/><path d="M12 1 L12.9 3.8 L15.9 3.8 L13.5 5.5 L14.4 8.3 L12 6.6 L9.6 8.3 L10.5 5.5 L8.1 3.8 L11.1 3.8 Z" fill="#d4a843" stroke="none"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="5"/><path d="M8.5 11.5 Q12 13 15.5 11.5" stroke-width="1"/><path d="M12 1 L12.9 3.8 L15.9 3.8 L13.5 5.5 L14.4 8.3 L12 6.6 L9.6 8.3 L10.5 5.5 L8.1 3.8 L11.1 3.8 Z" fill="#067a45" stroke="none"/></svg>
           </span>
           <span class="cat-tile-text"><span class="cat-tile-label">Solo Scoring</span><span class="cat-tile-sub">Stableford · Stroke Play</span></span>
           <svg class="cat-tile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="cat-formats" id="cat-solo-formats" hidden>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="stableford"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="5"/><path d="M8.5 11.5 Q12 13 15.5 11.5" stroke-width="1"/><path d="M12 1 L12.9 3.8 L15.9 3.8 L13.5 5.5 L14.4 8.3 L12 6.6 L9.6 8.3 L10.5 5.5 L8.1 3.8 L11.1 3.8 Z" fill="#7a5610" stroke="none"/></svg>Stableford</button></div>
+          <div class="fmt-col"><button class="fmt-btn" data-fmt="stableford"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="5"/><path d="M8.5 11.5 Q12 13 15.5 11.5" stroke-width="1"/><path d="M12 1 L12.9 3.8 L15.9 3.8 L13.5 5.5 L14.4 8.3 L12 6.6 L9.6 8.3 L10.5 5.5 L8.1 3.8 L11.1 3.8 Z" fill="var(--gold)" stroke="none"/></svg>Stableford</button></div>
           <div class="fmt-col"><button class="fmt-btn" data-fmt="stroke"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="4" y1="8" x2="20" y2="8"/><line x1="8" y1="11" x2="8" y2="15"/><line x1="10.5" y1="11" x2="10.5" y2="15"/><line x1="13" y1="11" x2="13" y2="15"/><line x1="15.5" y1="11" x2="15.5" y2="15"/><line x1="7" y1="15" x2="16.5" y2="11" stroke="var(--green)"/></svg>Stroke Play</button></div>
         </div>
 
@@ -130,15 +130,15 @@
         </button>
         <div class="cat-formats" id="cat-h2h-formats" hidden>
           <div class="fmt-col"><button class="fmt-btn" data-fmt="match"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="4" x2="14" y2="14"/><rect x="2" y="12" width="4" height="4" rx="1" transform="rotate(-45 4 14)"/><line x1="20" y1="4" x2="10" y2="14"/><rect x="18" y="12" width="4" height="4" rx="1" transform="rotate(45 20 14)"/><circle cx="12" cy="12" r="2.8" fill="var(--surface,#1a2e1a)" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/></svg>Match Play</button></div>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="skins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="17" rx="7" ry="3" stroke="#7a5610"/><ellipse cx="12" cy="15.5" rx="7" ry="3" stroke="#7a5610" fill="var(--surface,#1a2e1a)"/><circle cx="12" cy="9" r="4.5"/><path d="M8.5 7.5 Q12 9.5 15.5 7.5" stroke-width="1"/></svg>Skins</button></div>
+          <div class="fmt-col"><button class="fmt-btn" data-fmt="skins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="17" rx="7" ry="3" stroke="var(--gold)"/><ellipse cx="12" cy="15.5" rx="7" ry="3" stroke="var(--gold)" fill="var(--surface,#1a2e1a)"/><circle cx="12" cy="9" r="4.5"/><path d="M8.5 7.5 Q12 9.5 15.5 7.5" stroke-width="1"/></svg>Skins</button></div>
           <div class="fmt-col"><button class="fmt-btn" data-fmt="itc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 13 L6 6 Q6 4 8 4 L16 4 Q18 4 18 6 L18 13"/><rect x="5" y="13" width="14" height="4" rx="1"/><path d="M5 13 L3 13 Q2 13 2 14 L2 16 Q2 17 3 17 L5 17"/><path d="M19 13 L21 13 Q22 13 22 14 L22 16 Q22 17 21 17 L19 17"/><line x1="7" y1="17" x2="6" y2="21"/><line x1="17" y1="17" x2="18" y2="21"/></svg>In the Chair</button></div>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="split6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><text x="12" y="18" text-anchor="middle" font-size="18" font-weight="800" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">6</text><line x1="12" y1="2" x2="12" y2="22" stroke="var(--surface,#1a2e1a)" stroke-width="2.5"/><line x1="12" y1="2" x2="12" y2="22" stroke="var(--green,#1d6b3a)" stroke-width="1.2" stroke-dasharray="2 1.5"/></svg>Split 6 <span style="font-weight:400;font-size:0.8em;">(3 Players)</span></button></div>
+          <div class="fmt-col"><button class="fmt-btn" data-fmt="split6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><text x="12" y="18" text-anchor="middle" font-size="18" font-weight="800" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">6</text><line x1="12" y1="2" x2="12" y2="22" stroke="var(--surface,#1a2e1a)" stroke-width="2.5"/><line x1="12" y1="2" x2="12" y2="22" stroke="var(--green,#067a45)" stroke-width="1.2" stroke-dasharray="2 1.5"/></svg>Split 6 <span style="font-weight:400;font-size:0.8em;">(3 Players)</span></button></div>
         </div>
 
         <!-- 2v2 -->
         <button class="cat-tile" id="cat-2v2" aria-expanded="false" aria-controls="cat-2v2-formats">
           <span class="cat-tile-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="13" r="5"/><path d="M5 11 Q8 13 11 11" stroke-width="1"/><circle cx="16" cy="13" r="5" stroke="#7a5610" stroke-width="2"/><path d="M13 11 Q16 13 19 11" stroke-width="1" stroke="#7a5610"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="13" r="5"/><path d="M5 11 Q8 13 11 11" stroke-width="1"/><circle cx="16" cy="13" r="5" stroke="var(--gold)" stroke-width="2"/><path d="M13 11 Q16 13 19 11" stroke-width="1" stroke="var(--gold)"/></svg>
           </span>
           <span class="cat-tile-text"><span class="cat-tile-label">2 vs 2</span><span class="cat-tile-sub">Better Ball · Combined · Scramble · Foursomes</span></span>
           <svg class="cat-tile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
@@ -148,7 +148,7 @@
           <!-- Better Ball -->
           <div class="p2v2-row" data-fmt="betterball">
             <button class="p2v2-fmt-btn" type="button">
-              <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="13" r="5"/><path d="M5 11 Q8 13 11 11" stroke-width="1"/><circle cx="16" cy="13" r="5" stroke="#7a5610" stroke-width="2"/><path d="M13 11 Q16 13 19 11" stroke-width="1" stroke="#7a5610"/></svg></span>
+              <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="13" r="5"/><path d="M5 11 Q8 13 11 11" stroke-width="1"/><circle cx="16" cy="13" r="5" stroke="var(--gold)" stroke-width="2"/><path d="M13 11 Q16 13 19 11" stroke-width="1" stroke="var(--gold)"/></svg></span>
               <span class="p2v2-label">Better Ball</span>
               <svg class="p2v2-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
@@ -204,7 +204,7 @@
           <!-- Greensomes -->
           <div class="p2v2-row" data-fmt="greensomes">
             <button class="p2v2-fmt-btn" type="button">
-              <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="4.5" r="2.5"/><circle cx="17" cy="4.5" r="2.5"/><circle cx="8" cy="14" r="3"/><path d="M5.8 12.8 Q8 14 10.2 12.8" stroke-width="0.9"/><circle cx="16" cy="14" r="3" stroke="#7a5610" stroke-width="2"/><path d="M13.8 12.8 Q16 14 18.2 12.8" stroke-width="0.9" stroke="#7a5610"/><polyline points="14.5,14 15.5,15.3 17.8,12.5" stroke-width="1.5" stroke="#7a5610"/><line x1="7" y1="7.5" x2="7.5" y2="10.5" stroke-width="1.2"/><line x1="17" y1="7.5" x2="16.5" y2="10.5" stroke-width="1.2"/></svg></span>
+              <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="4.5" r="2.5"/><circle cx="17" cy="4.5" r="2.5"/><circle cx="8" cy="14" r="3"/><path d="M5.8 12.8 Q8 14 10.2 12.8" stroke-width="0.9"/><circle cx="16" cy="14" r="3" stroke="var(--gold)" stroke-width="2"/><path d="M13.8 12.8 Q16 14 18.2 12.8" stroke-width="0.9" stroke="var(--gold)"/><polyline points="14.5,14 15.5,15.3 17.8,12.5" stroke-width="1.5" stroke="var(--gold)"/><line x1="7" y1="7.5" x2="7.5" y2="10.5" stroke-width="1.2"/><line x1="17" y1="7.5" x2="16.5" y2="10.5" stroke-width="1.2"/></svg></span>
               <span class="p2v2-label">Greensomes</span>
               <svg class="p2v2-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
@@ -220,13 +220,13 @@
         <!-- Team Events -->
         <button class="cat-tile" id="cat-team" aria-expanded="false" aria-controls="cat-team-formats">
           <span class="cat-tile-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="14" r="3.5" stroke="#7a5610" stroke-width="2"/><circle cx="12" cy="14" r="3.5" stroke="#7a5610" stroke-width="2"/><circle cx="19.5" cy="14" r="3.5"/><path d="M2.2 12.8 Q4.5 14 6.8 12.8" stroke-width="0.9" stroke="#7a5610"/><path d="M9.7 12.8 Q12 14 14.3 12.8" stroke-width="0.9" stroke="#7a5610"/><path d="M17.2 12.8 Q19.5 14 21.8 12.8" stroke-width="0.9"/><path d="M2.2 18 L2.2 19.5 L14.3 19.5 L14.3 18" stroke-width="1.2" stroke="#7a5610"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="12" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="19.5" cy="14" r="3.5"/><path d="M2.2 12.8 Q4.5 14 6.8 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M9.7 12.8 Q12 14 14.3 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M17.2 12.8 Q19.5 14 21.8 12.8" stroke-width="0.9"/><path d="M2.2 18 L2.2 19.5 L14.3 19.5 L14.3 18" stroke-width="1.2" stroke="var(--gold)"/></svg>
           </span>
           <span class="cat-tile-text"><span class="cat-tile-label">Team Events</span><span class="cat-tile-sub">Best 2 · Group Scramble</span></span>
           <svg class="cat-tile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="cat-formats" id="cat-team-formats" hidden>
-          <div class="fmt-col"><button class="fmt-btn" data-fmt="best2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="14" r="3.5" stroke="#7a5610" stroke-width="2"/><circle cx="12" cy="14" r="3.5" stroke="#7a5610" stroke-width="2"/><circle cx="19.5" cy="14" r="3.5"/><path d="M2.2 12.8 Q4.5 14 6.8 12.8" stroke-width="0.9" stroke="#7a5610"/><path d="M9.7 12.8 Q12 14 14.3 12.8" stroke-width="0.9" stroke="#7a5610"/><path d="M17.2 12.8 Q19.5 14 21.8 12.8" stroke-width="0.9"/><text x="8.25" y="7.5" text-anchor="middle" font-size="5" font-weight="700" font-family="system-ui" fill="#7a5610" stroke="none">2</text><path d="M2.2 18 L2.2 19.5 L14.3 19.5 L14.3 18" stroke-width="1.2" stroke="#7a5610"/></svg>Best 2</button></div>
+          <div class="fmt-col"><button class="fmt-btn" data-fmt="best2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="12" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="19.5" cy="14" r="3.5"/><path d="M2.2 12.8 Q4.5 14 6.8 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M9.7 12.8 Q12 14 14.3 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M17.2 12.8 Q19.5 14 21.8 12.8" stroke-width="0.9"/><text x="8.25" y="7.5" text-anchor="middle" font-size="5" font-weight="700" font-family="system-ui" fill="var(--gold)" stroke="none">2</text><path d="M2.2 18 L2.2 19.5 L14.3 19.5 L14.3 18" stroke-width="1.2" stroke="var(--gold)"/></svg>Best 2</button></div>
           <div class="fmt-col"><button class="fmt-btn" data-fmt="groupscramble"><svg viewBox="0 0 36 28" width="24" height="19" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><ellipse cx="18" cy="22" rx="16" ry="4.5" fill="currentColor" opacity="0.18"/><path d="M4 22c0 0 2-1 14-1s14 1 14 1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 22V14c0-5 2.5-9 8-9s8 4 8 9v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 14H4.5C3 14 2 15.2 2 16.5c0 2 1.5 4 3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M26 14h5.5c1.5 0 2.5 1.2 2.5 2.5c0 2-1.5 4-3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10c0-1 0.5-2.5 4-2.5s4 1.5 4 2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Group Scramble</button></div>
         </div>
 
@@ -269,10 +269,7 @@
       <p id="modal-join-comp-name" style="font-weight:700;font-size:1.05rem;margin:0 0 0.25rem;"></p>
       <p id="modal-join-course-name" style="font-size:0.9rem;opacity:0.7;margin:0 0 1rem;"></p>
       <div id="modal-join-course-error" style="display:none;background:rgba(245,101,101,0.12);border:1px solid rgba(245,101,101,0.4);border-radius:0.5rem;padding:0.65rem 0.85rem;margin-bottom:1rem;font-size:0.9rem;color:#fc8181;"></div>
-      <button id="btn-join-confirm"
-        style="width:100%;padding:0.85rem;font-size:1rem;font-weight:800;
-               background:var(--accent,#d4a843);border:none;border-radius:0.6rem;
-               color:#000;cursor:pointer;">
+      <button id="btn-join-confirm" class="btn btn-primary btn-full">
         Enter Competition →
       </button>
     </div>
@@ -355,57 +352,45 @@
 <div id="screen-hcp-calc" class="screen">
   <div style="padding: 0 0 1.5rem; max-width: 480px; margin: 0 auto;">
 
-    <div class="home-hero hcpc-hero">
-      <div class="home-hero-top" style="align-items:center;gap:0.75rem;">
-        <button class="btn btn-ghost" id="hcpc-back" style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
-        <div class="home-hero-title hcpc-hero-title">Handicap Calculator</div>
+    <div class="app-head on-dark">
+      <button class="head-back" id="hcpc-back" type="button" aria-label="Back">‹</button>
+      <div class="head-id">
+        <div class="head-title">Handicap Calculator</div>
+        <div class="head-meta">Playing handicap for any course</div>
       </div>
     </div>
 
-    <div class="page-pad-sm" style="padding-top:0.85rem;">
-      <div class="card hcpc-card">
-
-        <div class="field">
-          <label for="hcpc-course">Course</label>
-          <select id="hcpc-course"></select>
-        </div>
-
-        <div class="hcpc-row">
-          <div class="field">
-            <label for="hcpc-tee">Tee</label>
-            <select id="hcpc-tee"></select>
-            <div class="hint" id="hcpc-tee-info" style="margin-top:0.45rem;line-height:1.5;"></div>
-          </div>
-          <div class="field">
-            <label>Allowance</label>
-            <div class="hcpc-wheel-wrap">
-              <div class="hcpc-wheel-band" aria-hidden="true"></div>
-              <div id="hcpc-wheel" class="hcpc-wheel" role="listbox" aria-label="Handicap allowance" tabindex="0"></div>
-            </div>
-          </div>
-        </div>
-
-        <button class="btn btn-outline btn-full" id="hcpc-pick-friend" type="button">👥 Friends' Playing Handicaps</button>
-
-        <div class="hcpc-row hcpc-manual">
-          <div class="field" style="margin-bottom:0;">
-            <label for="hcpc-index">Handicap Index</label>
-            <input id="hcpc-index" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 12.4 or +1.2">
-          </div>
-          <div class="hcpc-result-grid">
-            <div>
-              <div class="hcpc-result-label">Course</div>
-              <div class="hcpc-result-value" id="hcpc-course-hcp">--</div>
-            </div>
-            <div>
-              <div class="hcpc-result-label">Playing <span id="hcpc-pct-label">100%</span></div>
-              <div class="hcpc-result-value hcpc-result-value--gold" id="hcpc-playing-hcp">--</div>
-            </div>
-          </div>
-        </div>
-        <div class="hint" id="hcpc-note" style="margin-top:0.5rem;"></div>
-
+    <div class="app-body">
+      <div class="field">
+        <label for="hcpc-index">Handicap index</label>
+        <input id="hcpc-index" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 12.4 or +1.2">
       </div>
+      <div class="field">
+        <label for="hcpc-course">Course</label>
+        <select id="hcpc-course"></select>
+      </div>
+      <div class="hcpc-row">
+        <div class="field">
+          <label for="hcpc-tee">Tees</label>
+          <select id="hcpc-tee"></select>
+          <div class="hint" id="hcpc-tee-info"></div>
+        </div>
+        <div class="field">
+          <label>Allowance</label>
+          <div class="hcpc-wheel-wrap">
+            <div class="hcpc-wheel-band" aria-hidden="true"></div>
+            <div id="hcpc-wheel" class="hcpc-wheel" role="listbox" aria-label="Handicap allowance" tabindex="0"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="result-block">
+        <div class="result-label">Playing handicap</div>
+        <div class="result-num" id="hcpc-playing-hcp">--</div>
+        <div class="result-sub">Course handicap <span id="hcpc-course-hcp">--</span> · <span id="hcpc-pct-label">100%</span> allowance</div>
+      </div>
+      <div class="tint-card"><b>How we worked it out</b><p id="hcpc-note"></p></div>
+      <button class="btn btn-outline btn-full" id="hcpc-pick-friend" type="button">Friends' playing handicaps</button>
     </div>
   </div>
 </div>
@@ -416,13 +401,13 @@
               display:flex;flex-direction:column;overflow:hidden;">
     <div style="padding:1rem 1rem 0.5rem;border-bottom:1px solid var(--border);flex-shrink:0;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.35rem;">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;">Friends' Handicaps</div>
+        <div style="font-family:var(--font-ui);font-weight:800;font-size:1.3rem;">Friends' Handicaps</div>
         <button id="hcpc-friends-close" style="background:none;border:1px solid var(--border);
                 border-radius:8px;color:var(--muted);font-size:0.85rem;font-weight:700;
                 padding:0.3rem 0.65rem;cursor:pointer;">✕</button>
       </div>
       <div id="hcpc-friends-sub" class="hint" style="margin-bottom:0.6rem;"></div>
-      <div style="margin-bottom:0.4rem;"><input id="hcpc-friend-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;"></div>
+      <div style="margin-bottom:0.4rem;"><input id="hcpc-friend-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:var(--font-ui);"></div>
       <div class="hcpc-fl-head"><span>Name</span><span>Index</span><span>Playing</span></div>
     </div>
     <div id="hcpc-friends-list" class="hcpc-fl"></div>
@@ -438,7 +423,7 @@
     <!-- Hero header -->
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="setup-course-back" style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="setup-course-back" type="button" aria-label="Back">‹</button>
         <div style="display:flex;gap:0.4rem;margin-left:auto;align-items:center;">
           <span id="hero-code-pill-1" class="hero-game-code-pill" style="display:none;" onclick="openShareGameModal()"></span>
           <button class="btn btn-ghost" id="setup-home-1" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);color:#fff;font-weight:800;">🏠</button>
@@ -540,10 +525,6 @@
     </div>
   </div>
   </div>
-      <!-- Pencil footer -->
-      <div class="screen-pencil-footer">
-        <div class="logo-wrap screen-pencil"></div>
-      </div>
   
 </div>
 
@@ -556,7 +537,7 @@
     <!-- Hero header -->
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="setup-players-back" style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="setup-players-back" type="button" aria-label="Back">‹</button>
         <div style="display:flex;gap:0.4rem;margin-left:auto;align-items:center;">
           <span id="hero-code-pill-2" class="hero-game-code-pill" style="display:none;" onclick="openShareGameModal()"></span>
           <button class="btn btn-ghost" id="setup-home-2" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);color:#fff;font-weight:800;">🏠</button>
@@ -570,7 +551,7 @@
     <div class="page-pad-sm" style="padding-top:1rem;">
 
       <!-- Dynamic min-players hint -->
-      <div id="setup-players-hint" style="display:none;text-align:center;font-family:'Plus Jakarta Sans',sans-serif;font-size:0.85rem;font-weight:700;letter-spacing:0.04em;color:var(--gold);padding:0.5rem 0 0.25rem;opacity:0.85;"></div>
+      <div id="setup-players-hint" style="display:none;text-align:center;font-family:var(--font-ui);font-size:0.85rem;font-weight:700;letter-spacing:0.04em;color:var(--gold);padding:0.5rem 0 0.25rem;opacity:0.85;"></div>
 
       <!-- Player list — rendered by JS -->
       <div id="setup-player-list" style="display:grid;gap:0.5rem;margin-bottom:1rem;"></div>
@@ -585,7 +566,7 @@
         <button class="btn btn-outline" id="btn-setup-add-from-friends"
           style="padding:1rem;font-size:1rem;font-weight:800;
                  border-color:var(--green-border);color:var(--green);">
-          👥 From Friends
+          From Friends
         </button>
       </div>
 
@@ -596,10 +577,6 @@
       </div>
     </div>
   </div>
-      <!-- Pencil footer -->
-      <div class="screen-pencil-footer">
-        <div class="logo-wrap screen-pencil"></div>
-      </div>
 
 </div>
 
@@ -624,14 +601,14 @@
         Scan with a phone camera to join this competition
       </p>
       <button id="btn-share-join-link"
-        style="margin:0.75rem 0 0.25rem;background:none;border:1px solid var(--accent,#b8963e);color:var(--accent,#b8963e);
+        style="margin:0.75rem 0 0.25rem;background:none;border:1px solid var(--accent,#067a45);color:var(--accent,#067a45);
                border-radius:8px;padding:0.5rem 1rem;font-size:0.85rem;cursor:pointer;width:100%;">
-        📤 Share join link
+        Share join link
       </button>
       <button id="btn-copy-join-code"
         style="margin:0.25rem 0 0.25rem;background:none;border:1px solid rgba(255,255,255,0.25);color:rgba(255,255,255,0.7);
                border-radius:8px;padding:0.5rem 1rem;font-size:0.85rem;cursor:pointer;width:100%;">
-        📋 Copy competition code
+        Copy competition code
       </button>
       <p style="font-size:0.72rem;opacity:0.5;margin:0.25rem 0 0.5rem;">
         Paste the code into Join Competition on the other device
@@ -661,7 +638,7 @@
       <button id="btn-copy-course-code"
         style="margin:0 0 0.25rem;background:none;border:1px solid var(--green,#48bb78);color:var(--green,#48bb78);
                border-radius:8px;padding:0.5rem 1rem;font-size:0.85rem;cursor:pointer;width:100%;">
-        📋 Copy course code
+        Copy course code
       </button>
       <p style="font-size:0.72rem;opacity:0.5;margin:0.15rem 0 0;">
         Or paste into "Import Course" on the other device
@@ -679,7 +656,7 @@
     <!-- Hero header -->
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="setup-groups-back" style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="setup-groups-back" type="button" aria-label="Back">‹</button>
         <div style="display:flex;gap:0.4rem;margin-left:auto;align-items:center;">
           <span id="hero-code-pill-3" class="hero-game-code-pill" style="display:none;" onclick="openShareGameModal()"></span>
           <button class="btn btn-ghost" id="setup-home-3" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);color:#fff;font-weight:800;">🏠</button>
@@ -702,10 +679,6 @@
       <button class="btn-setup-next" id="btn-setup-groups-next">NEXT: REVIEW →</button>
     </div>
   </div>
-      <!-- Pencil footer -->
-      <div class="screen-pencil-footer">
-        <div class="logo-wrap screen-pencil"></div>
-      </div>
   
 </div>
 
@@ -717,7 +690,7 @@
 
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="setup-pairs-back" style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="setup-pairs-back" type="button" aria-label="Back">‹</button>
         <div style="display:flex;gap:0.4rem;margin-left:auto;">
           <button class="btn btn-ghost" id="setup-home-pairs" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);color:#fff;font-weight:800;">🏠</button>
           <button class="btn btn-ghost" id="setup-save-pairs" style="background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);color:#fff;font-weight:800;">💾 Save</button>
@@ -739,10 +712,6 @@
       <button class="btn-setup-next" id="btn-setup-pairs-next">NEXT: REVIEW →</button>
     </div>
   </div>
-      <!-- Pencil footer -->
-      <div class="screen-pencil-footer">
-        <div class="logo-wrap screen-pencil"></div>
-      </div>
   
 </div>
 
@@ -755,7 +724,7 @@
     <!-- Hero header -->
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="setup-review-back" style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="setup-review-back" type="button" aria-label="Back">‹</button>
         <div style="display:flex;gap:0.4rem;margin-left:auto;align-items:center;">
           <button class="btn btn-ghost" id="setup-home-review" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);color:#fff;font-weight:800;">🏠</button>
           <button class="btn btn-ghost" id="setup-save-review" style="background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);color:#fff;font-weight:800;">💾 Save</button>
@@ -785,18 +754,18 @@
         onclick="toggleTournamentMode()">
         <span style="font-size:1.4rem;line-height:1;">🏆</span>
         <div id="btn-tourn-mode"
-          style="font-family:'Plus Jakarta Sans',sans-serif;font-size:0.85rem;font-weight:700;
-                 color:var(--text-muted,#6b7280);line-height:1.3;flex:1;transition:color 0.15s;">
+          style="font-family:var(--font-ui);font-size:0.85rem;font-weight:700;
+                 color:var(--text-muted,#607168);line-height:1.3;flex:1;transition:color 0.15s;">
           Tournament Mode
           <div id="tourn-status-line" style="display:none;font-size:0.75rem;font-weight:600;margin-top:0.1rem;"></div>
         </div>
         <span id="tourn-round-badge" style="display:none;font-size:0.65rem;font-weight:700;
-          background:rgba(212,168,67,0.15);border:1px solid rgba(212,168,67,0.4);
-          border-radius:0.3rem;padding:0.2rem 0.5rem;color:var(--gold,#d4a843);white-space:nowrap;"></span>
+          background:rgba(6,122,69,0.15);border:1px solid rgba(6,122,69,0.4);
+          border-radius:0.3rem;padding:0.2rem 0.5rem;color:var(--gold);white-space:nowrap;"></span>
         <button onclick="tournNewRound();event.stopPropagation();" id="btn-tourn-new-round"
           style="display:none;font-size:0.75rem;font-weight:700;padding:0.3rem 0.65rem;
-          background:rgba(212,168,67,0.15);border:1px solid rgba(212,168,67,0.4);
-          border-radius:0.35rem;color:var(--gold,#d4a843);cursor:pointer;white-space:nowrap;">▶ Next Round</button>
+          background:rgba(6,122,69,0.15);border:1px solid rgba(6,122,69,0.4);
+          border-radius:0.35rem;color:var(--gold);cursor:pointer;white-space:nowrap;">▶ Next Round</button>
       </div>
     </div>
 
@@ -823,10 +792,6 @@
     <button class="btn btn-outline mt-sm" id="btn-review-back">← Back</button>
   </div>
   </div>
-      <!-- Pencil footer -->
-      <div class="screen-pencil-footer">
-        <div class="logo-wrap screen-pencil"></div>
-      </div>
   
 </div>
 
@@ -835,163 +800,66 @@
      ══════════════════════════════════════════ -->
 <div id="screen-game" class="screen screen-game">
 
-  <!-- ══ GREEN HERO HEADER (sticky) ══ -->
-  <div id="game-hero" class="game-hero" style="
-    color:#fff;
-    padding: 0.85rem 1.1rem 1rem;
-    flex-shrink:0;
-    position:relative;">
-
-    <!-- Save-status indicator top-right (Stage 1: reliable persistence) -->
-    <div id="game-save-status"
-      style="position:absolute;top:0.75rem;right:1rem;display:none;
-             align-items:center;gap:0.4rem;font-family:var(--font-ui);
-             font-size:0.72rem;font-weight:700;letter-spacing:0.04em;
-             color:#fff;background:rgba(0,0,0,0.28);
-             border-radius:2rem;padding:0.2rem 0.6rem;cursor:default;">
-      <span id="game-save-dot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#fff;flex-shrink:0;"></span>
-      <span id="game-save-label">Saving…</span>
-    </div>
-    <!-- Legacy sync badge kept for compatibility but hidden -->
-    <div class="sync-badge syncing hidden" id="game-sync-badge"
-      style="position:absolute;top:0.75rem;right:1rem;display:none;">
-      <div class="sync-dot pulse"></div>
-      <span>Saving</span>
-    </div>
-
-    <!-- Course name + Through N on same line -->
-    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.5rem;margin-bottom:0.15rem;">
-      <div id="game-course-name"
-        style="font-family:var(--font-ui);font-weight:800;font-size:1.2rem;
-               line-height:1.1;letter-spacing:-0.01em;"></div>
-      <div style="display:flex;align-items:center;gap:0.5rem;flex-shrink:0;">
-        <button id="game-code-pill" onclick="openLiveLeaderboard()"
-          style="display:none;font-family:var(--font-ui);font-weight:800;font-size:0.72rem;
-                 letter-spacing:0.12em;text-transform:uppercase;color:#fff;
-                 background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);
-                 border-radius:0.35rem;padding:0.2rem 0.45rem;cursor:pointer;
-                 line-height:1.4;"></button>
-        <div id="game-through"
-          style="font-family:var(--font-ui);font-weight:800;font-size:1rem;
-                 line-height:1;letter-spacing:0.02em;color:rgba(255,255,255,0.85);"></div>
+  <!-- ══ HEADER ══ -->
+  <div id="game-hero" class="game-hero on-dark">
+    <div class="gh-top">
+      <button class="head-back" id="btn-game-abandon" type="button" aria-label="Save and go home">‹</button>
+      <div class="gh-id">
+        <div class="gh-title" id="game-course-name"></div>
+        <div class="gh-meta" id="game-sub"></div>
       </div>
-    </div>
-    <div id="game-sub"
-      style="font-size:0.78rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;
-             color:rgba(255,255,255,0.65);margin-bottom:0.75rem;"></div>
-
-    <!-- Score boxes — rendered by JS into this container -->
-    <div id="game-totals-bar"  class="totals-bar score-bar hidden" style="background:rgba(255,255,255,0.08);border-radius:var(--radius-sm);"></div>
-    <div id="game-match-bar" class="score-bar hidden"
-         style="display:grid;grid-template-columns:1fr 1fr;">
-      <div class="total-cell" id="mb-cell-a">
-        <div class="tc-name" id="mb-names-a" style="justify-content:flex-start;padding-left:0.25rem;"></div>
-        <div style="display:flex;align-items:baseline;gap:4px;justify-content:flex-start;padding-left:0.25rem;">
-          <div class="tc-pts" id="mb-score-a"></div>
-          <span id="mb-label-a" style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:700;"></span>
-        </div>
+      <!-- Save-status indicator -->
+      <div id="game-save-status" class="gh-save" style="display:none;">
+        <span id="game-save-dot"></span><span id="game-save-label">Saving…</span>
       </div>
-      <div class="total-cell" id="mb-cell-b" style="text-align:right;">
-        <div class="tc-name" id="mb-names-b" style="justify-content:flex-end;padding-right:0.25rem;"></div>
-        <div style="display:flex;align-items:baseline;gap:4px;justify-content:flex-end;padding-right:0.25rem;">
-          <span id="mb-label-b" style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:700;"></span>
-          <div class="tc-pts" id="mb-score-b"></div>
-        </div>
-      </div>
+      <button id="game-code-pill" class="gh-code" type="button" onclick="openLiveLeaderboard()" style="display:none;"></button>
+      <span class="live-pill">LIVE</span>
     </div>
-    <div id="game-skins-bar"   class="skins-bar hidden"></div>
-    <div id="game-itc-bar"     class="itc-bar hidden"></div>
-    <div class="pot-banner" id="game-pot-banner"><span id="game-pot-text"></span></div>
-    <div class="pot-banner hidden" id="game-group-total-banner"
-      style="background:rgba(212,168,67,0.1);border:1px solid var(--gold-border);"></div>
-
-    <!-- Result flash -->
-    <div id="result-flash" class="result-flash result-flash-permanent" style="margin-top:0.5rem;border-radius:6px;">&#8203;</div>
+    <div class="gh-hole">
+      <button id="btn-hole-pager" class="gh-hole-btn" type="button" aria-label="Choose or edit a hole">
+        Hole <span id="game-hole-num">1</span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      <div class="gh-parsi" id="game-hole-si"></div>
+    </div>
+    <button class="gh-progress" id="btn-hole-nav" type="button" aria-label="Choose or edit a hole"></button>
+    <div class="gh-note" id="game-hole-sub"></div>
     <!-- Challenge banner -->
-    <div id="challenge-banner" class="hidden"
-      style="background:rgba(212,168,67,0.12);border:1px solid var(--gold-border);border-radius:6px;
-             margin-top:0.5rem;padding:0.5rem 0.85rem;font-size:0.82rem;color:var(--white);"></div>
+    <div id="challenge-banner" class="gh-challenge hidden"></div>
   </div>
 
   <!-- ══ HOLE PANEL (scrollable middle) ══ -->
-  <div class="hole-panel" id="hole-panel"
-    style="flex:1;overflow-y:auto;padding-bottom:0.5rem;">
-
-    <div class="hole-hdr">
-      <div class="hole-badge">
-        <div class="hole-lbl">Hole</div>
-        <div class="hole-num" id="game-hole-num">1</div>
-      </div>
-      <div class="hole-meta">
-        <div class="hole-si-info" id="game-hole-si"></div>
-        <div class="hole-sub" id="game-hole-sub"></div>
-      </div>
-      <button class="hole-pager" id="btn-hole-pager" type="button" aria-label="Choose hole">
-        <span id="game-hole-pager-text">1 / 18</span>
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
-      </button>
-    </div>
-
+  <div class="hole-panel" id="hole-panel">
+    <div class="game-status" id="game-status" style="display:none;"></div>
     <!-- Player input rows -->
     <div id="game-inputs"></div>
-
-    <!-- Amend / Record -->
-    <div class="hole-actions" style="margin-top:1.5rem;">
-      <button class="btn-record" id="btn-record-hole">Confirm &amp; Next →</button>
-    </div>
-
-    <!-- Tee shots used chart — below Confirm & Next, populated by renderHolePanel -->
-    <div id="tee-shots-chart" style="display:none;margin-top:0.75rem;"></div>
-
-    <!-- action row removed — use Leaderboard button in bottom bar to push/view scores -->
+    <!-- Resend Invites: organiser only, shown via JS -->
+    <button class="btn btn-outline hidden" id="btn-resend-invites" type="button" style="width:100%;">Resend invites</button>
+    <!-- kept for JS compatibility; hidden permanently -->
     <div id="game-action-row" style="display:none;">
-      <!-- kept for JS compatibility; hidden permanently -->
-      <button id="btn-finish-early" style="display:none;"></button>
-      <button id="btn-push-scores-game" style="display:none;"></button>
-      <button id="btn-live-game" style="display:none;"></button>
+      <button id="btn-finish-early"></button>
+      <button id="btn-push-scores-game"></button>
+      <button id="btn-live-game"></button>
+      <button id="btn-pass-scorer"></button>
     </div>
+  </div>
 
-  </div><!-- /hole-panel -->
-
-  <!-- ══ FIXED BOTTOM BAR ══ -->
-  <div id="game-bottom-bar" style="
-    flex-shrink:0;
-    border-top:1px solid var(--border);
-    background:var(--bg);
-    padding:0.5rem 0.5rem 0.4rem;">
-
-    <!-- Single row: 3 compact icon+label buttons -->
-    <button class="btn btn-outline" id="btn-game-scorecard" style="display:none;"></button>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:0.25rem;">
-      <button class="game-bar-btn" id="btn-game-leaderboard">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="20" width="4" height="-8" rx="1"/><rect x="10" y="12" width="4" height="8" rx="1"/><rect x="18" y="4" width="4" height="16" rx="1"/><path d="M3 9l4-4 4 4 4-5 4-1" stroke-width="1.8"/></svg>
-        Leaderboard
-      </button>
-      <button class="game-bar-btn" id="btn-hole-nav">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="21"/><path d="M6 3 L18 8 L6 13 Z" fill="currentColor" stroke="none"/><line x1="3" y1="21" x2="9" y2="21"/><ellipse cx="15" cy="21" rx="4" ry="1.5" stroke-width="1.4"/></svg>
-        Holes
-      </button>
-      <button class="game-bar-btn" id="btn-game-summary">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>
-        Summary
-      </button>
-      <button class="game-bar-btn" id="btn-game-abandon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-        Home
-      </button>
-      <!-- btn-pass-scorer hidden but kept for JS compatibility -->
-      <button id="btn-pass-scorer" style="display:none;"></button>
+  <!-- ══ SUMMARY BAR + BOTTOM NAV ══ -->
+  <div id="game-bottom-bar">
+    <div class="hole-summary">
+      <div class="hs-text"><b id="hole-summary-title"></b><small id="hole-summary-sub"></small></div>
+      <button class="btn-record" id="btn-record-hole" type="button">Next hole →</button>
     </div>
-
-    <!-- Resend Invites — organiser only, shown via JS -->
-    <button class="btn btn-outline hidden" id="btn-resend-invites"
-      style="width:100%;padding:0.4rem;font-size:0.85rem;font-weight:800;
-             font-family:'Plus Jakarta Sans',sans-serif;margin-top:0.3rem;
-             border-color:var(--gold-border);color:var(--gold);">
-      📩 Resend Invites
-    </button>
-
-  </div><!-- /game-bottom-bar -->
+    <nav class="round-nav" aria-label="Round">
+      <button class="round-nav-btn active" type="button" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V3l12 5-12 5"/></svg>Score</button>
+      <button class="round-nav-btn" id="btn-game-leaderboard" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>Leaderboard</button>
+      <button class="round-nav-btn" id="btn-game-scorecard" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M9.5 4v16"/></svg>Card</button>
+      <button class="round-nav-btn" id="btn-game-summary" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.1"/></svg>Details</button>
+    </nav>
+  </div>
 
   <!-- ══ SCORECARD EDIT OVERLAY ══ -->
   <div id="amend-overlay" style="display:none;position:fixed;inset:0;z-index:200;
@@ -1000,7 +868,7 @@
     <div id="amend-overlay-head" style="background:var(--surface);padding:0.75rem 1rem 0.6rem;
                 border-bottom:2px solid var(--border);position:sticky;top:0;z-index:2;">
       <div style="display:flex;align-items:center;justify-content:space-between;">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.4rem;
+        <div style="font-family:var(--font-ui);font-size:1.4rem;
                     font-weight:800;color:var(--white);display:flex;align-items:center;gap:0.45rem;">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;flex-shrink:0;" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
           Scorecard Edit</div>
@@ -1024,29 +892,22 @@
 
   <!-- ══ GAME SUMMARY OVERLAY ══ -->
   <div id="game-summary-overlay" style="display:none;position:fixed;inset:0;z-index:720;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;">
-    <div style="max-width:480px;margin:0 auto;padding:0.75rem 0.9rem 2rem;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.8rem;">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.4rem;font-weight:800;color:var(--white);">Game Summary</div>
-        <button onclick="closeGameSummary()" style="background:none;border:1px solid var(--border);border-radius:8px;color:var(--muted);font-size:0.9rem;font-weight:700;padding:0.35rem 0.8rem;cursor:pointer;">✕ Close</button>
-      </div>
+    <div class="app-head on-dark">
+      <button class="head-back" type="button" onclick="closeGameSummary()" aria-label="Back to scoring">‹</button>
+      <div class="head-id"><div class="head-title">Round details</div><div class="head-meta">Handicaps and shots by hole</div></div>
+    </div>
+    <div style="max-width:520px;margin:0 auto;padding:1rem 0.9rem 2rem;">
       <div id="game-summary-body"></div>
     </div>
   </div>
 
   <!-- ══ HOLE NAVIGATION PANEL ══ -->
-  <div id="hole-nav-panel" style="display:none;position:fixed;bottom:0;left:0;right:0;
-       z-index:700;background:var(--bg);border-top:2px solid var(--border);
-       border-radius:16px 16px 0 0;padding:0.75rem 0.75rem 1.5rem;
-       box-shadow:0 -4px 24px rgba(0,0,0,0.18);">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.6rem;">
-      <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.2rem;
-                  font-weight:800;color:var(--white);">Holes
-        <div style="font-size:0.72rem;font-weight:600;color:var(--muted);margin-top:2px;">Tap a played hole (✓) to edit its score</div></div>
-      <button id="btn-hole-nav-close" style="background:none;border:1px solid var(--border);
-              border-radius:8px;color:var(--muted);font-size:0.85rem;font-weight:700;
-              padding:0.3rem 0.65rem;cursor:pointer;">✕</button>
+  <div id="hole-nav-panel" class="sheet" style="display:none;">
+    <div class="sheet-head">
+      <div><b>Holes</b><small id="hole-nav-hint"></small></div>
+      <button id="btn-hole-nav-close" class="sheet-close" type="button" aria-label="Close">✕</button>
     </div>
-    <div id="hole-nav-grid" style="display:grid;grid-template-columns:repeat(6,1fr);gap:0.35rem;"></div>
+    <div id="hole-nav-grid"></div>
   </div>
   <div id="hole-nav-backdrop" style="display:none;position:fixed;inset:0;z-index:699;
        background:rgba(0,0,0,0.4);" onclick="closeHoleNav()"></div>
@@ -1063,8 +924,7 @@
     <!-- Hero header -->
     <div class="lb-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="leaderboard-back"
-          style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="leaderboard-back" type="button" aria-label="Back">‹</button>
       </div>
       <div class="home-hero-title" id="leaderboard-title">Leaderboard</div>
       <div class="home-hero-club" id="leaderboard-meta" style="margin-top:0.25rem;"></div>
@@ -1079,40 +939,36 @@
     <!-- Action bar: Update + toggle + copy URL -->
     <div id="lb-action-bar" style="display:flex;gap:0.5rem;padding:0.6rem 1rem 0.25rem;flex-wrap:wrap;">
       <button id="btn-lb-update"
-        style="flex:1;min-width:0;padding:0.55rem 0.5rem;font-family:'Plus Jakarta Sans',sans-serif;
+        style="flex:1;min-width:0;padding:0.55rem 0.5rem;font-family:var(--font-ui);
                font-size:0.82rem;font-weight:800;background:none;border:1.5px solid var(--gold-border);
                border-radius:10px;color:var(--gold);cursor:pointer;display:flex;align-items:center;
                justify-content:center;gap:0.35rem;">
         ⟳ Update
       </button>
       <button id="btn-lb-view-toggle"
-        style="flex:1;min-width:0;padding:0.55rem 0.5rem;font-family:'Plus Jakarta Sans',sans-serif;
+        style="flex:1;min-width:0;padding:0.55rem 0.5rem;font-family:var(--font-ui);
                font-size:0.82rem;font-weight:800;background:none;border:1.5px solid var(--border2);
                border-radius:10px;color:var(--muted2);cursor:pointer;display:none;">
-        📊 By Round
+        By Round
       </button>
       <!-- Tournament view title — shown above the table in tournament mode -->
       <button id="btn-lb-copy-url"
-        style="flex:1;min-width:0;padding:0.55rem 0.5rem;font-family:'Plus Jakarta Sans',sans-serif;
+        style="flex:1;min-width:0;padding:0.55rem 0.5rem;font-family:var(--font-ui);
                font-size:0.82rem;font-weight:800;background:none;border:1.5px solid var(--border2);
                border-radius:10px;color:var(--muted2);cursor:pointer;display:none;">
-        🔗 Copy URL
+        Copy URL
       </button>
     </div>
 
     <div style="padding:0 1rem;">
       <div id="leaderboard-ld-ntp"></div>
       <div id="lb-tourn-title" style="display:none;padding:0.6rem 0.75rem 0.1rem;
-        font-family:'Plus Jakarta Sans',sans-serif;font-size:0.7rem;font-weight:800;
+        font-family:var(--font-ui);font-size:0.7rem;font-weight:800;
         letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);"></div>
       <div id="leaderboard-table"></div>
     </div>
 
   </div>
-      <!-- Pencil footer -->
-      <div class="screen-pencil-footer">
-        <div class="logo-wrap screen-pencil"></div>
-      </div>
 
 </div>
 
@@ -1120,12 +976,12 @@
      SCORECARD OVERLAY (app-level, works from any screen)
      ══════════════════════════════════════════ -->
 <div id="scorecard-overlay" class="sc-overlay">
-  <div class="sc-overlay-head">
-    <div>
-      <div class="sc-overlay-title" id="sc-overlay-title">Scorecard</div>
-      <div class="eyebrow" id="sc-overlay-sub"></div>
+  <div class="app-head on-dark" style="flex-shrink:0;">
+    <button class="head-back" id="btn-close-scorecard" type="button" aria-label="Close scorecard">‹</button>
+    <div class="head-id">
+      <div class="head-title" id="sc-overlay-title">Scorecard</div>
+      <div class="head-meta" id="sc-overlay-sub"></div>
     </div>
-    <button class="btn btn-ghost" id="btn-close-scorecard">✕ Close</button>
   </div>
   <div id="sc-mode-row" class="sc-mode-row hidden">
     <button class="sc-mode-btn active" id="sc-mode-points" data-mode="points">Points</button>
@@ -1165,16 +1021,16 @@
       <!-- Action buttons -->
       <div style="display:flex;flex-direction:column;gap:0.6rem;">
         <button id="btn-thbl-refresh"
-          style="width:100%;padding:0.85rem;border-radius:12px;border:1.5px solid var(--gold-border,rgba(212,168,67,0.4));
-                 background:none;color:var(--gold,#b8963e);font-family:'Plus Jakarta Sans',sans-serif;
+          style="width:100%;padding:0.85rem;border-radius:12px;border:1.5px solid var(--gold-border,rgba(6,122,69,0.4));
+                 background:none;color:var(--gold,#067a45);font-family:var(--font-ui);
                  font-size:1rem;font-weight:800;cursor:pointer;">
           ⟳ Refresh Scores
         </button>
         <button id="btn-thbl-finish"
           style="width:100%;padding:0.9rem;border-radius:12px;border:none;
-                 background:var(--green,#2d6a4f);color:#fff;font-family:'Plus Jakarta Sans',sans-serif;
+                 background:var(--green,#067a45);color:#fff;font-family:var(--font-ui);
                  font-size:1rem;font-weight:800;cursor:pointer;">
-          ✓ Back to Home
+          Back to Home
         </button>
       </div>
 
@@ -1186,59 +1042,29 @@
      END ROUND SCREEN
      ══════════════════════════════════════════ -->
 <div id="screen-end-round" class="screen">
-
-  <div class="end-round-head">
-    <div class="er-format" id="er-format"></div>
-    <div class="er-result" id="er-result"></div>
-    <div class="er-sub" id="er-sub"></div>
-  </div>
-
-  <div class="page-pad" style="padding-top:1rem;">
-
-    <!-- Round info panel -->
-    <div id="er-info" style="margin-bottom:1rem;padding:0.85rem 1rem;background:var(--surface2,rgba(255,255,255,0.05));border:1px solid var(--gold-border,rgba(212,168,67,0.25));border-radius:12px;display:none;"></div>
-
-    <!-- Player handicap panel -->
-    <div id="er-players" style="margin-bottom:1rem;"></div>
-
-    <!-- Podium / result cards -->
-    <div id="er-podium" class="mb-md"></div>
-
-    <div id="er-highlights"></div>
-
-    <!-- Share Scorecard button removed -->
-    <button id="er-share-btn" style="display:none!important;"></button>
-
-    <!-- Scorecard -->
-    <div class="label mb-sm">Scorecard</div>
-    <div id="er-scorecard" style="overflow-x:auto;margin-bottom:1.5rem;"></div>
-
-    <!-- 2×2 action grid -->
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin-bottom:1rem;">
-
-      <button id="btn-confirm-end"
-        style="padding:0.55rem 0.4rem;background:#1a3a22;color:#fff;border:none;
-               border-radius:10px;font-family:'Plus Jakarta Sans',sans-serif;font-size:0.82rem;
-               font-weight:700;text-align:center;line-height:1.3;cursor:pointer;">
-        ✓ Save &amp; Finish
-      </button>
-
-      <button id="btn-push-scores-end"
-        style="display:none;padding:0.55rem 0.4rem;background:#1a3a22;color:#fff;border:none;
-               border-radius:10px;font-family:'Plus Jakarta Sans',sans-serif;font-size:0.82rem;
-               font-weight:700;text-align:center;line-height:1.3;cursor:pointer;">
-        ⬆ Push Scores
-      </button>
-
-      <button id="btn-edit-sc-end"
-        style="padding:0.55rem 0.4rem;background:#1a3a22;color:#fff;border:none;
-               border-radius:10px;font-family:'Plus Jakarta Sans',sans-serif;font-size:0.82rem;
-               font-weight:700;text-align:center;line-height:1.3;cursor:pointer;">
-        ✏️ Edit Scorecard
-      </button>
-
+  <div class="app-head on-dark res-head">
+    <button class="head-back" id="btn-back-to-game" type="button" aria-label="Back to scoring">‹</button>
+    <div class="head-id">
+      <div class="head-title" id="er-title">Round summary</div>
+      <div class="head-meta" id="er-sub"></div>
     </div>
+    
+    <div class="res-top" id="er-result"></div>
+  </div>
+  <div class="app-body">
+    <div id="er-podium"></div>
 
+    <div class="section-label">Scorecard</div>
+    <div class="card card-flush"><div id="er-scorecard"></div></div>
+    <button id="btn-edit-sc-end" class="btn btn-outline btn-full" type="button">Open full scorecard</button>
+
+    <div id="er-players"></div>
+
+    <div class="stack">
+      <button id="btn-confirm-end" class="btn btn-primary btn-full" type="button">Save and finish</button>
+      <button id="er-share-btn" class="btn btn-outline btn-full" type="button">Share result</button>
+      <button id="btn-push-scores-end" class="btn btn-outline btn-full" type="button" style="display:none;">Push scores</button>
+    </div>
   </div>
 </div>
 
@@ -1248,7 +1074,7 @@
 <div id="modal-combine-results" class="modal-overlay" role="dialog" aria-modal="true">
   <div class="modal-box" style="max-width:420px;width:95%;">
     <div class="modal-header">
-      <span class="modal-title">🏆 Combine Group Results</span>
+      <span class="modal-title">Combine Group Results</span>
       <button id="btn-modal-combine-close" class="btn btn-ghost"
         style="margin-left:auto;background:rgba(255,255,255,0.1);border:none;color:#fff;font-size:1.2rem;line-height:1;padding:0.3rem 0.6rem;"
         aria-label="Close">✕</button>
@@ -1263,7 +1089,7 @@
                  background:#1a1a2e;color:#f0f0f0;font-size:0.85rem;outline:none;
                  caret-color:#f0f0f0;" />
         <button id="btn-combine-add"
-          style="padding:0.5rem 0.75rem;border-radius:8px;border:none;background:var(--accent,#b8963e);
+          style="padding:0.5rem 0.75rem;border-radius:8px;border:none;background:var(--accent,#067a45);
                  color:#fff;font-size:0.85rem;cursor:pointer;white-space:nowrap;">
           Add →
         </button>
@@ -1271,7 +1097,7 @@
       <div id="combine-groups-list" style="margin-bottom:1rem;"></div>
       <button id="btn-combine-show" style="display:none;width:100%;padding:0.75rem;
         background:var(--green,#48bb78);color:#fff;border:none;border-radius:10px;
-        font-family:'Plus Jakarta Sans',sans-serif;font-size:1rem;font-weight:800;cursor:pointer;">
+        font-family:var(--font-ui);font-size:1rem;font-weight:800;cursor:pointer;">
         Show Combined Leaderboard
       </button>
       <div id="combine-leaderboard" style="margin-top:1rem;"></div>
@@ -1285,132 +1111,76 @@
 <div id="screen-profile" class="screen">
   <div style="padding: 0 0 calc(5.5rem + env(safe-area-inset-bottom, 0px)); max-width: 480px; margin: 0 auto;">
 
-    <!-- Hero header -->
-    <div class="home-hero">
-      <div class="home-hero-top">
-        <div class="home-hero-club">YOUR ACCOUNT</div>
-        <div class="home-hero-avatar" id="profile-avatar">?</div>
+    <div class="app-head on-dark">
+      <div class="head-id">
+        <div class="head-title">Profile</div>
+        <div class="head-meta" id="profile-meta"></div>
       </div>
-      <div class="home-hero-title" id="profile-name">Welcome</div>
-      <div class="home-hero-stats" style="grid-template-columns:1fr 1fr 1fr;">
-        <div class="home-hero-stat">
-          <div class="home-hero-stat-label">Handicap</div>
-          <div class="home-hero-stat-value" id="profile-hcp">--</div>
-        </div>
-        <div class="home-hero-stat">
-          <div class="home-hero-stat-label">Best Score</div>
-          <div class="home-hero-stat-value" id="home-stat-best">--</div>
-        </div>
-        <div class="home-hero-stat">
-          <div class="home-hero-stat-label">Rounds</div>
-          <div class="home-hero-stat-value" id="home-stat-rounds">--</div>
-        </div>
-        <!-- Sync stat hidden — kept for JS back-compat -->
-        <div style="display:none;">
-          <div id="profile-sync-text">Synced</div>
-        </div>
-      </div>
-      <!-- Hidden for JS back-compat -->
-      <span id="home-stat-hcp" style="display:none;"></span>
     </div>
 
-    <div class="page-pad-sm">
+    <div class="app-body">
 
-    <!-- Friends access — moved here from the nav bar -->
-    <button class="btn btn-outline btn-full" id="btn-profile-friends"
-      style="margin-bottom:1rem;padding:1rem;font-size:1.05rem;font-weight:800;
-             display:flex;align-items:center;justify-content:center;gap:0.6rem;
-             border-color:var(--gold-border);color:var(--gold);"
-      onclick="showScreen('screen-friends')">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-      Friends &amp; Players
-    </button>
+    <div class="id-card">
+      <div class="gi-avatar" id="profile-avatar">?</div>
+      <div class="id-text"><b id="profile-name">Welcome</b><small id="profile-home-course"></small></div>
+      <div class="id-hcp"><b id="profile-hcp">--</b><small>Index</small></div>
+    </div>
+    <div class="stat-row">
+      <div><b id="profile-stat-rounds">--</b><small>Rounds played</small></div>
+      <div><b id="profile-stat-best">--</b><small>Best Stableford</small></div>
+    </div>
 
+    <div class="section-label">Player details</div>
     <div class="card">
-      <div class="card-title">Your Details</div>
-
       <!-- Hidden for JS back-compat -->
       <input id="prof-username" type="hidden">
-
-      <!-- Name -->
-      <div class="two-col" style="margin-bottom:0.75rem;">
-        <div class="field" style="margin:0;"><input id="prof-fname" type="text" placeholder="First name" autocomplete="given-name"></div>
-        <div class="field" style="margin:0;"><input id="prof-lname" type="text" placeholder="Last name" autocomplete="family-name"></div>
-      </div>
-
-      <!-- Handicap -->
-      <div class="field" style="margin-bottom:0.75rem;">
-        <label>Handicap Index</label>
-        <input id="prof-hcp" type="number" placeholder="12.4" step="0.1" min="0" max="54">
-      </div>
-
-      <!-- WHS / Mobile / Email hidden — kept for JS back-compat -->
       <input id="prof-whs"    type="hidden">
       <input id="prof-mobile" type="hidden">
       <input id="prof-email"  type="hidden" autocomplete="username">
-
-    </div>
-
-    <div class="card">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
-        <div class="card-title" style="margin:0;">Course Directory</div>
-        <div style="display:flex;gap:0.5rem;">
-          <button class="btn btn-ghost" id="explore-library-btn"
-            style="width:72px;height:56px;font-size:0.72rem;font-weight:700;padding:0.3rem 0.4rem;color:var(--gold);line-height:1.25;text-align:center;white-space:normal;">📚<br>Course<br>Library</button>
-          <button class="btn btn-ghost" id="prof-all-courses-btn"
-            style="width:72px;height:56px;font-size:0.72rem;font-weight:700;padding:0.3rem 0.4rem;color:var(--muted);line-height:1.25;text-align:center;white-space:normal;">🏌️<br>My<br>Courses</button>
-        </div>
+      <div class="two-col">
+        <div class="field"><label for="prof-fname">First name</label><input id="prof-fname" type="text" autocomplete="given-name"></div>
+        <div class="field"><label for="prof-lname">Last name</label><input id="prof-lname" type="text" autocomplete="family-name"></div>
       </div>
       <div class="field">
-        <label>Home Course</label>
+        <label for="prof-hcp">Handicap index</label>
+        <input id="prof-hcp" type="number" placeholder="12.4" step="0.1" min="0" max="54">
+      </div>
+      <div class="field">
+        <label for="prof-course-select">Home course</label>
         <div class="flex gap-sm">
-          <select id="prof-course-select" style="flex:1;font-size:1.05rem;"></select>
-          <button class="btn btn-ghost" id="prof-add-course-btn">＋</button>
+          <select id="prof-course-select" style="flex:1;min-width:0;"></select>
+          <button class="btn btn-outline" id="prof-add-course-btn" type="button" aria-label="Add a course">＋</button>
         </div>
       </div>
-
       <!-- Course Handicap by Tee hidden — no longer needed with slope ratings -->
       <div id="prof-course-hcp-section" style="display:none !important;">
         <button id="prof-add-tee-btn" style="display:none;"></button>
         <div id="prof-course-hcp-tees"></div>
       </div>
+      <button class="btn btn-primary btn-full" id="btn-save-profile">Save profile</button>
     </div>
 
-    <button class="btn btn-primary btn-full" id="btn-save-profile">SAVE PROFILE</button>
+    <div class="section-label">Players and courses</div>
+    <div class="link-list">
+      <button id="btn-profile-friends" type="button" onclick="showScreen('screen-friends')">Friends and players</button>
+      <button id="explore-library-btn" type="button">Course library</button>
+      <button id="prof-all-courses-btn" type="button">My courses</button>
+    </div>
 
-<!-- btn-open-privacy hidden; kept for JS back-compat -->
+    <!-- btn-open-privacy hidden; kept for JS back-compat -->
     <button id="btn-open-privacy" style="display:none;"></button>
 
     <!-- Backup & Restore -->
-    <div class="card mt-sm">
-      <div class="card-title">Backup &amp; Restore</div>
-      <p style="font-size:0.85rem;color:#a0aec0;margin:0.5rem 0 0.75rem;">
-        Save your courses, players and round history to iCloud Drive or Google Drive. Restore on any device.
-      </p>
-      <button class="btn btn-outline btn-full" id="btn-backup-export" style="margin-bottom:0.5rem;">☁️ Backup to Files</button>
-      <button class="btn btn-outline btn-full" id="btn-backup-import">⬆️ Restore from Backup</button>
+    <div class="section-label">Backup file</div>
+    <div class="card">
+      <p class="card-text">Save your courses, players and rounds to iCloud Drive or Google Drive, then restore them on any phone.</p>
+      <button class="btn btn-outline btn-full" id="btn-backup-export" style="margin-bottom:9px;">Backup to Files</button>
+      <button class="btn btn-outline btn-full" id="btn-backup-import">Restore from backup</button>
       <input type="file" id="backup-import-file" accept=".json,application/json" style="display:none;">
     </div>
 
-    <!-- Appearance -->
-    <div class="card mt-sm">
-      <div class="card-title">Appearance</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin-top:0.5rem;">
-        <button id="btn-theme-light" class="btn btn-outline"
-          style="padding:0.65rem;font-weight:800;font-size:0.95rem;">
-          ☀️ Light Mode
-        </button>
-        <button id="btn-theme-dark" class="btn btn-outline"
-          style="padding:0.65rem;font-weight:800;font-size:0.95rem;">
-          🌙 Dark Mode
-        </button>
-      </div>
-    </div>
-
-
     </div>
   </div>
-  
 </div>
 
 <!-- ══════════════════════════════════════════
@@ -1419,19 +1189,19 @@
 <div id="screen-friends" class="screen">
   <div style="padding: 0 0 calc(5.5rem + env(safe-area-inset-bottom, 0px)); max-width: 480px; margin: 0 auto;">
 
-    <!-- Hero header -->
-    <div class="home-hero">
-      <div class="home-hero-top">
-        <div class="home-hero-club">YOUR NETWORK</div>
+    <div class="app-head on-dark">
+      
+      <div class="head-id">
+        <div class="head-title">Friends <span id="friend-req-badge" class="badge badge-gold hidden">0</span></div>
+        <div class="head-meta">Add players faster</div>
       </div>
-      <div class="home-hero-title">Friends <span id="friend-req-badge" class="badge badge-gold hidden" style="font-size:1rem;vertical-align:middle;">0</span></div>
     </div>
 
-    <div style="padding: 0 1rem;">
+    <div class="app-body">
 
     <!-- Pending requests -->
     <div id="friend-requests-section" class="hidden mb-md">
-      <div class="home-section-label">Pending Requests</div>
+      <div class="section-label">Pending</div>
       <div id="friend-requests-list"></div>
     </div>
 
@@ -1443,37 +1213,21 @@
     <div id="friend-search-empty" style="display:none;"></div>
     <button id="btn-search-friend" style="display:none;"></button>
 
-    <!-- Copy Invite to Leaderboard -->
-    <div class="card">
-      <button class="btn btn-green btn-full" id="btn-open-invite"
-        style="font-size:1.1rem;font-weight:800;padding:1rem;">
-        📋 Copy Invite to Leaderboard
-      </button>
-      <div class="hint mt-sm" style="text-align:center;">
-        Copies the full invite message &amp; link — paste into email, text or WhatsApp
-      </div>
-    </div>
-
-    <!-- Add Player to Favourites / by swap code -->
-    <div class="card mt-md">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;">
-        <button class="btn btn-outline btn-full" id="btn-add-guest-friend"
-          style="border-color:var(--green-border);color:var(--green);font-weight:800;
-                 font-size:0.95rem;padding:0.85rem;">
-          👤 Add Player
-        </button>
-        <button class="btn btn-outline btn-full" id="btn-friend-invite"
-          style="border-color:var(--gold-border);color:var(--gold);font-weight:800;
-                 font-size:0.95rem;padding:0.85rem;">
-          📲 Add Friend
-        </button>
+    <div class="card connect-card">
+      <div data-logo="52" data-logo-dark></div>
+      <b>Connect with a friend</b>
+      <p>Show them your QR code or type in theirs. You can then add each other to rounds in one tap.</p>
+      <button class="btn btn-primary btn-full" id="btn-friend-invite" type="button">Show or enter a code</button>
+      <div class="addgrid">
+        <button id="btn-open-invite" type="button">Copy app link</button>
+        <button id="btn-add-guest-friend" type="button">+ Add player</button>
       </div>
     </div>
 
     <!-- Friends list -->
-    <div class="home-section-label mt-md">Your Players</div>
-    <div class="fs-pin" style="position:sticky;top:0;z-index:50;background:var(--bg);padding:0.5rem 0.75rem 0.5rem;margin:0 0 0.6rem;padding-top:calc(0.5rem + env(safe-area-inset-top,0px));"><input id="friends-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;"></div>
-    <div id="friends-list" style="display:grid;gap:0.75rem;"></div>
+    <div class="section-label">Friends and players</div>
+    <div class="fs-pin"><input id="friends-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div id="friends-list"></div>
 
     </div>
   </div>
@@ -1486,21 +1240,21 @@
 <div class="modal-overlay" id="modal-add-tourn-player">
   <div class="modal-box" style="max-width:360px;">
     <div class="modal-header">
-      <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;">Add Player</div>
+      <div style="font-family:var(--font-ui);font-weight:800;font-size:1.3rem;">Add Player</div>
       <button class="btn btn-ghost" id="modal-add-tourn-player-close" style="font-size:1.2rem;">✕</button>
     </div>
 
     <!-- Add from friends -->
     <button class="btn btn-outline" id="btn-tourn-add-from-friends"
       style="width:100%;padding:0.85rem;font-size:1rem;font-weight:700;margin-bottom:0.5rem;">
-      👥 Add from Friends
+      Add from Friends
     </button>
 
     <!-- Invite to Leaderboard -->
     <button class="btn btn-outline" id="btn-tourn-invite"
       style="width:100%;padding:0.85rem;font-size:1rem;font-weight:700;margin-bottom:1rem;
              border-color:var(--green-border);color:var(--green);">
-      📲 Invite to Leaderboard
+      Invite to Leaderboard
     </button>
 
     <div style="font-size:0.85rem;font-weight:700;color:var(--muted2);margin-bottom:0.75rem;text-align:center;">
@@ -1552,14 +1306,14 @@
               style="width:36px;height:36px;border-radius:50%;font-size:1.3rem;font-weight:800;
                      background:rgba(0,0,0,0.25);border:none;color:inherit;cursor:pointer;">−</button>
             <span id="hcp-val-index"
-              style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
+              style="font-family:var(--font-ui);font-weight:800;
                      font-size:2rem;min-width:2.5rem;text-align:center;line-height:1;"></span>
             <button class="hcp-adj-btn" data-src="index" data-dir="1"
               style="width:36px;height:36px;border-radius:50%;font-size:1.3rem;font-weight:800;
                      background:rgba(0,0,0,0.25);border:none;color:inherit;cursor:pointer;">+</button>
           </div>
           <span id="hcp-preview-index"
-            style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.8rem;
+            style="font-family:var(--font-ui);font-weight:800;font-size:1.8rem;
                    color:var(--muted2);"></span>
         </div>
       </div>
@@ -1580,14 +1334,14 @@
               style="width:36px;height:36px;border-radius:50%;font-size:1.3rem;font-weight:800;
                      background:rgba(0,0,0,0.25);border:none;color:inherit;cursor:pointer;">−</button>
             <span id="hcp-val-course"
-              style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
+              style="font-family:var(--font-ui);font-weight:800;
                      font-size:2rem;min-width:2.5rem;text-align:center;line-height:1;"></span>
             <button class="hcp-adj-btn" data-src="course" data-dir="1"
               style="width:36px;height:36px;border-radius:50%;font-size:1.3rem;font-weight:800;
                      background:rgba(0,0,0,0.25);border:none;color:inherit;cursor:pointer;">+</button>
           </div>
           <span id="hcp-preview-course"
-            style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.8rem;
+            style="font-family:var(--font-ui);font-weight:800;font-size:1.8rem;
                    color:var(--muted2);"></span>
         </div>
       </div>
@@ -1606,7 +1360,7 @@
 <div class="modal-overlay" id="modal-add-game-player">
   <div class="modal-box" style="max-width:400px;">
     <div class="modal-header">
-      <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;">New Player</div>
+      <div style="font-family:var(--font-ui);font-weight:800;font-size:1.3rem;">New Player</div>
       <button class="btn btn-ghost" id="modal-add-game-player-close" style="font-size:1.2rem;">✕</button>
     </div>
 
@@ -1683,22 +1437,22 @@
     <!-- Fixed header -->
     <div style="padding:1rem 1rem 0.5rem;border-bottom:1px solid var(--border);flex-shrink:0;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;">
+        <div style="font-family:var(--font-ui);font-weight:800;font-size:1.3rem;">
           Add from Friends
         </div>
         <button id="btn-friends-modal-close" style="background:none;border:1px solid var(--border);
                 border-radius:8px;color:var(--muted);font-size:0.85rem;font-weight:700;
                 padding:0.3rem 0.65rem;cursor:pointer;">✕</button>
       </div>
-      <div style="margin-bottom:0.6rem;"><input id="fp-multi-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;"></div>
+      <div style="margin-bottom:0.6rem;"><input id="fp-multi-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:var(--font-ui);"></div>
       <button id="btn-add-selected-friends"
-        style="width:100%;padding:0.85rem;font-family:'Plus Jakarta Sans',sans-serif;
+        style="width:100%;padding:0.85rem;font-family:var(--font-ui);
                font-size:1.1rem;font-weight:800;background:var(--green);color:#fff;
                border:none;border-radius:10px;cursor:pointer;opacity:0.4;"
         disabled>
         ✓ Add Selected (0)
       </button>
-      <div id="friends-picker-hint" style="display:none;text-align:center;font-family:'Plus Jakarta Sans',sans-serif;font-size:0.85rem;font-weight:700;letter-spacing:0.04em;color:var(--gold);padding:0.4rem 0 0;opacity:0.85;"></div>
+      <div id="friends-picker-hint" style="display:none;text-align:center;font-family:var(--font-ui);font-size:0.85rem;font-weight:700;letter-spacing:0.04em;color:var(--gold);padding:0.4rem 0 0;opacity:0.85;"></div>
     </div>
     <!-- Scrollable friends list -->
     <div id="friends-picker-list" style="overflow-y:auto;flex:1;align-content:start;align-items:start;padding:0.75rem 1rem 2rem;
@@ -1709,7 +1463,7 @@
 <div class="modal-overlay" id="modal-invite">
   <div class="modal-box" style="max-width:400px;">
     <div class="modal-header">
-      <div class="modal-title">📲 Invite to Leaderboard</div>
+      <div class="modal-title">Invite to Leaderboard</div>
       <button class="btn-close" id="invite-close">✕</button>
     </div>
 
@@ -1718,11 +1472,11 @@
       <textarea id="invite-text-box" readonly rows="5"
         style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);
                padding:0.65rem 0.85rem;color:var(--white);font-size:0.82rem;width:100%;
-               line-height:1.5;resize:none;outline:none;font-family:'Lato',sans-serif;"></textarea>
+               line-height:1.5;resize:none;outline:none;font-family:var(--font-ui);"></textarea>
     </div>
     <button class="btn btn-green" id="invite-copy-btn"
       style="width:100%;font-size:1.1rem;font-weight:800;padding:0.9rem;">
-      📋 Copy Invite Message
+      Copy Invite Message
     </button>
   </div>
   
@@ -1734,18 +1488,18 @@
 <div id="screen-history" class="screen">
   <div style="padding: 0 0 calc(5.5rem + env(safe-area-inset-bottom, 0px)); max-width: 480px; margin: 0 auto;">
 
-    <!-- Hero header -->
-    <div class="home-hero">
-      <div class="home-hero-top">
-        <div class="home-hero-club">YOUR ROUNDS</div>
+    <div class="app-head on-dark">
+      
+      <div class="head-id">
+        <div class="head-title">History</div>
+        <div class="head-meta">Your completed rounds</div>
       </div>
-      <div class="home-hero-title">History</div>
     </div>
 
-    <div style="padding: 0 1rem;">
+    <div class="app-body">
 
-      <div class="field" style="margin:0 0 0.75rem;">
-        <select id="history-format-select" style="font-size:1.05rem;padding:0.8rem 0.9rem;">
+      <div class="field">
+        <select id="history-format-select" aria-label="Filter by game">
           <option value="all">All formats</option>
           <option value="stableford">Stableford</option>
           <option value="stroke">Stroke Play</option>
@@ -1759,9 +1513,9 @@
           <option value="greensomes">Greensomes</option>
         </select>
       </div>
-      <div id="history-count" class="home-section-label" style="margin-bottom:0.85rem;"></div>
+      <div id="history-count" class="section-label"></div>
 
-      <div id="history-list" style="display:grid;gap:0.85rem;"></div>
+      <div id="history-list"></div>
 
     </div>
   </div>
@@ -1772,47 +1526,23 @@
      HISTORY DETAIL SCREEN
      ══════════════════════════════════════════ -->
 <div id="screen-history-detail" class="screen">
-  <div class="sticky-header" style="flex-direction:column;align-items:stretch;gap:0;padding:0;">
-    <!-- Row 1: Back + Share -->
-    <div style="display:flex;align-items:center;justify-content:space-between;
-                padding:0.6rem 1rem 0.4rem;">
-      <button class="btn btn-ghost" id="history-detail-back"
-              style="padding:0.3rem 0.65rem;font-size:0.85rem;">← Back</button>
-      <button id="hd-share-btn"
-        style="background:none;border:1px solid var(--border);border-radius:8px;
-               color:var(--muted);font-size:0.8rem;font-weight:700;padding:0.3rem 0.7rem;
-               cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">
-        🔗 Share
-      </button>
+  <div class="app-head on-dark res-head">
+    <button class="head-back" id="history-detail-back" type="button" aria-label="Back">‹</button>
+    <div class="head-id">
+      <div class="head-title" id="hd-title">Round</div>
+      <div class="head-meta" id="hd-meta"></div>
     </div>
-    <!-- Row 2: Title -->
-    <div style="padding:0 1rem 0.65rem;">
-      <h2 id="hd-title" style="font-size:1.1rem;font-weight:800;color:var(--gold);
-                                 margin:0;line-height:1.2;">Round</h2>
-    </div>
+    <button id="hd-share-btn" class="head-pill" type="button">Share</button>
+    <div class="res-top" id="hd-result"></div>
   </div>
-  <div class="page-pad" style="padding-top:1rem;">
-
-    <!-- Result summary card -->
-    <div id="hd-result" class="mb-md"></div>
+  <div class="app-body">
 
     <!-- LD/NTP side competition results (shown when present) -->
-    <div id="hd-side-comps" style="margin-bottom:1rem;"></div>
+    <div id="hd-side-comps"></div>
 
-    <!-- Tab buttons -->
-    <div style="display:flex;border-bottom:2px solid var(--border);margin-bottom:1rem;">
-      <button class="hd-tab-btn active" data-tab="hd-tab-leaderboard"
-        style="flex:1;padding:0.65rem;font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
-               font-size:1rem;background:none;border:none;border-bottom:3px solid var(--gold);
-               color:var(--gold);cursor:pointer;margin-bottom:-2px;">
-        🏆 Leaderboard
-      </button>
-      <button class="hd-tab-btn" data-tab="hd-tab-scorecard"
-        style="flex:1;padding:0.65rem;font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
-               font-size:1rem;background:none;border:none;border-bottom:3px solid transparent;
-               color:var(--muted2);cursor:pointer;margin-bottom:-2px;">
-        📋 Scorecard
-      </button>
+    <div class="seg" role="tablist">
+      <button class="hd-tab-btn active" data-tab="hd-tab-leaderboard" type="button">Leaderboard</button>
+      <button class="hd-tab-btn" data-tab="hd-tab-scorecard" type="button">Scorecard</button>
     </div>
 
     <!-- Leaderboard tab -->
@@ -1823,16 +1553,11 @@
     <!-- Scorecard tab -->
     <div id="hd-tab-scorecard" style="display:none;">
       <!-- Points/Strokes mode toggle (shown for relevant formats) -->
-      <div id="hd-sc-mode-row" class="hidden"
-        style="display:flex;gap:0.4rem;margin-bottom:0.75rem;flex-wrap:wrap;">
-        <button class="hd-sc-mode-btn active" data-mode="points"
-          style="flex:1;padding:0.5rem;font-weight:800;font-size:0.9rem;">Points</button>
-        <button class="hd-sc-mode-btn" data-mode="strokes"
-          style="flex:1;padding:0.5rem;font-weight:800;font-size:0.9rem;">Strokes</button>
-        <button class="hd-sc-mode-btn" data-mode="detail"
-          style="flex:1;padding:0.5rem;font-weight:800;font-size:0.9rem;">Detail</button>
-        <button class="hd-sc-mode-btn" data-mode="players"
-          style="flex:1;padding:0.5rem;font-weight:800;font-size:0.9rem;">Players</button>
+      <div id="hd-sc-mode-row" class="seg seg-sm hidden">
+        <button class="hd-sc-mode-btn active" data-mode="points" type="button">Points</button>
+        <button class="hd-sc-mode-btn" data-mode="strokes" type="button">Strokes</button>
+        <button class="hd-sc-mode-btn" data-mode="detail" type="button">Detail</button>
+        <button class="hd-sc-mode-btn" data-mode="players" type="button">Players</button>
       </div>
       <!-- Group pager (multi-group rounds) -->
       <div id="hd-sc-groups" class="hidden" style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-bottom:0.75rem;"></div>
@@ -1840,14 +1565,9 @@
       <div id="hd-scorecard" style="overflow-x:auto;"></div>
     </div>
 
-    <div style="margin-top:1.5rem;display:flex;flex-direction:column;gap:0.6rem;">
-      <button id="btn-import-group-scores"
-        style="display:none;width:100%;padding:0.65rem;background:none;border:1px solid #d4a843;
-               color:#d4a843;border-radius:10px;font-family:'Plus Jakarta Sans',sans-serif;
-               font-size:0.9rem;font-weight:700;cursor:pointer;">
-        📥 Import All Group Scores
-      </button>
-      <button class="btn btn-danger" id="btn-delete-round" style="width:100%;">🗑 Delete Round</button>
+    <div class="stack">
+      <button id="btn-import-group-scores" class="btn btn-outline btn-full" style="display:none;">Import all group scores</button>
+      <button class="btn-text-danger" id="btn-delete-round" type="button">Delete round</button>
     </div>
   </div>
 </div>
@@ -1891,7 +1611,7 @@
     <div id="cwiz-phase-holes" class="hidden">
       <div id="cwiz-prog-dots" class="flex mb-md" style="gap:3px;flex-wrap:wrap;"></div>
       <div class="flex items-center gap-sm mb-md">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:2.5rem;font-weight:800;color:var(--gold);line-height:1;" id="cwiz-hole-num">1</div>
+        <div style="font-family:var(--font-ui);font-size:2.5rem;font-weight:800;color:var(--gold);line-height:1;" id="cwiz-hole-num">1</div>
         <div class="eyebrow">of 18</div>
       </div>
       <div class="mb-md">
@@ -1913,7 +1633,7 @@
       <div class="eyebrow text-center mb-md">
         Total par: <span id="cwiz-review-par" style="color:var(--white);font-weight:600;"></span>
       </div>
-      <button class="btn btn-primary btn-full mb-sm" id="cwiz-save-btn">✅ SAVE COURSE</button>
+      <button class="btn btn-primary btn-full mb-sm" id="cwiz-save-btn">SAVE COURSE</button>
       <button class="btn btn-outline"                id="cwiz-redo-btn">← Redo from Hole 1</button>
     </div>
 
@@ -1946,7 +1666,7 @@
 <div class="modal-overlay" id="modal-explore-library">
   <div class="modal-box" style="max-width:600px;width:100%;max-height:95vh;display:flex;flex-direction:column;">
     <div class="modal-header" style="flex-shrink:0;">
-      <div class="modal-title">📚 Course Library</div>
+      <div class="modal-title">Course Library</div>
       <button class="modal-close-btn" id="explore-close-btn">✕</button>
     </div>
     <div style="padding:0.75rem 1rem 0.5rem;flex-shrink:0;">
@@ -1968,7 +1688,7 @@
       <div class="modal-title" id="fp-title">Pick a Player</div>
       <button class="btn-close" id="fp-close">✕</button>
     </div>
-    <div id="fp-search-wrap" class="fs-pin" style="position:sticky;top:0;z-index:5;background:var(--surface,var(--bg));padding-bottom:0.5rem;margin-bottom:0.4rem;"><input id="fp-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;"></div>
+    <div id="fp-search-wrap" class="fs-pin" style="position:sticky;top:0;z-index:5;background:var(--surface,var(--bg));padding-bottom:0.5rem;margin-bottom:0.4rem;"><input id="fp-search" type="search" placeholder="Search friends…" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:0.65rem 0.85rem;font-size:1rem;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);color:var(--text);font-family:var(--font-ui);"></div>
     <div id="fp-chips" class="flex" style="flex-wrap:wrap;gap:3px;min-height:36px;margin-bottom:0.75rem;"></div>
     <div id="fp-confirm" class="hidden">
       <div style="background:var(--surface2);border:1px solid var(--gold-border);border-radius:var(--radius-sm);padding:0.75rem;margin-bottom:0.75rem;">
@@ -1994,28 +1714,21 @@
      ══════════════════════════════════════════ -->
 <!-- Score Picker Modal -->
 <div class="modal-overlay" id="modal-score-picker">
-  <div class="modal-box" style="max-width:280px;text-align:center;padding:1rem 0.85rem;">
-    <div class="eyebrow mb-sm" id="sp-player-name">Player</div>
-    <div id="sp-context" style="font-size:0.85rem;font-weight:700;color:var(--muted2);margin-bottom:0.75rem;"></div>
-    <div style="display:grid;grid-template-columns:1fr 2fr 1fr;gap:0.4rem;font-family:'Plus Jakarta Sans',sans-serif;
-                font-weight:800;font-size:0.95rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;
-                margin-bottom:0.4rem;">
-      <div>Net</div><div></div><div>Pts</div>
-    </div>
-    <div id="sp-grid" style="display:grid;gap:0.4rem;margin-bottom:0.75rem;
-                              max-height:48vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
-                              padding-right:2px;"></div>
-    <button id="sp-cancel" class="btn btn-ghost" style="width:100%;margin-top:0.5rem;font-size:0.85rem;color:var(--muted);">
-      Cancel
-    </button>
+  <div class="modal-box sp-box">
+    <div class="sp-title" id="sp-player-name">Player</div>
+    <div class="sp-ctx" id="sp-context"></div>
+    <div class="sp-cols"><span>Net</span><span>Score</span><span>Pts</span></div>
+    <div id="sp-grid"></div>
+    <button id="sp-pickup" class="btn btn-outline" type="button">Pick up</button>
+    <button id="sp-cancel" class="btn btn-ghost" type="button">Cancel</button>
   </div>
 </div>
 
 <div class="modal-overlay" id="modal-match-won">
   <div class="modal-box" style="text-align:center;max-width:360px;">
     <div class="eyebrow mb-sm">Match Won</div>
-    <div id="mw-winner" style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.6rem;font-weight:800;margin-bottom:0.2rem;color:var(--gold);"></div>
-    <div id="mw-score"  style="font-family:'Plus Jakarta Sans',sans-serif;font-size:3.5rem;font-weight:800;line-height:1;margin-bottom:1rem;color:var(--gold);"></div>
+    <div id="mw-winner" style="font-family:var(--font-ui);font-size:1.6rem;font-weight:800;margin-bottom:0.2rem;color:var(--gold);"></div>
+    <div id="mw-score"  style="font-family:var(--font-ui);font-size:3.5rem;font-weight:800;line-height:1;margin-bottom:1rem;color:var(--gold);"></div>
     <div class="text-muted" style="font-size:0.78rem;margin-bottom:1.25rem;">
       Continue playing the remaining holes or end the match now.
     </div>
@@ -2049,7 +1762,7 @@
 <div id="screen-join" class="screen">
   <div class="join-screen">
     <div class="text-center mb-md">
-      <div class="logo-wrap" id="join-logo"></div>
+      <div id="join-logo" data-logo="72" data-logo-dark></div>
       <div class="eyebrow mt-sm">You've been invited</div>
     </div>
     <div class="card" style="max-width:400px;">
@@ -2071,13 +1784,13 @@
   <div id="player-holes-overlay" style="display:none;position:fixed;inset:0;z-index:730;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;">
     <div style="max-width:480px;margin:0 auto;padding:0.75rem 0.9rem 2rem;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.8rem;">
-        <button onclick="closePlayerHoles()" style="background:none;border:1px solid var(--border);border-radius:8px;color:var(--muted);font-size:0.9rem;font-weight:700;padding:0.35rem 0.8rem;cursor:pointer;">← Back</button>
-        <div id="player-holes-title" style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.2rem;font-weight:800;color:var(--white);text-align:right;"></div>
+        <button class="btn btn-ghost" type="button" onclick="closePlayerHoles()">Back</button>
+        <div id="player-holes-title" style="font-family:var(--font-ui);font-size:1.2rem;font-weight:800;color:var(--white);text-align:right;"></div>
       </div>
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261223c"></script>
+<script type="module" src="js/app.js?v=20261223d"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -2088,7 +1801,7 @@
 
     <div class="home-hero">
       <div class="home-hero-top">
-        <div class="home-hero-club">TOURNAMENT HUB</div>
+        
       </div>
       <div class="home-hero-title">Tournament Hub</div>
     </div>
@@ -2096,25 +1809,18 @@
     <div class="page-pad-sm" style="padding-top:1rem;">
 
       <!-- Primary action buttons -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.6rem;margin-bottom:1.5rem;">
-        <button class="btn btn-green" id="btn-new-tournament"
-          style="padding:1rem;font-size:1rem;font-weight:800;
-                 font-family:'Plus Jakarta Sans',sans-serif;letter-spacing:0.02em;
-                 display:flex;align-items:center;justify-content:center;gap:0.5rem;">
-          🏆 New Tournament
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0.6rem;margin-bottom:1.5rem;">
+        <button class="btn btn-green" id="btn-new-tournament">
+          New Tournament
         </button>
-        <button class="btn btn-outline" id="btn-join-tournament"
-          style="padding:1rem;font-size:1rem;font-weight:800;
-                 font-family:'Plus Jakarta Sans',sans-serif;letter-spacing:0.02em;
-                 border-color:var(--gold-border);color:var(--gold);
-                 display:flex;align-items:center;justify-content:center;gap:0.5rem;">
-          🔑 Join Tournament
+        <button class="btn btn-outline" id="btn-join-tournament">
+          Join Tournament
         </button>
       </div>
 
       <!-- Active / upcoming tournaments -->
       <div id="hub-active-section">
-        <div class="hub-section-label">Active &amp; Upcoming</div>
+        <div class="section-label">Active &amp; Upcoming</div>
         <div id="hub-active-list" style="display:grid;gap:0.75rem;margin-bottom:1.5rem;">
           <!-- populated by initTournamentHub() -->
           <div id="hub-empty-state" class="card"
@@ -2128,14 +1834,14 @@
 
       <!-- Past tournaments -->
       <div id="hub-past-section" style="display:none;">
-        <div class="hub-section-label">Past Tournaments</div>
+        <div class="section-label">Past Tournaments</div>
         <div id="hub-past-list" style="display:grid;gap:0.6rem;margin-bottom:1rem;"></div>
       </div>
 
       <button class="btn btn-outline" id="btn-tournament-history"
         style="width:100%;padding:0.9rem;font-size:0.95rem;font-weight:800;
-               font-family:'Plus Jakarta Sans',sans-serif;">
-        📜 View All Past Tournaments
+               font-family:var(--font-ui);">
+        View All Past Tournaments
       </button>
 
     </div>
@@ -2151,8 +1857,7 @@
 
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="tournament-history-back"
-          style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="tournament-history-back" type="button" aria-label="Back">‹</button>
       </div>
       <div class="home-hero-title">Tournament History</div>
     </div>
@@ -2171,8 +1876,7 @@
 
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="tournament-new-back"
-          style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="tournament-new-back" type="button" aria-label="Back">‹</button>
       </div>
       <div class="home-hero-title">New Tournament</div>
       <div id="wiz-hero-format" style="display:none;color:#fff;font-weight:800;font-size:1.05rem;margin-top:0.25rem;"></div>
@@ -2248,14 +1952,14 @@
               <!-- Solo Scoring -->
               <button class="cat-tile" id="wiz-cat-solo" aria-expanded="false" aria-controls="wiz-cat-solo-formats" type="button">
                 <span class="cat-tile-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="5"/><path d="M8.5 11.5 Q12 13 15.5 11.5" stroke-width="1"/><path d="M12 1 L12.9 3.8 L15.9 3.8 L13.5 5.5 L14.4 8.3 L12 6.6 L9.6 8.3 L10.5 5.5 L8.1 3.8 L11.1 3.8 Z" fill="#d4a843" stroke="none"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="5"/><path d="M8.5 11.5 Q12 13 15.5 11.5" stroke-width="1"/><path d="M12 1 L12.9 3.8 L15.9 3.8 L13.5 5.5 L14.4 8.3 L12 6.6 L9.6 8.3 L10.5 5.5 L8.1 3.8 L11.1 3.8 Z" fill="#067a45" stroke="none"/></svg>
                 </span>
                 <span class="cat-tile-text"><span class="cat-tile-label">Solo Scoring</span><span class="cat-tile-sub">Stableford · Stroke Play</span></span>
                 <svg class="cat-tile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
               <div class="cat-formats" id="wiz-cat-solo-formats" hidden>
                 <div class="fmt-col"><button class="fmt-btn wiz-fmt-btn" data-fmt="stableford" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="5"/><path d="M8.5 11.5 Q12 13 15.5 11.5" stroke-width="1"/><path d="M12 1 L12.9 3.8 L15.9 3.8 L13.5 5.5 L14.4 8.3 L12 6.6 L9.6 8.3 L10.5 5.5 L8.1 3.8 L11.1 3.8 Z" fill="#7a5610" stroke="none"/></svg>Stableford
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="5"/><path d="M8.5 11.5 Q12 13 15.5 11.5" stroke-width="1"/><path d="M12 1 L12.9 3.8 L15.9 3.8 L13.5 5.5 L14.4 8.3 L12 6.6 L9.6 8.3 L10.5 5.5 L8.1 3.8 L11.1 3.8 Z" fill="var(--gold)" stroke="none"/></svg>Stableford
                 </button></div>
                 <div class="fmt-col"><button class="fmt-btn wiz-fmt-btn" data-fmt="strokeplay" type="button">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="4" y1="8" x2="20" y2="8"/><line x1="8" y1="11" x2="8" y2="15"/><line x1="10.5" y1="11" x2="10.5" y2="15"/><line x1="13" y1="11" x2="13" y2="15"/><line x1="15.5" y1="11" x2="15.5" y2="15"/><line x1="7" y1="15" x2="16.5" y2="11" stroke="var(--green)"/></svg>Stroke Play
@@ -2265,7 +1969,7 @@
               <!-- Pair Up (2-player teams) -->
               <button class="cat-tile" id="wiz-cat-pair" aria-expanded="false" aria-controls="wiz-cat-pair-formats" type="button">
                 <span class="cat-tile-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="13" r="5"/><path d="M5 11 Q8 13 11 11" stroke-width="1"/><circle cx="16" cy="13" r="5" stroke="#7a5610" stroke-width="2"/><path d="M13 11 Q16 13 19 11" stroke-width="1" stroke="#7a5610"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="13" r="5"/><path d="M5 11 Q8 13 11 11" stroke-width="1"/><circle cx="16" cy="13" r="5" stroke="var(--gold)" stroke-width="2"/><path d="M13 11 Q16 13 19 11" stroke-width="1" stroke="var(--gold)"/></svg>
                 </span>
                 <span class="cat-tile-text"><span class="cat-tile-label">Pair Up</span><span class="cat-tile-sub">Better Ball · Combined · Foursomes · Scramble</span></span>
                 <svg class="cat-tile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
@@ -2275,7 +1979,7 @@
                 <!-- Better Ball -->
                 <div class="p2v2-row" data-fmt="betterball">
                   <button class="p2v2-fmt-btn wiz-p2v2-fmt-btn" type="button">
-                    <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="13" r="5"/><path d="M5 11 Q8 13 11 11" stroke-width="1"/><circle cx="16" cy="13" r="5" stroke="#7a5610" stroke-width="2"/><path d="M13 11 Q16 13 19 11" stroke-width="1" stroke="#7a5610"/></svg></span>
+                    <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="13" r="5"/><path d="M5 11 Q8 13 11 11" stroke-width="1"/><circle cx="16" cy="13" r="5" stroke="var(--gold)" stroke-width="2"/><path d="M13 11 Q16 13 19 11" stroke-width="1" stroke="var(--gold)"/></svg></span>
                     <span class="p2v2-label">Better Ball</span>
                     <svg class="p2v2-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                   </button>
@@ -2311,7 +2015,7 @@
                 <!-- Greensomes -->
                 <div class="p2v2-row" data-fmt="greensomes">
                   <button class="p2v2-fmt-btn wiz-p2v2-fmt-btn" type="button">
-                    <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="4.5" r="2.5"/><circle cx="17" cy="4.5" r="2.5"/><circle cx="8" cy="14" r="3"/><path d="M5.8 12.8 Q8 14 10.2 12.8" stroke-width="0.9"/><circle cx="16" cy="14" r="3" stroke="#7a5610" stroke-width="2"/><path d="M13.8 12.8 Q16 14 18.2 12.8" stroke-width="0.9" stroke="#7a5610"/><polyline points="14.5,14 15.5,15.3 17.8,12.5" stroke-width="1.5" stroke="#7a5610"/><line x1="7" y1="7.5" x2="7.5" y2="10.5" stroke-width="1.2"/><line x1="17" y1="7.5" x2="16.5" y2="10.5" stroke-width="1.2"/></svg></span>
+                    <span class="p2v2-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="4.5" r="2.5"/><circle cx="17" cy="4.5" r="2.5"/><circle cx="8" cy="14" r="3"/><path d="M5.8 12.8 Q8 14 10.2 12.8" stroke-width="0.9"/><circle cx="16" cy="14" r="3" stroke="var(--gold)" stroke-width="2"/><path d="M13.8 12.8 Q16 14 18.2 12.8" stroke-width="0.9" stroke="var(--gold)"/><polyline points="14.5,14 15.5,15.3 17.8,12.5" stroke-width="1.5" stroke="var(--gold)"/><line x1="7" y1="7.5" x2="7.5" y2="10.5" stroke-width="1.2"/><line x1="17" y1="7.5" x2="16.5" y2="10.5" stroke-width="1.2"/></svg></span>
                     <span class="p2v2-label">Greensomes</span>
                     <svg class="p2v2-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                   </button>
@@ -2337,14 +2041,14 @@
               <!-- Team Events -->
               <button class="cat-tile" id="wiz-cat-team" aria-expanded="false" aria-controls="wiz-cat-team-formats" type="button">
                 <span class="cat-tile-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="14" r="3.5" stroke="#7a5610" stroke-width="2"/><circle cx="12" cy="14" r="3.5" stroke="#7a5610" stroke-width="2"/><circle cx="19.5" cy="14" r="3.5"/><path d="M2.2 12.8 Q4.5 14 6.8 12.8" stroke-width="0.9" stroke="#7a5610"/><path d="M9.7 12.8 Q12 14 14.3 12.8" stroke-width="0.9" stroke="#7a5610"/><path d="M17.2 12.8 Q19.5 14 21.8 12.8" stroke-width="0.9"/><path d="M2.2 18 L2.2 19.5 L14.3 19.5 L14.3 18" stroke-width="1.2" stroke="#7a5610"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="12" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="19.5" cy="14" r="3.5"/><path d="M2.2 12.8 Q4.5 14 6.8 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M9.7 12.8 Q12 14 14.3 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M17.2 12.8 Q19.5 14 21.8 12.8" stroke-width="0.9"/><path d="M2.2 18 L2.2 19.5 L14.3 19.5 L14.3 18" stroke-width="1.2" stroke="var(--gold)"/></svg>
                 </span>
                 <span class="cat-tile-text"><span class="cat-tile-label">Team Events</span><span class="cat-tile-sub">Best 2 · Group Scramble</span></span>
                 <svg class="cat-tile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
               <div class="cat-formats" id="wiz-cat-team-formats" hidden>
                 <div class="fmt-col"><button class="fmt-btn wiz-fmt-btn" data-fmt="best2" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="14" r="3.5" stroke="#7a5610" stroke-width="2"/><circle cx="12" cy="14" r="3.5" stroke="#7a5610" stroke-width="2"/><circle cx="19.5" cy="14" r="3.5"/><path d="M2.2 12.8 Q4.5 14 6.8 12.8" stroke-width="0.9" stroke="#7a5610"/><path d="M9.7 12.8 Q12 14 14.3 12.8" stroke-width="0.9" stroke="#7a5610"/><path d="M17.2 12.8 Q19.5 14 21.8 12.8" stroke-width="0.9"/><text x="8.25" y="7.5" text-anchor="middle" font-size="5" font-weight="700" font-family="system-ui" fill="#7a5610" stroke="none">2</text><path d="M2.2 18 L2.2 19.5 L14.3 19.5 L14.3 18" stroke-width="1.2" stroke="#7a5610"/></svg>Best 2
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="12" cy="14" r="3.5" stroke="var(--gold)" stroke-width="2"/><circle cx="19.5" cy="14" r="3.5"/><path d="M2.2 12.8 Q4.5 14 6.8 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M9.7 12.8 Q12 14 14.3 12.8" stroke-width="0.9" stroke="var(--gold)"/><path d="M17.2 12.8 Q19.5 14 21.8 12.8" stroke-width="0.9"/><text x="8.25" y="7.5" text-anchor="middle" font-size="5" font-weight="700" font-family="system-ui" fill="var(--gold)" stroke="none">2</text><path d="M2.2 18 L2.2 19.5 L14.3 19.5 L14.3 18" stroke-width="1.2" stroke="var(--gold)"/></svg>Best 2
                 </button></div>
                 <div class="fmt-col"><button class="fmt-btn wiz-fmt-btn" data-fmt="groupscramble" type="button">
                   <svg viewBox="0 0 36 28" width="24" height="19" fill="none" xmlns="http://www.w3.org/2000/svg"><ellipse cx="18" cy="22" rx="16" ry="4.5" fill="currentColor" opacity="0.18"/><path d="M4 22c0 0 2-1 14-1s14 1 14 1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 22V14c0-5 2.5-9 8-9s8 4 8 9v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 14H4.5C3 14 2 15.2 2 16.5c0 2 1.5 4 3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M26 14h5.5c1.5 0 2.5 1.2 2.5 2.5c0 2-1.5 4-3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10c0-1 0.5-2.5 4-2.5s4 1.5 4 2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Group Scramble
@@ -2368,11 +2072,11 @@
             </div>
             <div style="display:grid;gap:0.4rem;" id="tourn-pair-hcp-btns">
               <button type="button" class="tourn-mode-btn active" data-phcp="shared">
-                <div class="tourn-mode-btn-title">🤝 Shared Adjustment</div>
+                <div class="tourn-mode-btn-title">Shared Adjustment</div>
                 <div class="tourn-mode-btn-sub">Same handicap adjustment applied to both partners</div>
               </button>
               <button type="button" class="tourn-mode-btn" data-phcp="individual">
-                <div class="tourn-mode-btn-title">👤 Individual Scores</div>
+                <div class="tourn-mode-btn-title">Individual Scores</div>
                 <div class="tourn-mode-btn-sub">Each player's own handicap used as if playing solo</div>
               </button>
             </div>
@@ -2383,10 +2087,10 @@
           <div id="tourn-gs-hcp-panel" class="field" style="display:none;margin-top:0.75rem;padding:0.75rem;
                background:var(--surface-2,rgba(255,255,255,0.04));border-radius:0.6rem;
                border:1px solid var(--border);">
-            <div style="font-size:0.85rem;font-weight:800;margin-bottom:0.6rem;">🎯 Group Scramble — Handicap Mode</div>
+            <div style="font-size:0.85rem;font-weight:800;margin-bottom:0.6rem;">Group Scramble — Handicap Mode</div>
             <div style="display:grid;gap:0.4rem;" id="tourn-gs-hcp-btns">
               <button type="button" class="tourn-mode-btn active" data-gshcp="average">
-                <div class="tourn-mode-btn-title">📊 Average</div>
+                <div class="tourn-mode-btn-title">Average</div>
                 <div class="tourn-mode-btn-sub">Team HCP = average of all players' handicaps</div>
               </button>
               <button type="button" class="tourn-mode-btn" data-gshcp="weighted">
@@ -2401,7 +2105,7 @@
           <div id="tourn-drives-panel" class="field" style="display:none;margin-top:0.75rem;padding:0.75rem;
                background:var(--surface-2,rgba(255,255,255,0.04));border-radius:0.6rem;
                border:1px solid var(--border);">
-            <div style="font-size:0.85rem;font-weight:800;margin-bottom:0.6rem;">🏌️ Tee Shot Requirements</div>
+            <div style="font-size:0.85rem;font-weight:800;margin-bottom:0.6rem;">Tee Shot Requirements</div>
             <div class="field" style="margin-bottom:0.75rem;">
               <label style="font-size:0.8rem;">Tee Shots per Player</label>
               <div id="tourn-drives-total-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(2.8rem,1fr));gap:0.35rem;"></div>
@@ -2418,11 +2122,11 @@
             <label>Handicap Adjustment</label>
             <div style="display:grid;gap:0.4rem;" id="tourn-hcp-mode-btns">
               <button type="button" class="tourn-mode-btn active" data-hcp="none">
-                <div class="tourn-mode-btn-title">🔒 No Adjustment</div>
+                <div class="tourn-mode-btn-title">No Adjustment</div>
                 <div class="tourn-mode-btn-sub">Handicap index unchanged throughout — recommended for monthly+</div>
               </button>
               <button type="button" class="tourn-mode-btn" data-hcp="manual">
-                <div class="tourn-mode-btn-title">✏️ Manual Adjustment</div>
+                <div class="tourn-mode-btn-title">Manual Adjustment</div>
                 <div class="tourn-mode-btn-sub">Organiser can update each player's index between rounds</div>
               </button>
               <button type="button" class="tourn-mode-btn" data-hcp="auto">
@@ -2556,7 +2260,6 @@
 
     </div>
   </div>
-  <div class="screen-pencil-footer"><div class="logo-wrap screen-pencil"></div></div>
 </div>
 
 <!-- Pair Handicap Info overlay -->
@@ -2570,7 +2273,7 @@
         common handicap. You choose how that is calculated:
       </p>
       <div style="border-left:3px solid var(--gold);padding-left:0.75rem;margin-bottom:1rem;">
-        <div style="font-weight:800;margin-bottom:0.25rem;">🤝 Shared Adjustment</div>
+        <div style="font-weight:800;margin-bottom:0.25rem;">Shared Adjustment</div>
         <div style="font-size:0.85rem;line-height:1.5;color:var(--text-muted);">
           The tournament handicap adjustment is the same for both partners. The pair's strokes-received
           on each hole is based on the lower of the two handicaps, with the higher receiving extra shots
@@ -2578,7 +2281,7 @@
         </div>
       </div>
       <div style="border-left:3px solid var(--accent);padding-left:0.75rem;">
-        <div style="font-weight:800;margin-bottom:0.25rem;">👤 Individual Scores</div>
+        <div style="font-weight:800;margin-bottom:0.25rem;">Individual Scores</div>
         <div style="font-size:0.85rem;line-height:1.5;color:var(--text-muted);">
           Each player uses their own full handicap as if playing solo. Their individual Stableford points
           are then combined or the best is taken. This mirrors standard solo play and the tournament
@@ -2606,8 +2309,7 @@
 
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="tournament-detail-back"
-          style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="tournament-detail-back" type="button" aria-label="Back">‹</button>
       </div>
       <div class="home-hero-title" id="td-tournament-name">Tournament</div>
       <div class="home-hero-club" id="td-meta"></div>
@@ -2620,7 +2322,7 @@
       <button class="btn btn-green" id="btn-start-next-round"
         style="width:100%;padding:1rem;font-size:1.15rem;font-weight:800;
                margin-bottom:0.75rem;display:none;">
-        ⛳ START ROUND <span id="td-next-round-num">1</span> AS SCORER →
+        START ROUND <span id="td-next-round-num">1</span> AS SCORER →
       </button>
 
       <!-- ── Secondary action: Rejoin live round ── -->
@@ -2636,7 +2338,7 @@
         <div class="card" style="background:rgba(255,180,0,0.08);border:1px solid var(--gold-border);
                                   padding:0.75rem 1rem;">
           <div style="font-size:0.9rem;font-weight:700;color:var(--gold);margin-bottom:0.25rem;">
-            ⏳ Round <span id="td-awaiting-round-num">1</span> Awaiting Finalisation
+            Round <span id="td-awaiting-round-num">1</span> Awaiting Finalisation
           </div>
           <div style="font-size:0.8rem;color:var(--text-muted);line-height:1.4;">
             All scores submitted. Organiser needs to finalise before the next round can start.
@@ -2660,7 +2362,7 @@
         <!-- View Leaderboard (always visible for joined tournaments) -->
         <button class="btn btn-outline" id="btn-td-view-leaderboard-full"
           style="padding:0.9rem;font-size:0.95rem;font-weight:800;">
-          📊 View Leaderboard
+          View Leaderboard
         </button>
 
         <!-- Organiser Admin — only visible to organiser -->
@@ -2674,13 +2376,12 @@
         <button class="btn btn-outline" id="btn-td-remove-tournament"
           style="padding:0.9rem;font-size:0.95rem;font-weight:800;
                  border-color:var(--danger);color:var(--danger);margin-top:0.5rem;">
-          🗑 Remove Tournament
+          Remove Tournament
         </button>
 
       </div>
     </div>
   </div>
-  <div class="screen-pencil-footer"><div class="logo-wrap screen-pencil"></div></div>
 </div>
 
 <!-- ══════════════════════════════════════════
@@ -2691,8 +2392,7 @@
 
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="tournament-join-back"
-          style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="tournament-join-back" type="button" aria-label="Back">‹</button>
       </div>
       <div class="home-hero-title">Join Tournament</div>
     </div>
@@ -2748,7 +2448,6 @@
 
     </div>
   </div>
-  <div class="screen-pencil-footer"><div class="logo-wrap screen-pencil"></div></div>
 </div>
 
 <!-- ══════════════════════════════════════════
@@ -2759,8 +2458,7 @@
 
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="tournament-start-round-back"
-          style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="tournament-start-round-back" type="button" aria-label="Back">‹</button>
       </div>
       <div class="home-hero-title">Start Round <span id="tsr-round-num">1</span></div>
       <div class="home-hero-club" id="tsr-tourn-name"></div>
@@ -2799,7 +2497,6 @@
 
     </div>
   </div>
-  <div class="screen-pencil-footer"><div class="logo-wrap screen-pencil"></div></div>
 </div>
 
 <!-- ══════════════════════════════════════════
@@ -2810,8 +2507,7 @@
 
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="tournament-organiser-admin-back"
-          style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="tournament-organiser-admin-back" type="button" aria-label="Back">‹</button>
       </div>
       <div class="home-hero-title">Organiser Admin</div>
       <div class="home-hero-club" id="oa-tourn-name"></div>
@@ -2823,7 +2519,7 @@
       <button class="btn btn-outline" id="btn-oa-show-code"
         style="width:100%;padding:0.85rem;font-size:0.95rem;font-weight:800;margin-bottom:1rem;
                border-color:var(--gold-border);color:var(--gold);letter-spacing:0.04em;">
-        🔑 Show Tournament Code
+        Show Tournament Code
       </button>
 
       <!-- Roster table -->
@@ -2853,7 +2549,7 @@
       <div id="oa-conflicts" style="display:none;margin-top:0.75rem;">
         <div class="card" style="border:1px solid var(--danger);background:rgba(220,0,0,0.05);">
           <div style="font-size:0.9rem;font-weight:700;color:var(--danger);margin-bottom:0.5rem;">
-            ⚠ Conflicts
+            Conflicts
           </div>
           <div id="oa-conflicts-list" style="font-size:0.82rem;color:var(--text-muted);
                                               line-height:1.5;"></div>
@@ -2869,7 +2565,6 @@
 
     </div>
   </div>
-  <div class="screen-pencil-footer"><div class="logo-wrap screen-pencil"></div></div>
 </div>
 
 <!-- Tournament code popup overlay -->
@@ -2905,8 +2600,7 @@
 
     <div class="home-hero">
       <div class="home-hero-top">
-        <button class="btn btn-ghost" id="tournament-hcp-info-back"
-          style="background:rgba(255,255,255,0.1);border:none;color:#fff;">← Back</button>
+        <button class="head-back" id="tournament-hcp-info-back" type="button" aria-label="Back">‹</button>
       </div>
       <div class="home-hero-title">Auto Adjustment</div>
       <div class="home-hero-club">How it works</div>
@@ -2969,7 +2663,6 @@
 
     </div>
   </div>
-  <div class="screen-pencil-footer"><div class="logo-wrap screen-pencil"></div></div>
 </div>
 
 <!-- In-app Game Invite Notification Banner (kept for realtime new invites) -->
@@ -2996,7 +2689,7 @@
 <div class="modal-overlay" id="modal-active-games">
   <div class="modal-box" style="max-width:420px;">
     <div class="modal-header">
-      <div class="modal-title">⛳ Active Games</div>
+      <div class="modal-title">Active Games</div>
       <div style="display:flex;align-items:center;gap:0.5rem;">
         <button class="btn btn-ghost" id="active-games-select-toggle"
           style="font-size:0.85rem;font-weight:800;padding:0.3rem 0.6rem;color:var(--muted2);">Select</button>
@@ -3058,17 +2751,17 @@
       <div id="ld-ntp-gps-step1">
         <div class="hint mb-sm">Step 1 — stand at the tee and mark it.</div>
         <button class="btn btn-outline" id="ld-ntp-gps-mark-tee" style="width:100%;padding:0.85rem;font-weight:800;">
-          📍 Mark Tee Position
+          Mark Tee Position
         </button>
       </div>
       <div id="ld-ntp-gps-step2" class="hidden">
         <div class="hint mb-sm">Step 2 — walk to the ball and mark it.</div>
         <button class="btn btn-green" id="ld-ntp-gps-mark-ball" style="width:100%;padding:0.85rem;font-weight:800;">
-          📍 Mark Ball Position
+          Mark Ball Position
         </button>
       </div>
       <div id="ld-ntp-gps-result" class="hidden" style="text-align:center;padding:0.75rem 0;">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:2rem;color:var(--gold);"
+        <div style="font-family:var(--font-ui);font-weight:800;font-size:2rem;color:var(--gold);"
              id="ld-ntp-gps-result-text"></div>
       </div>
       <div class="hint" id="ld-ntp-gps-status" style="margin-top:0.6rem;text-align:center;"></div>
@@ -3080,7 +2773,7 @@
 <div class="modal-overlay" id="modal-active-tournaments">
   <div class="modal-box" style="max-width:420px;">
     <div class="modal-header">
-      <div class="modal-title">🏆 Active Tournaments</div>
+      <div class="modal-title">Active Tournaments</div>
       <button class="btn-close" id="modal-active-tournaments-close">✕</button>
     </div>
     <div id="active-tournaments-list" style="padding:0.5rem 0;"></div>
@@ -3091,7 +2784,7 @@
 <div class="modal-overlay" id="modal-resend-invites">
   <div class="modal-box" style="max-width:420px;">
     <div class="modal-header">
-      <div class="modal-title">📩 Resend Invites</div>
+      <div class="modal-title">Resend Invites</div>
       <button class="btn-close" id="modal-resend-invites-close">✕</button>
     </div>
     <div class="hint mb-sm">Tap a player to resend their invite.</div>
@@ -3103,7 +2796,7 @@
 <div class="modal-overlay" id="modal-game-invites">
   <div class="modal-box" style="max-width:420px;">
     <div class="modal-header">
-      <div class="modal-title">📩 Game Invites</div>
+      <div class="modal-title">Game Invites</div>
       <div style="display:flex;align-items:center;gap:0.5rem;">
         <button class="btn btn-ghost" id="game-invites-select-toggle"
           style="font-size:0.85rem;font-weight:800;padding:0.3rem 0.6rem;color:var(--muted2);">Select</button>
@@ -3138,13 +2831,13 @@
 <div class="modal-overlay" id="modal-co-organiser">
   <div class="modal-box" style="max-width:380px;">
     <div class="modal-header">
-      <div class="modal-title">👤 Add Co-organiser</div>
+      <div class="modal-title">Add Co-organiser</div>
       <button class="btn-close" id="co-organiser-close">✕</button>
     </div>
     <div class="hint mb-sm">A co-organiser can access the tournament detail screen and start rounds.</div>
     <div id="co-organiser-current" style="margin-bottom:0.75rem;"></div>
     <button class="btn btn-outline" id="btn-co-organiser-pick" style="width:100%;margin-bottom:0.5rem;">
-      👥 Choose from Friends
+      Choose from Friends
     </button>
     <button class="btn btn-ghost" id="btn-co-organiser-remove" style="width:100%;display:none;color:var(--red);">
       Remove Co-organiser
@@ -3177,13 +2870,9 @@
     <div class="hint mb-md">This will mark the tournament as complete. No more rounds can be added. The leaderboard will remain visible.</div>
     <div class="two-col">
       <button class="btn btn-outline" id="btn-finish-cancel">Cancel</button>
-      <button class="btn btn-green" id="btn-finish-confirm">🏆 Finish</button>
+      <button class="btn btn-green" id="btn-finish-confirm">Finish</button>
     </div>
   </div>
-      <!-- Pencil footer -->
-      <div class="screen-pencil-footer">
-        <div class="logo-wrap screen-pencil"></div>
-      </div>
   
 </div>
 
@@ -3193,7 +2882,7 @@
      ══════════════════════════════════════════ -->
 <div id="screen-tournament-live" class="screen">
   <div class="sticky-header">
-    <button class="btn btn-ghost" id="tlive-back">← Back</button>
+    <button class="head-back" id="tlive-back" type="button" aria-label="Back">‹</button>
     <h2 id="tlive-title">Live Leaderboard</h2>
     <div class="sync-badge synced" style="margin-left:auto;">
       <div class="sync-dot pulse"></div><span>Live</span>
@@ -3281,7 +2970,7 @@
      ══════════════════════════════════════════ -->
 <div id="screen-privacy" class="screen">
   <div class="sticky-header">
-    <button class="btn btn-ghost" id="privacy-back">← Back</button>
+    <button class="head-back" id="privacy-back" type="button" aria-label="Back">‹</button>
     <h2>Contact Preferences</h2>
   </div>
   <div style="padding:1rem;max-width:520px;margin:0 auto;">
@@ -3300,9 +2989,9 @@
           <div style="font-size:0.62rem;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);margin-bottom:0.25rem;">Username</div>
           <div id="pv-username" style="font-size:1rem;font-weight:600;">—</div>
         </div>
-        <div style="padding:0.3rem 0.75rem;border:1px solid var(--gold-border,rgba(212,168,67,0.4));
-                    border-radius:4px;font-size:0.75rem;color:var(--gold);background:rgba(212,168,67,0.1);">
-          🌍 Always Public
+        <div style="padding:0.3rem 0.75rem;border:1px solid var(--gold-border,rgba(6,122,69,0.4));
+                    border-radius:4px;font-size:0.75rem;color:var(--gold);background:rgba(6,122,69,0.1);">
+          Always Public
         </div>
       </div>
       <div style="font-size:0.7rem;color:var(--muted);margin-top:0.5rem;">
@@ -3317,9 +3006,9 @@
       <select id="pv-name-radio" style="width:100%;background:var(--surface2);border:1px solid var(--border);
         border-radius:var(--radius-sm);padding:0.65rem 0.85rem;color:var(--white);
         font-size:0.9rem;cursor:pointer;appearance:auto;">
-        <option value="private">🔒 Private — only you</option>
-        <option value="friends">👥 Friends only</option>
-        <option value="public">🌍 Public — anyone can find you</option>
+        <option value="private">Private — only you</option>
+        <option value="friends">Friends only</option>
+        <option value="public">Public — anyone can find you</option>
       </select>
     </div>
 
@@ -3330,9 +3019,9 @@
       <select id="pv-hcp-radio" style="width:100%;background:var(--surface2);border:1px solid var(--border);
         border-radius:var(--radius-sm);padding:0.65rem 0.85rem;color:var(--white);
         font-size:0.9rem;cursor:pointer;appearance:auto;">
-        <option value="private">🔒 Private — only you</option>
-        <option value="friends">👥 Friends only</option>
-        <option value="public">🌍 Public — anyone can find you</option>
+        <option value="private">Private — only you</option>
+        <option value="friends">Friends only</option>
+        <option value="public">Public — anyone can find you</option>
       </select>
     </div>
 
@@ -3343,9 +3032,9 @@
       <select id="pv-mobile-radio" style="width:100%;background:var(--surface2);border:1px solid var(--border);
         border-radius:var(--radius-sm);padding:0.65rem 0.85rem;color:var(--white);
         font-size:0.9rem;cursor:pointer;appearance:auto;">
-        <option value="private">🔒 Private — only you</option>
-        <option value="friends">👥 Friends only</option>
-        <option value="public">🌍 Public — anyone can find you</option>
+        <option value="private">Private — only you</option>
+        <option value="friends">Friends only</option>
+        <option value="public">Public — anyone can find you</option>
       </select>
     </div>
 
@@ -3356,9 +3045,9 @@
       <select id="pv-email-radio" style="width:100%;background:var(--surface2);border:1px solid var(--border);
         border-radius:var(--radius-sm);padding:0.65rem 0.85rem;color:var(--white);
         font-size:0.9rem;cursor:pointer;appearance:auto;">
-        <option value="private">🔒 Private — only you</option>
-        <option value="friends">👥 Friends only</option>
-        <option value="public">🌍 Public — anyone can find you</option>
+        <option value="private">Private — only you</option>
+        <option value="friends">Friends only</option>
+        <option value="public">Public — anyone can find you</option>
       </select>
     </div>
 
@@ -3392,8 +3081,8 @@
 
     <!-- Actions -->
     <div style="display:grid;gap:0.5rem;">
-      <button class="btn btn-green" id="trc-next-round-btn">⛳ SET UP NEXT ROUND →</button>
-      <button class="btn btn-outline" id="trc-share-btn">🔗 Share Leaderboard</button>
+      <button class="btn btn-green" id="trc-next-round-btn">SET UP NEXT ROUND →</button>
+      <button class="btn btn-outline" id="trc-share-btn">Share Leaderboard</button>
       <div id="trc-share-copied" style="display:none;text-align:center;font-size:0.78rem;color:var(--green);padding:0.25rem;">
         ✓ Link copied to clipboard
       </div>
@@ -3409,7 +3098,7 @@
      ══════════════════════════════════════════ -->
 <div id="screen-tournament-teams" class="screen">
   <div class="sticky-header">
-    <button class="btn btn-ghost" id="tournament-teams-back">← Back</button>
+    <button class="head-back" id="tournament-teams-back" type="button" aria-label="Back">‹</button>
     <h2>Set Up Teams</h2>
   </div>
   <div style="padding:1rem;max-width:520px;margin:0 auto;">
@@ -3456,7 +3145,7 @@
 <div id="modal-friend-invite" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="fi-title">
   <div class="modal-box" style="max-width:360px;width:92%;text-align:center;">
     <div class="modal-header" style="justify-content:space-between;">
-      <span class="modal-title" id="fi-title">📲 Add a Friend</span>
+      <span class="modal-title" id="fi-title">Add a Friend</span>
       <button class="btn btn-ghost" id="btn-fi-close" style="font-size:1.2rem;" aria-label="Close">✕</button>
     </div>
     <div style="padding:0 1rem 1.25rem;">
@@ -3469,7 +3158,7 @@
         …
       </div>
       <div id="fi-code" style="font-size:2.4rem;font-weight:800;letter-spacing:0.18em;color:var(--gold);
-           line-height:1.1;min-height:2.7rem;font-family:'Plus Jakarta Sans',sans-serif;">······</div>
+           line-height:1.1;min-height:2.7rem;font-family:var(--font-ui);">······</div>
       <div id="fi-expiry" style="font-size:0.8rem;color:var(--muted);min-height:1.1em;margin:0.2rem 0 0.75rem;"></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin-bottom:0.4rem;">
         <button id="btn-fi-share" class="btn btn-gold btn-full" style="font-weight:800;" disabled>Share link</button>
@@ -3502,7 +3191,7 @@
   <div class="modal-box" style="max-width:340px;width:92%;text-align:center;">
     <div style="padding:1.25rem 1rem 1.25rem;">
       <div style="font-size:2.2rem;line-height:1;margin-bottom:0.5rem;" aria-hidden="true">🤝</div>
-      <div id="ic-title" style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.15rem;line-height:1.35;margin-bottom:0.4rem;">…</div>
+      <div id="ic-title" style="font-family:var(--font-ui);font-weight:800;font-size:1.15rem;line-height:1.35;margin-bottom:0.4rem;">…</div>
       <div id="ic-sub" style="font-size:0.85rem;color:var(--muted);line-height:1.45;margin-bottom:1rem;min-height:1.2em;"></div>
       <button id="btn-ic-accept" class="btn btn-gold btn-full" style="font-weight:800;margin-bottom:0.5rem;">Accept</button>
       <button id="btn-ic-cancel" class="btn btn-ghost btn-full" style="font-weight:700;">Not now</button>
@@ -3516,7 +3205,7 @@
 <div id="modal-swap-friend-codes" class="modal-overlay" role="dialog" aria-modal="true">
   <div class="modal-box" style="max-width:340px;width:92%;text-align:center;">
     <div class="modal-header" style="justify-content:space-between;">
-      <span class="modal-title">🔄 Swap Friend Codes</span>
+      <span class="modal-title">Swap Friend Codes</span>
       <button class="btn btn-ghost" id="btn-swap-modal-close" style="font-size:1.2rem;">✕</button>
     </div>
     <div style="padding:0 1rem 1.25rem;">
@@ -3562,7 +3251,7 @@
 <div id="modal-share-players" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-share-players-title">
   <div class="modal-box" style="max-width:400px;width:92%;">
     <div class="modal-header">
-      <span class="modal-title" id="modal-share-players-title">📤 Share Players</span>
+      <span class="modal-title" id="modal-share-players-title">Share Players</span>
       <button class="btn btn-ghost" onclick="closeModal('modal-share-players')" aria-label="Close">✕</button>
     </div>
     <div style="padding:1rem 1rem 1.25rem;">
@@ -3579,11 +3268,11 @@
       <!-- Guest players list -->
       <div id="share-players-list" style="max-height:260px;overflow-y:auto;margin:0.5rem 0;"></div>
 
-      <div id="share-code-result" style="display:none;text-align:center;padding:1rem;background:rgba(212,175,55,0.1);border:1px solid var(--gold-border);border-radius:0.5rem;margin-top:0.75rem;">
+      <div id="share-code-result" style="display:none;text-align:center;padding:1rem;background:rgba(6,122,69,0.1);border:1px solid var(--gold-border);border-radius:0.5rem;margin-top:0.75rem;">
         <div style="font-size:0.85rem;opacity:0.7;margin-bottom:0.25rem;">Share this code:</div>
         <div id="share-code-value" style="font-size:2rem;font-weight:900;letter-spacing:0.2em;color:var(--gold);font-family:monospace;"></div>
         <div id="share-code-expiry" style="font-size:0.8rem;opacity:0.6;margin-top:0.25rem;"></div>
-        <button class="btn btn-outline" style="margin-top:0.75rem;border-color:var(--gold-border);color:var(--gold);" onclick="_copyShareCode()">📋 Copy Code</button>
+        <button class="btn btn-outline" style="margin-top:0.75rem;border-color:var(--gold-border);color:var(--gold);" onclick="_copyShareCode()">Copy Code</button>
       </div>
 
       <div id="share-players-error" style="display:none;color:#fc8181;font-size:0.88rem;margin-top:0.5rem;padding:0.5rem;background:rgba(245,101,101,0.1);border-radius:0.4rem;"></div>
@@ -3600,7 +3289,7 @@
 <div id="modal-import-players" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-import-players-title">
   <div class="modal-box" style="max-width:400px;width:92%;">
     <div class="modal-header">
-      <span class="modal-title" id="modal-import-players-title">📥 Import Players</span>
+      <span class="modal-title" id="modal-import-players-title">Import Players</span>
       <button class="btn btn-ghost" onclick="closeModal('modal-import-players')" aria-label="Close">✕</button>
     </div>
     <div style="padding:1rem 1rem 1.25rem;">
@@ -3637,36 +3326,44 @@
 
 <!-- No-profile modal — shown on home screen when no profile is loaded -->
 <div id="no-profile-modal" class="no-profile-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="no-profile-title">
-  <div class="no-profile-sheet">
-    <div class="no-profile-icon">⛳</div>
-    <div class="no-profile-title" id="no-profile-title">No profile loaded</div>
-    <div class="no-profile-body">Log in from a saved backup, or create a new profile.</div>
-    <div id="no-profile-hint" style="display:none;width:100%;box-sizing:border-box;font-size:0.82rem;line-height:1.45;color:var(--muted);background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:0.6rem 0.75rem;margin-bottom:0.75rem;text-align:left;"></div>
-
-    <!-- Main choice buttons -->
-    <div id="no-profile-choices" style="width:100%;display:flex;flex-direction:column;gap:0.5rem;">
-      <button class="btn btn-primary btn-full no-profile-btn" id="btn-no-profile-login">
-        ☁️ Log into Profile
-      </button>
-      <button class="btn btn-outline btn-full no-profile-btn" id="btn-no-profile-create">
-        ✏️ Create New Profile
-      </button>
+  <!-- First visit -->
+  <div id="no-profile-choices" class="np-page">
+    <div class="np-hero on-dark">
+      <div data-logo="76"></div>
+      <div class="np-word" id="no-profile-title">LEADERBOARD</div>
+      <div class="np-tag">GOLF SCORING</div>
+      <div class="np-lead">Live golf scoring for your group.</div>
+      <p>Stableford, Match Play, team games and tournaments, scored hole by hole.</p>
     </div>
-
-    <!-- Create profile form (hidden until "Create New Profile" clicked) -->
-    <div id="no-profile-create-form" style="display:none;width:100%;">
-      <div style="font-size:0.78rem;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.6rem;">New Profile</div>
-      <div style="display:flex;gap:0.5rem;margin-bottom:0.6rem;">
-        <input id="noprof-fname" class="field-input" type="text" placeholder="First name" autocomplete="given-name"
-          style="flex:1;padding:0.7rem 0.75rem;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:0.95rem;">
-        <input id="noprof-lname" class="field-input" type="text" placeholder="Last name" autocomplete="family-name"
-          style="flex:1;padding:0.7rem 0.75rem;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:0.95rem;">
+    <div class="app-body">
+      <div class="section-label">Sample leaderboard</div>
+      <div class="res-row first"><div class="res-pos">1</div><div class="res-id"><b>Sam Green</b><small>Thru 12</small></div><div class="res-score"><b>27</b><small>pts</small></div></div>
+      <div class="res-row"><div class="res-pos">2</div><div class="res-id"><b>Alex Hill</b><small>Thru 12</small></div><div class="res-score"><b>25</b><small>pts</small></div></div>
+      <div id="no-profile-hint" class="tint-card" style="display:none;"></div>
+      <div class="stack">
+        <button class="btn btn-primary btn-full" id="btn-no-profile-create" type="button">Create player</button>
+        <button class="btn btn-outline btn-full" id="btn-no-profile-login" type="button">I already have a profile</button>
       </div>
-      <input id="noprof-hcp" class="field-input" type="number" placeholder="Handicap Index (e.g. 14.2)" step="0.1" min="0" max="54"
-        style="width:100%;box-sizing:border-box;padding:0.7rem 0.75rem;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:0.95rem;margin-bottom:0.75rem;">
-      <button class="btn btn-primary btn-full no-profile-btn" id="btn-noprof-save">Save Profile</button>
-      <button class="btn btn-ghost btn-full" id="btn-noprof-back"
-        style="margin-top:0.4rem;font-size:0.88rem;padding:0.55rem;">← Back</button>
+      <p class="np-foot">Name and handicap only. No password.<br>Already have a profile? Pick the backup file you saved.</p>
+    </div>
+  </div>
+
+  <!-- Create player -->
+  <div id="no-profile-create-form" class="np-page" style="display:none;">
+    <div class="np-hero np-hero-sm on-dark">
+      <div data-logo="52"></div>
+      <div class="np-lead">Create your player</div>
+      <p>Name and handicap only, ready in seconds.</p>
+    </div>
+    <div class="app-body">
+      <div class="field"><label for="noprof-fname">First name</label><input id="noprof-fname" type="text" autocomplete="given-name"></div>
+      <div class="field"><label for="noprof-lname">Last name</label><input id="noprof-lname" type="text" autocomplete="family-name"></div>
+      <div class="field"><label for="noprof-hcp">Handicap index</label><input id="noprof-hcp" type="number" step="0.1" min="0" max="54" inputmode="decimal">
+        <div class="hint">For example 18.7. You can add it later.</div></div>
+      <div class="stack">
+        <button class="btn btn-primary btn-full" id="btn-noprof-save" type="button">Create player</button>
+        <button class="btn btn-ghost btn-full" id="btn-noprof-back" type="button">Back</button>
+      </div>
     </div>
   </div>
 </div>

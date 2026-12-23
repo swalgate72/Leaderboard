@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223c';
+window.APP_BUILD = '20261223d';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -65,7 +65,7 @@ import {
   texasTeamHandicap,
   gpsDistanceYards, buildSideCompResults,
   combinedScoreUsesNet,
-} from '../scoring.js?v=20261223c';
+} from '../scoring.js?v=20261223d';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -77,7 +77,7 @@ import {
 // ================================================================
 // PLAYER COLOURS
 // ================================================================
-const P_HEX = ['#d4a843','#5ba3d9','#d96b4a','#e8c96a'];
+const P_HEX = ['#067a45','#2563a8','#b4532a','#6b4fb0'];
 
 function pHex(i) { return P_HEX[i] ?? P_HEX[0]; }
 
@@ -224,29 +224,17 @@ function _setSaveStatus(state, retryFn) {
   el.style.display = 'flex';
   el.onclick = null;
 
+  // CSS colours the pill from data-state; 'error' is also read by the Stage 3 guard
   if (state === 'saving') {
-    el.dataset.state       = 'saving';
-    dot.style.background   = '#fff';
-    dot.style.animation    = 'pulse 1s infinite';
-    label.textContent      = 'Saving…';
-    el.style.background    = 'rgba(0,0,0,0.28)';
-    el.style.cursor        = 'default';
+    el.dataset.state  = 'saving';
+    label.textContent = 'Saving…';
   } else if (state === 'saved') {
-    el.dataset.state       = 'saved';
-    dot.style.background   = '#2ecc71';
-    dot.style.animation    = '';
-    label.textContent      = 'All scores saved';
-    el.style.background    = 'rgba(0,0,0,0.28)';
-    el.style.cursor        = 'default';
-    // Auto-hide after 3 s
+    el.dataset.state  = 'saved';
+    label.textContent = 'Saved';
     _saveStatusTimer = setTimeout(() => { el.style.display = 'none'; }, 3000);
   } else if (state === 'failed') {
-    el.dataset.state       = 'error';  // 'error' so Stage 3 guard can read it
-    dot.style.background   = '#e74c3c';
-    dot.style.animation    = 'pulse 1.2s infinite';
-    label.textContent      = 'Save failed — Retry';
-    el.style.background    = 'rgba(180,0,0,0.65)';
-    el.style.cursor        = 'pointer';
+    el.dataset.state  = 'error';
+    label.textContent = 'Save failed, retry';
     if (retryFn) el.onclick = () => { el.onclick = null; retryFn(); };
   }
 }
@@ -537,7 +525,7 @@ async function pushScoresToCloud(btn) {
   }
   // Embed code in gameState so it persists in history
   if (gameState) gameState.gameCode = code;
-  if (btn) { btn.textContent = '⏳ Pushing…'; btn.disabled = true; }
+  if (btn) { btn.textContent = 'Pushing…'; btn.disabled = true; }
   try {
     const allStates = gameState.allGroupStates?.length > 1 ? gameState.allGroupStates : [gameState];
     const isStroke = (gs => (gs.format?.type ?? gs.scoring ?? 'stableford') === 'stroke')(gameState);
@@ -575,7 +563,7 @@ async function pushScoresToCloud(btn) {
 }
 
 function restorePushBtn(btn) {
-  btn.textContent = '⬆ Push Scores to Leaderboard';
+  btn.textContent = 'Push Scores to Leaderboard';
   btn.style.color = '';
 }
 
@@ -623,22 +611,22 @@ async function openShareGameModal({ expiresAt = null, ttlHours = 48, name = null
     modal.className = 'modal-overlay';
     modal.innerHTML = `
       <div class="modal-box" style="max-width:360px;padding:1.5rem;text-align:center;">
-        <h3 style="margin:0 0 0.25rem;font-size:1.1rem;">👥 Multi-group Scorecard</h3>
-        <p id="share-game-status" style="color:var(--text-muted,#a0aec0);font-size:0.85rem;margin:0 0 1rem;">
+        <h3 style="margin:0 0 0.25rem;font-size:1.1rem;">Multi-group Scorecard</h3>
+        <p id="share-game-status" style="color:var(--text-muted,#607168);font-size:0.85rem;margin:0 0 1rem;">
           Generating code…
         </p>
         <div id="share-game-code" style="font-size:2.5rem;font-weight:800;letter-spacing:0.2em;
-          color:var(--gold,#d4a843);margin:0.5rem 0 0.25rem;"></div>
+          color:var(--gold);margin:0.5rem 0 0.25rem;"></div>
         <div id="share-game-expiry" style="font-size:0.75rem;color:#555;
           margin-bottom:1rem;"></div>
-        <div style="font-size:0.78rem;color:var(--text-muted,#a0aec0);line-height:1.4;margin-bottom:1rem;">
+        <div style="font-size:0.78rem;color:var(--text-muted,#607168);line-height:1.4;margin-bottom:1rem;">
           Share this code with other groups so everyone's scores show on the leaderboard together.
         </div>
         <div style="margin-bottom:0.75rem;">
-          <label style="font-size:0.8rem;color:var(--text-muted,#a0aec0);">Expiry</label>
+          <label style="font-size:0.8rem;color:var(--text-muted,#607168);">Expiry</label>
           <select id="share-game-expiry-sel" style="
             display:block;width:100%;margin-top:0.35rem;
-            background:#fff;border:1px solid var(--gold-border,rgba(212,168,67,0.35));
+            background:#fff;border:1px solid var(--gold-border,rgba(6,122,69,0.35));
             color:#1a1a1a;border-radius:0.5rem;padding:0.5rem 0.75rem;font-size:0.9rem;">
             <option value="48">48 hours (default)</option>
             <option value="168">1 week</option>
@@ -649,7 +637,7 @@ async function openShareGameModal({ expiresAt = null, ttlHours = 48, name = null
           </select>
           <input type="date" id="share-game-expiry-date" style="
             display:none;width:100%;margin-top:0.35rem;
-            background:#fff;border:1px solid var(--gold-border,rgba(212,168,67,0.35));
+            background:#fff;border:1px solid var(--gold-border,rgba(6,122,69,0.35));
             color:#1a1a1a;border-radius:0.5rem;padding:0.5rem 0.75rem;font-size:0.9rem;">
         </div>
         <button id="share-game-close" class="btn btn-ghost" style="width:100%;">Close</button>
@@ -715,18 +703,18 @@ function openJoinGameModal() {
     const canStartNext = ts.currentRound < ts.rounds;
 
     tournSection = `
-      <div style="border:1px solid rgba(212,168,67,0.35);border-radius:0.6rem;padding:0.85rem;margin-bottom:1rem;text-align:left;background:rgba(212,168,67,0.06);">
+      <div style="border:1px solid rgba(6,122,69,0.35);border-radius:0.6rem;padding:0.85rem;margin-bottom:1rem;text-align:left;background:rgba(6,122,69,0.06);">
         <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.35rem;">
           <span style="font-size:1rem;">🏆</span>
           <span style="font-weight:700;font-size:0.9rem;color:var(--text);">Active Tournament</span>
-          <span style="margin-left:auto;font-family:monospace;font-size:0.85rem;font-weight:800;letter-spacing:0.12em;color:var(--gold,#d4a843);">${ts.code}</span>
+          <span style="margin-left:auto;font-family:monospace;font-size:0.85rem;font-weight:800;letter-spacing:0.12em;color:var(--gold);">${ts.code}</span>
         </div>
-        <div style="font-size:0.78rem;color:var(--muted,#6b7280);margin-bottom:0.75rem;">${statusText}</div>
+        <div style="font-size:0.78rem;color:var(--muted,#607168);margin-bottom:0.75rem;">${statusText}</div>
         <div style="display:flex;flex-direction:column;gap:0.45rem;">
           <button id="join-modal-rejoin-btn" class="btn" style="width:100%;padding:0.55rem 0.75rem;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.15);color:var(--text);font-size:0.88rem;text-align:left;display:flex;align-items:center;gap:0.5rem;border-radius:0.45rem;">
             <span style="font-size:1.1rem;">🔄</span><span>Rejoin current game</span>
           </button>
-          ${canStartNext ? `<button id="join-modal-next-round-btn" class="btn" style="width:100%;padding:0.55rem 0.75rem;background:rgba(212,168,67,0.12);border:1px solid rgba(212,168,67,0.4);color:var(--gold,#d4a843);font-size:0.88rem;text-align:left;display:flex;align-items:center;gap:0.5rem;border-radius:0.45rem;">
+          ${canStartNext ? `<button id="join-modal-next-round-btn" class="btn" style="width:100%;padding:0.55rem 0.75rem;background:rgba(6,122,69,0.12);border:1px solid rgba(6,122,69,0.4);color:var(--gold);font-size:0.88rem;text-align:left;display:flex;align-items:center;gap:0.5rem;border-radius:0.45rem;">
             <span style="font-size:1.1rem;">▶</span><span>Start Round ${ts.currentRound + 1} of ${ts.rounds}</span>
           </button>` : ''}
           <button id="join-modal-live-btn" class="btn" style="width:100%;padding:0.55rem 0.75rem;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.15);color:var(--text);font-size:0.88rem;text-align:left;display:flex;align-items:center;gap:0.5rem;border-radius:0.45rem;">
@@ -741,20 +729,20 @@ function openJoinGameModal() {
   modal.className = 'modal-overlay';
   modal.innerHTML = `
     <div class="modal-box" style="max-width:340px;padding:1.5rem;text-align:center;">
-      <h3 style="margin:0 0 0.25rem;font-size:1.1rem;">🏆 Join Tournament</h3>
-      <p style="color:var(--text-muted,#a0aec0);font-size:0.85rem;margin:0 0 1rem;line-height:1.5;">
+      <h3 style="margin:0 0 0.25rem;font-size:1.1rem;">Join Tournament</h3>
+      <p style="color:var(--text-muted,#607168);font-size:0.85rem;margin:0 0 1rem;line-height:1.5;">
         Enter a code to join a game, or continue your tournament below
       </p>
       ${tournSection}
       <input id="join-game-input" maxlength="6" autocomplete="off" spellcheck="false"
         placeholder="Enter 6-char code"
-        style="display:block;width:100%;background:#1a2535 !important;
-          border:1px solid rgba(212,168,67,0.5);
+        style="display:block;width:100%;background:#f3f7f4 !important;
+          border:1px solid rgba(6,122,69,0.5);
           color:#f0f4f8 !important;border-radius:0.5rem;padding:0.65rem 0.75rem;
           font-size:1.4rem;font-weight:700;letter-spacing:0.2em;text-align:center;
           text-transform:uppercase;margin-bottom:0.75rem;outline:none;
           -webkit-text-fill-color:#f0f4f8 !important;">
-      <div id="join-game-status" style="font-size:0.82rem;color:var(--text-muted,#a0aec0);
+      <div id="join-game-status" style="font-size:0.82rem;color:var(--text-muted,#607168);
         min-height:1.2em;margin-bottom:0.75rem;"></div>
       <div style="display:flex;gap:0.5rem;">
         <button id="join-game-btn" class="btn btn-gold" style="flex:1;" disabled>Join</button>
@@ -815,7 +803,7 @@ function openJoinGameModal() {
       try { localStorage.setItem('lb-game-code', code); } catch {}
       if (gameState) gameState.gameCode = code;
 
-      status.textContent = `✅ Joined: ${rec.course?.name ?? 'game'}`;
+      status.textContent = `Joined: ${rec.course?.name ?? 'game'}`;
       modal.classList.remove('open');
 
       // Re-render course select to reflect imported course
@@ -845,16 +833,16 @@ async function openShareProfileModal() {
     modal.className = 'modal-overlay';
     modal.innerHTML = `
       <div class="modal-box" style="max-width:320px;padding:1.5rem;text-align:center;">
-        <h3 style="margin:0 0 0.25rem;font-size:1.1rem;">👤 Share My Profile</h3>
-        <p id="share-profile-status" style="color:var(--text-muted,#a0aec0);font-size:0.85rem;
+        <h3 style="margin:0 0 0.25rem;font-size:1.1rem;">Share My Profile</h3>
+        <p id="share-profile-status" style="color:var(--text-muted,#607168);font-size:0.85rem;
           margin:0 0 0.75rem;line-height:1.5;">Generating code…</p>
         <div id="share-profile-code" style="font-size:2.5rem;font-weight:800;letter-spacing:0.2em;
-          color:var(--gold,#d4a843);margin:0.5rem 0;"></div>
-        <div style="font-size:0.75rem;color:var(--text-muted,#a0aec0);margin-bottom:1rem;">
+          color:var(--gold);margin:0.5rem 0;"></div>
+        <div style="font-size:0.75rem;color:var(--text-muted,#607168);margin-bottom:1rem;">
           Valid for 24 hours
         </div>
         <button id="share-profile-copy" class="btn btn-gold" style="width:100%;margin-bottom:0.5rem;">
-          📋 Copy Code
+          Copy Code
         </button>
         <button id="share-profile-close" class="btn btn-ghost" style="width:100%;">Close</button>
       </div>`;
@@ -878,8 +866,8 @@ async function openShareProfileModal() {
     copyBtn.onclick = async () => {
       try { await navigator.clipboard.writeText(code); }
       catch { prompt('Profile code:', code); return; }
-      copyBtn.textContent = '✅ Copied!';
-      setTimeout(() => { copyBtn.textContent = '📋 Copy Code'; }, 2000);
+      copyBtn.textContent = 'Copied!';
+      setTimeout(() => { copyBtn.textContent = 'Copy Code'; }, 2000);
     };
   } catch (err) {
     codeEl.textContent   = '–';
@@ -981,7 +969,7 @@ function _copyShareCode() {
   const code = document.getElementById('share-code-value').textContent;
   navigator.clipboard.writeText(code).then(() => {
     const btn = document.querySelector('#modal-share-players .btn-outline');
-    if (btn) { btn.textContent = '✅ Copied!'; setTimeout(() => { btn.textContent = '📋 Copy Code'; }, 2000); }
+    if (btn) { btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = 'Copy Code'; }, 2000); }
   }).catch(() => {});
 }
 
@@ -1047,7 +1035,7 @@ async function _fetchImportCode() {
           <span style="font-weight:700;font-size:0.95rem;">${p.name}</span>
           ${p.handicapIndex != null ? `<span style="font-size:0.82rem;opacity:0.6;margin-left:0.4rem;">HCP ${p.handicapIndex}</span>` : ''}
           ${p.homeCourse ? `<br><span style="font-size:0.82rem;opacity:0.55;">${p.homeCourse}</span>` : ''}
-          ${isDupe ? `<br><span style="font-size:0.8rem;color:#f6ad55;">⚠️ Already in your list</span>` : ''}
+          ${isDupe ? `<br><span style="font-size:0.8rem;color:#f6ad55;">Already in your list</span>` : ''}
         </span>
       </label>`;
     listEl.appendChild(div);
@@ -1127,8 +1115,8 @@ async function _importSelectedPlayers() {
   document.getElementById('modal-import-players').classList.remove('open');
 
   const msg = imported > 0
-    ? `✅ Imported ${imported} player${imported > 1 ? 's' : ''}${skipped ? ` (${skipped} skipped)` : ''}.`
-    : '⚠️ No players were imported.';
+    ? `Imported ${imported} player${imported > 1 ? 's' : ''}${skipped ? ` (${skipped} skipped)` : ''}.`
+    : 'No players were imported.';
   const _t = document.createElement('div');
   _t.textContent = msg;
   _t.style.cssText = 'position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:var(--green);color:#fff;padding:0.65rem 1.25rem;border-radius:20px;font-weight:800;font-size:0.9rem;z-index:9999;pointer-events:none;white-space:nowrap;';
@@ -1191,7 +1179,7 @@ async function openSwapFriendCodesModal() {
       if (theirCode.length !== 5) return;
       const myLocal = _cfProfileLoad();
       if (!myLocal?.id) {
-        if (statusEl) statusEl.textContent = '⚠️ No local profile — try again in a moment.';
+        if (statusEl) statusEl.textContent = 'No local profile — try again in a moment.';
         return;
       }
       submitBtn.disabled = true;
@@ -1205,12 +1193,12 @@ async function openSwapFriendCodesModal() {
         if (!result?.them) throw new Error('Friend profile not found on server');
         await _addFriendFromCFProfile(result.them);
         await renderFriendsList();
-        if (statusEl) statusEl.textContent = `✅ Added: ${result.them.name}`;
+        if (statusEl) statusEl.textContent = `Added: ${result.them.name}`;
         submitBtn.textContent = '✓ Done';
         input.value = '';
         setTimeout(() => modal.classList.remove('open'), 1200);
       } catch (e) {
-        if (statusEl) statusEl.textContent = `⚠️ ${e.message || 'Code not found or expired'}`;
+        if (statusEl) statusEl.textContent = `${e.message || 'Code not found or expired'}`;
         submitBtn.disabled = false;
         submitBtn.textContent = 'Add Friend';
       }
@@ -1242,7 +1230,7 @@ async function openSwapFriendCodesModal() {
             if (fresh.alias && yourAlias) yourAlias.textContent = `Your alias: ${fresh.alias}`;
           } else {
             if (yourCodeEl) yourCodeEl.textContent = '—';
-            if (statusEl) statusEl.textContent = '⚠️ Could not create profile.';
+            if (statusEl) statusEl.textContent = 'Could not create profile.';
           }
         } else {
           if (yourCodeEl) yourCodeEl.textContent = '—';
@@ -1251,7 +1239,7 @@ async function openSwapFriendCodesModal() {
       }
     } else {
       if (yourCodeEl) yourCodeEl.textContent = '—';
-      if (statusEl) statusEl.textContent = '⚠️ Set up your profile first.';
+      if (statusEl) statusEl.textContent = 'Set up your profile first.';
     }
   } catch (e) {
     if (yourCodeEl) yourCodeEl.textContent = '—';
@@ -1270,18 +1258,18 @@ function openAddFriendByCodeModal() {
     modal.className = 'modal-overlay';
     modal.innerHTML = `
       <div class="modal-box" style="max-width:320px;padding:1.5rem;text-align:center;">
-        <h3 style="margin:0 0 0.25rem;font-size:1.1rem;">➕ Add Friend by Code</h3>
-        <p style="color:var(--text-muted,#a0aec0);font-size:0.85rem;margin:0 0 1rem;line-height:1.5;">
+        <h3 style="margin:0 0 0.25rem;font-size:1.1rem;">Add Friend by Code</h3>
+        <p style="color:var(--text-muted,#607168);font-size:0.85rem;margin:0 0 1rem;line-height:1.5;">
           Ask your friend to share their profile code and enter it here
         </p>
         <input id="friend-code-input" maxlength="6" autocomplete="off" spellcheck="false"
           placeholder="e.g. X7K2AB"
           style="display:block;width:100%;background:var(--surface2,#243045);
-            border:1px solid var(--gold-border,rgba(212,168,67,0.35));
+            border:1px solid var(--gold-border,rgba(6,122,69,0.35));
             color:var(--text,#f0f4f8);border-radius:0.5rem;padding:0.65rem 0.75rem;
             font-size:1.4rem;font-weight:700;letter-spacing:0.2em;text-align:center;
             text-transform:uppercase;margin-bottom:0.75rem;outline:none;">
-        <div id="friend-code-status" style="font-size:0.82rem;color:var(--text-muted,#a0aec0);
+        <div id="friend-code-status" style="font-size:0.82rem;color:var(--text-muted,#607168);
           min-height:1.2em;margin-bottom:0.75rem;"></div>
         <div style="display:flex;gap:0.5rem;">
           <button id="friend-code-btn" class="btn btn-gold" style="flex:1;" disabled>Add Friend</button>
@@ -1321,7 +1309,7 @@ function openAddFriendByCodeModal() {
           source:      'code-share',
         });
         allFriends = await friendsLoad(currentUser?.id ?? null);
-        status.textContent = `✅ Added: ${profile.name}`;
+        status.textContent = `Added: ${profile.name}`;
         modal.classList.remove('open');
       } catch (err) {
         status.textContent = '❌ ' + (err.message ?? 'Code not found or expired');
@@ -1453,7 +1441,7 @@ async function _syncCloudFriends() {
     allFriends = await friendsLoad(currentUser?.id ?? null);
   }
   if (added.length) {
-    _cloudToast(`✅ Friend added: ${added.join(', ')}`);
+    _cloudToast(`Friend added: ${added.join(', ')}`);
     if (document.getElementById('screen-friends')?.classList.contains('active')) renderFriendsList().catch(() => {});
   }
 }
@@ -1623,7 +1611,7 @@ async function openInviteConfirm(code, { fromLink = false, statusEl = null } = {
       await _upsertCloudFriend(res.friend);
       allFriends = await friendsLoad(currentUser?.id ?? null);
       close();
-      _cloudToast(res.alreadyConnected ? `You're already connected with ${res.friend.displayName}` : `✅ You're now connected with ${res.friend.displayName}`);
+      _cloudToast(res.alreadyConnected ? `You're already connected with ${res.friend.displayName}` : `You're now connected with ${res.friend.displayName}`);
       document.getElementById('modal-friend-invite')?.classList.remove('open');
       if (document.getElementById('screen-friends')?.classList.contains('active')) renderFriendsList().catch(() => {});
     } catch (e) {
@@ -1679,10 +1667,10 @@ function refreshTournamentUI() {
   if (s.active) {
     // Halo the button
     if (btnWrap) {
-      btnWrap.style.border = '1.5px solid var(--gold,#d4a843)';
-      btnWrap.style.background = 'rgba(212,168,67,0.1)';
+      btnWrap.style.border = '1.5px solid var(--gold)';
+      btnWrap.style.background = 'rgba(6,122,69,0.1)';
     }
-    if (btnLabel) btnLabel.style.color = 'var(--gold,#d4a843)';
+    if (btnLabel) btnLabel.style.color = 'var(--gold)';
 
     // Status line under label
     if (statusLine) {
@@ -1691,15 +1679,15 @@ function refreshTournamentUI() {
       statusLine.style.display = '';
       if (isError) {
         statusLine.textContent = 'Code error — tap to retry';
-        statusLine.style.color = 'var(--muted,#6b7280)';
+        statusLine.style.color = 'var(--muted,#607168)';
         if (btnWrap) btnWrap.onclick = () => _tournRetryCode();
       } else if (hasRealCode) {
         statusLine.textContent = `${s.rounds} round${s.rounds !== 1 ? 's' : ''} · ${s.sameClub ? 'Same club' : 'Multi-club'}`;
-        statusLine.style.color = 'var(--gold,#d4a843)';
+        statusLine.style.color = 'var(--gold)';
         if (btnWrap) btnWrap.onclick = toggleTournamentMode;
       } else {
         statusLine.textContent = 'Generating code…';
-        statusLine.style.color = 'var(--muted,#6b7280)';
+        statusLine.style.color = 'var(--muted,#607168)';
         if (btnWrap) btnWrap.onclick = toggleTournamentMode;
       }
     }
@@ -1757,7 +1745,7 @@ function _showTournamentSetupModal() {
 
   const render = () => {
     overlay.innerHTML = `
-      <div style="background:var(--surface,#1e2a3a);border:1.5px solid rgba(212,168,67,0.4);
+      <div style="background:var(--surface,#1e2a3a);border:1.5px solid rgba(6,122,69,0.4);
         border-radius:0.85rem;padding:1.5rem;max-width:320px;width:100%;">
         <div style="display:flex;align-items:center;gap:0.6rem;margin-bottom:1rem;">
           <span style="font-size:1.5rem;">🏆</span>
@@ -1769,10 +1757,10 @@ function _showTournamentSetupModal() {
             text-transform:uppercase;margin-bottom:0.5rem;">Number of Rounds</div>
           <div style="display:flex;align-items:center;gap:0.5rem;">
             <button id="tp-rounds-dec" style="width:36px;height:36px;border-radius:50%;
-              background:var(--surface2,#273447);border:1px solid var(--border,#374151);
+              background:var(--surface2,#e5f6eb);border:1px solid var(--border,#374151);
               color:var(--text);font-size:1.2rem;font-weight:700;cursor:pointer;line-height:1;">−</button>
             <button id="tp-rounds-inc" style="width:36px;height:36px;border-radius:50%;
-              background:var(--surface2,#273447);border:1px solid var(--border,#374151);
+              background:var(--surface2,#e5f6eb);border:1px solid var(--border,#374151);
               color:var(--text);font-size:1.2rem;font-weight:700;cursor:pointer;line-height:1;">+</button>
             <span id="tp-rounds-val" style="font-size:1.6rem;font-weight:900;color:var(--text);
               min-width:2ch;text-align:center;margin-left:0.25rem;">${pendingRounds}</span>
@@ -1786,11 +1774,11 @@ function _showTournamentSetupModal() {
           <div style="display:flex;flex-direction:column;gap:0.4rem;">
             <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;
               padding:0.55rem 0.75rem;border-radius:0.5rem;
-              background:${pendingSameClub ? 'rgba(212,168,67,0.12)' : 'var(--surface2,#273447)'};
-              border:1.5px solid ${pendingSameClub ? 'rgba(212,168,67,0.5)' : 'var(--border,#374151)'};
+              background:${pendingSameClub ? 'rgba(6,122,69,0.12)' : 'var(--surface2,#e5f6eb)'};
+              border:1.5px solid ${pendingSameClub ? 'rgba(6,122,69,0.5)' : 'var(--border,#374151)'};
               transition:all 0.15s;">
               <input type="radio" name="tp-venue" id="tp-same" value="same" ${pendingSameClub ? 'checked' : ''}
-                style="accent-color:var(--gold,#d4a843);">
+                style="accent-color:var(--gold);">
               <div>
                 <div style="font-weight:700;font-size:0.9rem;color:var(--text);">Same Club</div>
                 <div style="font-size:0.75rem;color:var(--muted);">Players carry over automatically</div>
@@ -1798,11 +1786,11 @@ function _showTournamentSetupModal() {
             </label>
             <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;
               padding:0.55rem 0.75rem;border-radius:0.5rem;
-              background:${!pendingSameClub ? 'rgba(212,168,67,0.12)' : 'var(--surface2,#273447)'};
-              border:1.5px solid ${!pendingSameClub ? 'rgba(212,168,67,0.5)' : 'var(--border,#374151)'};
+              background:${!pendingSameClub ? 'rgba(6,122,69,0.12)' : 'var(--surface2,#e5f6eb)'};
+              border:1.5px solid ${!pendingSameClub ? 'rgba(6,122,69,0.5)' : 'var(--border,#374151)'};
               transition:all 0.15s;">
               <input type="radio" name="tp-venue" id="tp-multi" value="multi" ${!pendingSameClub ? 'checked' : ''}
-                style="accent-color:var(--gold,#d4a843);">
+                style="accent-color:var(--gold);">
               <div>
                 <div style="font-weight:700;font-size:0.9rem;color:var(--text);">Multi-Club Tour</div>
                 <div style="font-size:0.75rem;color:var(--muted);">Choose a different course each round</div>
@@ -1824,8 +1812,8 @@ function _showTournamentSetupModal() {
             ].map(opt => `
               <label style="display:flex;align-items:center;justify-content:center;gap:0.4rem;
                 cursor:pointer;padding:0.5rem 0.4rem;border-radius:0.5rem;text-align:center;
-                background:${pendingTtlHours === opt.hours ? 'rgba(212,168,67,0.15)' : 'var(--surface2,#273447)'};
-                border:1.5px solid ${pendingTtlHours === opt.hours ? 'rgba(212,168,67,0.6)' : 'var(--border,#374151)'};
+                background:${pendingTtlHours === opt.hours ? 'rgba(6,122,69,0.15)' : 'var(--surface2,#e5f6eb)'};
+                border:1.5px solid ${pendingTtlHours === opt.hours ? 'rgba(6,122,69,0.6)' : 'var(--border,#374151)'};
                 transition:all 0.15s;">
                 <input type="radio" name="tp-ttl" value="${opt.hours}" ${pendingTtlHours === opt.hours ? 'checked' : ''}
                   style="display:none;">
@@ -1977,16 +1965,16 @@ function tournNewRound() {
     z-index:9999;display:flex;align-items:center;justify-content:center;padding:1rem;`;
   const goesToCourse = !s.sameClub; // multi-club: pick course; same club: skip to players
   notice.innerHTML = `
-    <div style="background:var(--surface,#1e2a3a);border:1px solid rgba(212,168,67,0.4);
+    <div style="background:var(--surface,#1e2a3a);border:1px solid rgba(6,122,69,0.4);
       border-radius:0.75rem;padding:1.5rem;max-width:320px;text-align:center;">
       <div style="font-size:2rem;margin-bottom:0.5rem;">🏆</div>
       <div style="font-weight:800;font-size:1.1rem;margin-bottom:0.4rem;color:var(--text);">
         Starting Round ${next} of ${s.rounds}
       </div>
-      <div style="font-size:0.85rem;color:var(--muted,#6b7280);margin-bottom:0.25rem;line-height:1.5;">
-        Tournament code <strong style="color:var(--gold,#d4a843);letter-spacing:0.1em;">${s.code}</strong> stays the same.
+      <div style="font-size:0.85rem;color:var(--muted,#607168);margin-bottom:0.25rem;line-height:1.5;">
+        Tournament code <strong style="color:var(--gold);letter-spacing:0.1em;">${s.code}</strong> stays the same.
       </div>
-      <div style="font-size:0.82rem;color:var(--muted,#6b7280);margin-bottom:1.1rem;line-height:1.5;">
+      <div style="font-size:0.82rem;color:var(--muted,#607168);margin-bottom:1.1rem;line-height:1.5;">
         ${goesToCourse ? 'Choose the course for this round.' : 'Players carry straight over — check the list on the next screen.'}
       </div>
       <div style="display:flex;gap:0.5rem;">
@@ -2187,7 +2175,6 @@ const cwiz = {
 
 let fpCallback    = null;
 let historyFilter = 'all';
-let theme = localStorage.getItem('lb-theme') || localStorage.getItem('lb_theme') || 'light';
 
 // ================================================================
 // UTILITIES
@@ -2527,84 +2514,24 @@ function toInitials(fullName) {
 }
 
 
-function applyTheme(t) {
-  theme = t;
-  if (t === 'light') document.documentElement.classList.add('light');
-  else               document.documentElement.classList.remove('light');
-  try { localStorage.setItem('lb-theme', t); localStorage.setItem('lb_theme', t); } catch {}
-  // Highlight the active theme button
-  const lightBtn = document.getElementById('btn-theme-light');
-  const darkBtn  = document.getElementById('btn-theme-dark');
-  if (lightBtn) {
-    lightBtn.style.background   = t === 'light' ? 'var(--gold)' : '';
-    lightBtn.style.color        = t === 'light' ? '#000'        : '';
-    lightBtn.style.borderColor  = t === 'light' ? 'var(--gold)' : '';
-  }
-  if (darkBtn) {
-    darkBtn.style.background   = t === 'dark' ? 'var(--gold)' : '';
-    darkBtn.style.color        = t === 'dark' ? '#000'        : '';
-    darkBtn.style.borderColor  = t === 'dark' ? 'var(--gold)' : '';
-  }
+// Flag-and-rising-bars mark. Pass dark=true for use on white surfaces.
+function logoSvg(size, dark = false) {
+  const pole = dark ? '#07351f' : '#fff', flag = dark ? '#067a45' : '#d9ff62', base = dark ? '#6f927d' : '#8fe3b4';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" stroke-width="4" stroke-linecap="round" aria-hidden="true">
+    <path d="M18 54V10" stroke="${pole}"/><path d="M18 11l27 8-27 9z" fill="${flag}"/>
+    <path d="M12 54h40" stroke="${base}"/><path d="M34 54V43M43 54V37M52 54V31" stroke="${flag}"/></svg>`;
 }
 
-// ================================================================
-// PENCIL LOGO SVG
-// ================================================================
-const PENCIL_SVG = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 60" width="100%" style="max-width:280px;display:block;">
-  <polygon points="8,30 32,18 32,42" fill="#c8956a"/>
-  <polygon points="8,30 22,24 22,36" fill="#4a4a4a"/>
-  <polygon points="8,30 18,26 16,28" fill="#8a8a8a" opacity="0.6"/>
-  <rect x="32" y="18" width="230" height="24" fill="#1a3a2a"/>
-  <rect x="32" y="18" width="230" height="4" fill="#2a5a40" opacity="0.6"/>
-  <rect x="32" y="38" width="230" height="4" fill="#0e1f16" opacity="0.5"/>
-  <rect x="262" y="16" width="18" height="28" fill="#c8a020"/>
-  <line x1="262" y1="22" x2="280" y2="22" stroke="#8a6010" stroke-width="1"/>
-  <line x1="262" y1="27" x2="280" y2="27" stroke="#f0c040" stroke-width="0.75" opacity="0.6"/>
-  <line x1="262" y1="32" x2="280" y2="32" stroke="#8a6010" stroke-width="1"/>
-  <line x1="262" y1="38" x2="280" y2="38" stroke="#f0c040" stroke-width="0.75" opacity="0.6"/>
-  <rect x="280" y="18" width="32" height="24" rx="3" ry="3" fill="#e8e0d8"/>
-  <rect x="280" y="18" width="32" height="5" rx="2" fill="#f5f0ec"/>
-  <rect x="280" y="37" width="32" height="5" rx="2" fill="#c8c0b8"/>
-  <text x="147" y="30" font-family="Arial Narrow, Arial, sans-serif" font-size="15"
-    font-weight="700" letter-spacing="3.5" fill="#d4a843"
-    text-anchor="middle" dominant-baseline="middle">LEADERBOARD</text>
-  <line x1="32" y1="21" x2="262" y2="21" stroke="white" stroke-width="0.75" opacity="0.08"/>
-</svg>`;
-
-const PENCIL_SVG_MINI = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 60" style="width:330px;height:auto;display:block;">
-  <polygon points="8,30 32,18 32,42" fill="#c8956a"/>
-  <polygon points="8,30 22,24 22,36" fill="#4a4a4a"/>
-  <polygon points="8,30 18,26 16,28" fill="#8a8a8a" opacity="0.6"/>
-  <rect x="32" y="18" width="230" height="24" fill="#1a3a2a"/>
-  <rect x="32" y="18" width="230" height="4" fill="#2a5a40" opacity="0.6"/>
-  <rect x="32" y="38" width="230" height="4" fill="#0e1f16" opacity="0.5"/>
-  <rect x="262" y="16" width="18" height="28" fill="#c8a020"/>
-  <line x1="262" y1="22" x2="280" y2="22" stroke="#8a6010" stroke-width="1"/>
-  <line x1="262" y1="27" x2="280" y2="27" stroke="#f0c040" stroke-width="0.75" opacity="0.6"/>
-  <line x1="262" y1="32" x2="280" y2="32" stroke="#8a6010" stroke-width="1"/>
-  <line x1="262" y1="38" x2="280" y2="38" stroke="#f0c040" stroke-width="0.75" opacity="0.6"/>
-  <rect x="280" y="18" width="32" height="24" rx="3" ry="3" fill="#e8e0d8"/>
-  <rect x="280" y="18" width="32" height="5" rx="2" fill="#f5f0ec"/>
-  <rect x="280" y="37" width="32" height="5" rx="2" fill="#c8c0b8"/>
-  <text x="147" y="30" font-family="Arial Narrow, Arial, sans-serif" font-size="15"
-    font-weight="700" letter-spacing="3.5" fill="#d4a843"
-    text-anchor="middle" dominant-baseline="middle">LEADERBOARD</text>
-  <line x1="32" y1="21" x2="262" y2="21" stroke="white" stroke-width="0.75" opacity="0.08"/>
-</svg>`;
-
 function renderLogos() {
-  document.querySelectorAll('.logo-wrap').forEach(el => { el.innerHTML = PENCIL_SVG; });
-  const mini = document.getElementById('game-logo-mini');
-  if (mini) mini.innerHTML = PENCIL_SVG_MINI;
+  document.querySelectorAll('[data-logo]').forEach(el => {
+    if (!el.firstElementChild) el.innerHTML = logoSvg(parseInt(el.dataset.logo, 10) || 48, el.dataset.logoDark != null);
+  });
 }
 
 // ================================================================
 // BOOT
 // ================================================================
 async function boot() {
-  applyTheme(theme);
   renderLogos();
   // Check for a newer deployment in the background — shows toast if found
   checkForUpdate();
@@ -2730,9 +2657,9 @@ async function onSignedIn(user) {
       banner.id = 'idb-warning-banner';
       banner.style.cssText = `position:fixed;top:0;left:0;right:0;z-index:99999;
         background:#b45309;color:#fff;padding:0.5rem 1rem;text-align:center;
-        font-family:'Plus Jakarta Sans',sans-serif;font-size:0.85rem;font-weight:700;
+        font-family:var(--font-ui);font-size:0.85rem;font-weight:700;
         letter-spacing:0.03em;line-height:1.4;`;
-      banner.innerHTML = `⚠️ Local storage unavailable — scores will only save if connected.
+      banner.innerHTML = `Local storage unavailable — scores will only save if connected.
         <span onclick="this.parentElement.remove()" 
           style="margin-left:0.75rem;cursor:pointer;opacity:0.7;">✕</span>`;
       document.body.prepend(banner);
@@ -2842,7 +2769,7 @@ async function onSignedIn(user) {
                 _heroSub.textContent = [_myName, currentProfile?.hcp != null ? `HCP ${fmtHandicap(currentProfile.hcp)}` : ''].filter(Boolean).join(' · ');
               }
               const toast = document.createElement('div');
-              toast.textContent = `✅ Handicap index updated to ${newVal.toFixed(1)}`;
+              toast.textContent = `Handicap index updated to ${newVal.toFixed(1)}`;
               toast.style.cssText = 'position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:var(--green,#22c55e);color:#fff;padding:0.65rem 1.25rem;border-radius:20px;font-weight:800;font-size:0.9rem;z-index:11000;pointer-events:none;white-space:nowrap;';
               document.body.appendChild(toast);
               setTimeout(() => toast.remove(), 2800);
@@ -2881,7 +2808,7 @@ async function onSignedIn(user) {
           allFriends = await friendsLoad(user.id);
           const names = friends.map(f => f.name).join(', ');
           const t = document.createElement('div');
-          t.textContent = `✅ Friend added: ${names}`;
+          t.textContent = `Friend added: ${names}`;
           t.style.cssText = 'position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:var(--green);color:#fff;padding:0.65rem 1.25rem;border-radius:20px;font-weight:800;font-size:0.9rem;z-index:9999;pointer-events:none;white-space:nowrap;';
           document.body.appendChild(t);
           setTimeout(() => t.remove(), 2800);
@@ -2901,7 +2828,7 @@ async function onSignedIn(user) {
           if (add) {
             await _addFriendFromCFProfile(profile);
             const t = document.createElement('div');
-            t.textContent = `✅ Added: ${profile.name}`;
+            t.textContent = `Added: ${profile.name}`;
             t.style.cssText = 'position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:var(--green);color:#fff;padding:0.65rem 1.25rem;border-radius:20px;font-weight:800;font-size:0.9rem;z-index:9999;pointer-events:none;white-space:nowrap;';
             document.body.appendChild(t);
             setTimeout(() => t.remove(), 2800);
@@ -3045,11 +2972,13 @@ function _setNoProfileHint() {
 async function loadHomeStatsAndActive(myName) {
   const roundsEl = document.getElementById('home-stat-rounds');
   const bestEl   = document.getElementById('home-stat-best');
+  const profRounds = document.getElementById('profile-stat-rounds'), profBest = document.getElementById('profile-stat-best');
 
   // Best score / rounds played
   try {
     const rounds = await roundsLoadHistory(currentUser.id);
     if (roundsEl) roundsEl.textContent = String(rounds.length);
+    if (profRounds) profRounds.textContent = String(rounds.length);
 
     let best = null;
     rounds.forEach(r => {
@@ -3060,6 +2989,7 @@ async function loadHomeStatsAndActive(myName) {
       if (mine && (best === null || mine.score > best)) best = mine.score;
     });
     if (bestEl) bestEl.textContent = best != null ? `${best} pts` : '--';
+    if (profBest) profBest.textContent = best != null ? `${best} pts` : '--';
   } catch {
     if (roundsEl) roundsEl.textContent = '--';
     if (bestEl) bestEl.textContent = '--';
@@ -3330,9 +3260,10 @@ function _hcpcRender() {
   document.getElementById('hcpc-course-hcp').textContent  = res ? _hcpcFmtWhole(Math.round(res.course)) : '--';
   document.getElementById('hcpc-playing-hcp').textContent = res ? _hcpcFmtWhole(_hcpcPlaying(res)) : '--';
   document.getElementById('hcpc-note').textContent =
-    !course ? 'Choose a course to use its slope and rating.'
-    : (tee && !(tee.courseRating && tee.slopeRating)) ? 'This tee has no slope or rating, so the index is used.'
-    : '';
+    !res ? 'Enter a handicap index and choose a course.'
+    : !course ? 'Choose a course to use its slope and rating.'
+    : res.source === 'index' ? `This tee has no slope or rating, so the index is used. We then take ${_hcpc.pct}% and round to the nearest whole number.`
+    : `Index adjusted for the slope and rating of the tees, then ${_hcpc.pct}% taken and rounded to the nearest whole number.`;
 
   if (document.getElementById('modal-hcpc-friends')?.classList.contains('open')) _hcpcRenderFriends();
 }
@@ -3861,10 +3792,10 @@ function renderSIPreview(course, teeIdx) {
   const parSlice = tee.par.slice(offset, offset + count);
   grid.innerHTML = siSlice.map((si, i) => `
     <div style="background:var(--surface2);border-radius:3px;padding:4px 2px;text-align:center;">
-      <div style="display:flex;justify-content:space-between;font-family:'Plus Jakarta Sans',sans-serif;font-weight:400;font-size:0.96rem;color:var(--muted2);line-height:1;">
+      <div style="display:flex;justify-content:space-between;font-family:var(--font-ui);font-weight:400;font-size:0.96rem;color:var(--muted2);line-height:1;">
         <span>${offset+i+1}</span><span>SI ${si}</span>
       </div>
-      <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:400;font-size:1.4rem;color:var(--white);line-height:1.3;">Par ${parSlice[i]}</div>
+      <div style="font-family:var(--font-ui);font-weight:400;font-size:1.4rem;color:var(--white);line-height:1.3;">Par ${parSlice[i]}</div>
     </div>`).join('');
   show('setup-si-preview');
 }
@@ -3968,7 +3899,7 @@ function saveSetupInPlace(screenId) {
   const btn = document.getElementById(btnMap[screenId]);
   if (btn) {
     const orig = btn.innerHTML;
-    btn.innerHTML = '✅ Saved!';
+    btn.innerHTML = 'Saved!';
     btn.style.background = 'var(--green)';
     btn.disabled = true;
     setTimeout(() => {
@@ -4091,12 +4022,12 @@ function renderSetupPlayerList() {
       const dSrc = p._draftSrc ?? (p.hcpSource ?? 'course');
       const dv   = playerHcpValues(p, dTee);
       const pc = (on) => on
-        ? 'border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(212,160,23,0.1);'
+        ? 'border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(6,122,69,0.1);'
         : 'border:1px solid var(--border);color:var(--muted);font-weight:600;background:transparent;';
       const tp = _teesAvail.map((t, ti) => `<button class="sc-tee" data-ti="${ti}"
-        style="${pc(dTee === ti)}font-family:'Plus Jakarta Sans',sans-serif;font-size:0.8rem;padding:0.4rem 0.7rem;border-radius:999px;cursor:pointer;">${_teeDot(t.name)}${_esc(t.name)}</button>`).join('');
+        style="${pc(dTee === ti)}font-family:var(--font-ui);font-size:0.8rem;padding:0.4rem 0.7rem;border-radius:999px;cursor:pointer;">${_teeDot(t.name)}${_esc(t.name)}</button>`).join('');
       const sp = (label, key) => `<button class="sc-src" data-key="${key}"
-        style="${pc(dSrc === key)}font-family:'Plus Jakarta Sans',sans-serif;padding:0.35rem 0;border-radius:10px;cursor:pointer;flex:1;display:flex;flex-direction:column;align-items:center;line-height:1.2;">
+        style="${pc(dSrc === key)}font-family:var(--font-ui);padding:0.35rem 0;border-radius:10px;cursor:pointer;flex:1;display:flex;flex-direction:column;align-items:center;line-height:1.2;">
         <span style="font-size:0.6rem;letter-spacing:0.06em;text-transform:uppercase;">${label}</span>
         <span style="font-size:1.2rem;font-variant-numeric:tabular-nums;">${fmtHandicap(dv[key])}</span></button>`;
       const lbl = 'font-size:0.6rem;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);margin-bottom:0.3rem;';
@@ -4107,17 +4038,17 @@ function renderSetupPlayerList() {
         <div style="${lbl}">Play off</div>
         <div style="display:flex;gap:0.5rem;">${sp('Index','index')}${sp('Course','course')}</div>
         <div style="display:flex;gap:0.5rem;margin-top:0.9rem;">
-          <button class="sc-cancel" style="flex:1;padding:0.7rem;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-weight:700;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">Cancel</button>
-          <button class="sc-confirm" style="flex:1.4;padding:0.7rem;border-radius:10px;border:none;background:var(--green);color:#fff;font-weight:800;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">✓ Confirm</button>
+          <button class="sc-cancel" style="flex:1;padding:0.7rem;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-weight:700;font-size:1rem;cursor:pointer;font-family:var(--font-ui);">Cancel</button>
+          <button class="sc-confirm" style="flex:1.4;padding:0.7rem;border-radius:10px;border:none;background:var(--green);color:#fff;font-weight:800;font-size:1rem;cursor:pointer;font-family:var(--font-ui);">✓ Confirm</button>
         </div></div>`;
     }
 
     const pillStyle = (active) => active
-      ? `border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(212,160,23,0.08);`
+      ? `border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(6,122,69,0.08);`
       : `border:1px solid var(--border);color:var(--muted);font-weight:600;background:transparent;`;
 
     const indexPill  = `<button class="hcp-pill" data-pi="${pi}" data-src="index"
-      style="${pillStyle(source==='index')}font-family:'Plus Jakarta Sans',sans-serif;font-size:0.7rem;
+      style="${pillStyle(source==='index')}font-family:var(--font-ui);font-size:0.7rem;
              padding:0.15rem 0.45rem;border-radius:6px;cursor:pointer;
              display:flex;flex-direction:column;align-items:center;min-width:2.8rem;line-height:1.2;">
         <span style="font-size:0.5rem;letter-spacing:0.06em;text-transform:uppercase;">Index</span>
@@ -4125,7 +4056,7 @@ function renderSetupPlayerList() {
       </button>`;
 
     const coursePill = `<button class="hcp-pill" data-pi="${pi}" data-src="course"
-      style="${pillStyle(source==='course')}font-family:'Plus Jakarta Sans',sans-serif;font-size:0.7rem;
+      style="${pillStyle(source==='course')}font-family:var(--font-ui);font-size:0.7rem;
              padding:0.15rem 0.45rem;border-radius:6px;cursor:pointer;
              display:flex;flex-direction:column;align-items:center;min-width:2.8rem;line-height:1.2;">
         <span style="font-size:0.5rem;letter-spacing:0.06em;text-transform:uppercase;">Course</span>
@@ -4140,7 +4071,7 @@ function renderSetupPlayerList() {
           style="width:1.8rem;height:1.8rem;border-radius:50%;border:1px solid var(--border);
                  background:var(--surface2);font-size:1rem;cursor:pointer;
                  display:flex;align-items:center;justify-content:center;">−</button>
-        <span style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.2rem;font-weight:800;
+        <span style="font-family:var(--font-ui);font-size:1.2rem;font-weight:800;
                      color:var(--gold);min-width:2rem;text-align:center;">${gameHcp}</span>
         <button class="hcp-nudge-btn" data-pi="${pi}" data-dir="1"
           style="width:1.8rem;height:1.8rem;border-radius:50%;border:1px solid var(--border);
@@ -4300,7 +4231,7 @@ document.querySelectorAll('.vv-fit').forEach(el => {
 ['friends-search','fp-search','fp-multi-search','hcpc-friend-search'].forEach(id => {
   const inp = document.getElementById(id);
   if (!inp || inp.parentElement.querySelector('.fs-clear')) return;
-  inp.parentElement.style.position = 'relative';
+  inp.parentElement.style.position = inp.parentElement.classList.contains('fs-pin') ? 'sticky' : 'relative';
   inp.classList.add('fs-input');
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'fs-clear'; b.setAttribute('aria-label', 'Clear search'); b.textContent = '✕';
@@ -4409,7 +4340,7 @@ function openFriendsPickerModal() {
       if (added && !open) {
         const ap = setup.players.find(p => p.profileId === f.profileId);
         return `<div class="fp-row fp-edit pp-card" data-fi="${fi}"
-          style="cursor:pointer;border:2px solid var(--gold);box-shadow:0 0 0 3px rgba(212,160,23,0.28),0 0 18px rgba(212,160,23,0.55);">
+          style="cursor:pointer;border:2px solid var(--gold);box-shadow:0 0 0 3px rgba(6,122,69,0.28),0 0 18px rgba(6,122,69,0.55);">
           <div style="display:flex;align-items:flex-start;gap:4px;margin-bottom:2px;">${dot}
             <div class="pp-name" style="font-size:14px;flex:1;min-width:0;">${_esc(nameStr)}</div></div>
           <div style="margin-top:auto;font-size:0.75rem;font-weight:800;color:var(--gold);">✓ In game
@@ -4428,13 +4359,13 @@ function openFriendsPickerModal() {
       }
 
       const pillCss = (on) => on
-        ? 'border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(212,160,23,0.1);'
+        ? 'border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(6,122,69,0.1);'
         : 'border:1px solid var(--border);color:var(--muted);font-weight:600;background:transparent;';
       const teePills = tees.map((t, ti) => `<button class="fp-tee" data-fi="${fi}" data-ti="${ti}"
-        style="${pillCss(teeOf(f) === ti)}font-family:'Plus Jakarta Sans',sans-serif;font-size:0.8rem;
+        style="${pillCss(teeOf(f) === ti)}font-family:var(--font-ui);font-size:0.8rem;
                padding:0.4rem 0.7rem;border-radius:999px;cursor:pointer;">${_teeDot(t.name)}${_esc(t.name)}</button>`).join('');
       const srcPill = (label, key) => `<button class="fp-pill" data-fi="${fi}" data-key="${key}"
-        style="${pillCss(src === key)}font-family:'Plus Jakarta Sans',sans-serif;padding:0.35rem 0;border-radius:10px;
+        style="${pillCss(src === key)}font-family:var(--font-ui);padding:0.35rem 0;border-radius:10px;
                cursor:pointer;flex:1;display:flex;flex-direction:column;align-items:center;line-height:1.2;">
         <span style="font-size:0.6rem;letter-spacing:0.06em;text-transform:uppercase;">${label}</span>
         <span style="font-size:1.2rem;font-variant-numeric:tabular-nums;">${fmtHandicap(vals[key])}</span></button>`;
@@ -4455,9 +4386,9 @@ function openFriendsPickerModal() {
         <div style="display:flex;gap:0.5rem;">${srcPill('Index','index')}${srcPill('Course','course')}</div>
         ${nudge}
         <div style="display:flex;gap:0.5rem;margin-top:0.9rem;">
-          ${added ? `<button class="fp-remove" data-fi="${fi}" style="flex:1;padding:0.7rem;border-radius:10px;border:1px solid var(--red,#c0392b);background:transparent;color:var(--red,#e0453a);font-weight:700;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">Remove</button>` : ''}
-          <button class="fp-cancel" data-fi="${fi}" style="flex:1;padding:0.7rem;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-weight:700;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">Cancel</button>
-          <button class="fp-add" data-fi="${fi}" style="flex:1.4;padding:0.7rem;border-radius:10px;border:none;background:var(--green);color:#fff;font-weight:800;font-size:1rem;cursor:pointer;font-family:'Plus Jakarta Sans',sans-serif;">${added ? '✓ Update' : '✓ Add'}</button>
+          ${added ? `<button class="fp-remove" data-fi="${fi}" style="flex:1;padding:0.7rem;border-radius:10px;border:1px solid var(--red,#c0392b);background:transparent;color:var(--red,#e0453a);font-weight:700;font-size:1rem;cursor:pointer;font-family:var(--font-ui);">Remove</button>` : ''}
+          <button class="fp-cancel" data-fi="${fi}" style="flex:1;padding:0.7rem;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-weight:700;font-size:1rem;cursor:pointer;font-family:var(--font-ui);">Cancel</button>
+          <button class="fp-add" data-fi="${fi}" style="flex:1.4;padding:0.7rem;border-radius:10px;border:none;background:var(--green);color:#fff;font-weight:800;font-size:1rem;cursor:pointer;font-family:var(--font-ui);">${added ? '✓ Update' : '✓ Add'}</button>
         </div></div>`;
     }).join('') + `</div>`;
 
@@ -4632,15 +4563,15 @@ function _renderHcpPickerRows() {
 
     // Row styling
     row.style.borderColor  = isActive ? 'var(--gold)'               : 'var(--border)';
-    row.style.background   = isActive ? 'rgba(212,168,67,0.1)'      : '';
+    row.style.background   = isActive ? 'rgba(6,122,69,0.1)'      : '';
     row.style.color        = isActive ? 'var(--gold)'               : 'var(--white)';
 
     // Muted labels inside the row
     row.querySelectorAll('[style*="color:var(--muted2)"]').forEach(el => {
-      el.style.color = isActive ? 'rgba(212,168,67,0.7)' : 'var(--muted2)';
+      el.style.color = isActive ? 'rgba(6,122,69,0.7)' : 'var(--muted2)';
     });
     row.querySelectorAll('[style*="color:var(--muted)"]').forEach(el => {
-      el.style.color = isActive ? 'rgba(212,168,67,0.55)' : 'var(--muted)';
+      el.style.color = isActive ? 'rgba(6,122,69,0.55)' : 'var(--muted)';
     });
 
     if (isActive) {
@@ -4736,7 +4667,7 @@ function renderNewPlayerTeeTable() {
     return `
       <div style="display:grid;grid-template-columns:1fr auto;gap:0.3rem 0.5rem;
                   align-items:center;margin-bottom:0.3rem;">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;
+        <div style="font-family:var(--font-ui);font-weight:700;
                     font-size:1rem;color:var(--white);">${t.name}</div>
         <input data-tee="${t.name}" data-type="course" class="np-tee-input"
           type="number" step="1" min="0" max="54" placeholder="--"
@@ -4980,7 +4911,7 @@ document.getElementById('btn-game-confirm-player')?.addEventListener('click', as
       });
     } catch(err) {
       console.error('[guest] Update failed:', err.message);
-      alert('⚠️ Could not update player: ' + err.message);
+      alert('Could not update player: ' + err.message);
     }
     // Restore UI
     const saveGuestEl2 = document.getElementById('game-manual-save-guest');
@@ -5019,7 +4950,7 @@ document.getElementById('btn-game-confirm-player')?.addEventListener('click', as
       }
     } catch (err) {
       console.error('[guest] FAILED:', err.message);
-      alert('⚠️ Could not save guest: ' + err.message);
+      alert('Could not save guest: ' + err.message);
     }
   }
 
@@ -5232,8 +5163,8 @@ async function openCourseQRModal() {
     copyBtn.onclick = async () => {
       try {
         await navigator.clipboard.writeText(qrUrl);
-        copyBtn.textContent = '✅ Copied!';
-        setTimeout(() => { copyBtn.textContent = '📋 Copy course link'; }, 2000);
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => { copyBtn.textContent = 'Copy course link'; }, 2000);
       } catch { prompt('Copy this course link:', qrUrl); }
     };
   }
@@ -5289,7 +5220,7 @@ function importCourseFromCode(raw) {
     populateCourseSelect();
     const teeSel = document.getElementById('setup-tee-select');
     if (teeSel) teeSel.value = String(setup.teeIdx);
-    if (statusEl) { statusEl.textContent = `✅ Selected: ${existing.name}`; statusEl.style.color = 'var(--green,#48bb78)'; }
+    if (statusEl) { statusEl.textContent = `Selected: ${existing.name}`; statusEl.style.color = 'var(--green,#48bb78)'; }
     const inp = document.getElementById('import-course-input');
     if (inp) inp.value = '';
     updateShareQRButtonVisibility();
@@ -5316,7 +5247,7 @@ function importCourseFromCode(raw) {
     populateCourseSelect();
     const teeSel = document.getElementById('setup-tee-select');
     if (teeSel) teeSel.value = '0';
-    if (statusEl) { statusEl.textContent = `✅ Imported: ${data.courseName}`; statusEl.style.color = 'var(--green,#48bb78)'; }
+    if (statusEl) { statusEl.textContent = `Imported: ${data.courseName}`; statusEl.style.color = 'var(--green,#48bb78)'; }
     const inp = document.getElementById('import-course-input');
     if (inp) inp.value = '';
     updateShareQRButtonVisibility();
@@ -5426,8 +5357,8 @@ async function openQRShareModal(competitionRec) {
         } else {
           try {
             await navigator.clipboard.writeText(url);
-            shareBtn.textContent = '✅ Copied!';
-            setTimeout(() => { shareBtn.textContent = '📤 Share join link'; }, 2000);
+            shareBtn.textContent = 'Copied!';
+            setTimeout(() => { shareBtn.textContent = 'Share join link'; }, 2000);
           } catch { prompt('Copy this link:', url); }
         }
       };
@@ -5439,8 +5370,8 @@ async function openQRShareModal(competitionRec) {
       codeBtn.onclick = async () => {
         try {
           await navigator.clipboard.writeText(joinCode);
-          codeBtn.textContent = '✅ Code copied!';
-          setTimeout(() => { codeBtn.textContent = '📋 Copy competition code'; }, 2000);
+          codeBtn.textContent = 'Code copied!';
+          setTimeout(() => { codeBtn.textContent = 'Copy competition code'; }, 2000);
         } catch {
           prompt('Copy this code:', joinCode);
         }
@@ -5465,7 +5396,7 @@ document.getElementById('btn-share-competition-qr')?.addEventListener('click', a
   if (!setup.courseId) return;
 
   const btn = document.getElementById('btn-share-competition-qr');
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Generating…'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Generating…'; }
 
   try {
     // Stable competition UUID for this setup session.
@@ -5505,7 +5436,7 @@ document.getElementById('btn-share-competition-qr')?.addEventListener('click', a
     console.error('[QR] error:', err);
     alert('Could not generate QR code. Please try again.');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '📲 Share Competition QR'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Share Competition QR'; }
   }
 });
 
@@ -5570,7 +5501,7 @@ document.getElementById('modal-qr-share')?.addEventListener('click', e => {
       } else {
         const courseName = payload.course?.name ?? 'this course';
         errorEl.style.display = 'block';
-        errorEl.innerHTML = `⚠️ Course <strong>"${courseName}"</strong> not found on this device.<br><br>Ask the organiser to share the <em>Course Info QR</em> first, then scan that before joining.`;
+        errorEl.innerHTML = `Course <strong>"${courseName}"</strong> not found on this device.<br><br>Ask the organiser to share the <em>Course Info QR</em> first, then scan that before joining.`;
         confirmBtn.style.display = 'none';
       }
     }
@@ -5594,13 +5525,13 @@ document.getElementById('modal-qr-share')?.addEventListener('click', e => {
       ">
         <div style="font-size:3rem">⛳</div>
         <h2 style="font-size:1.4rem; font-weight:700; margin:0">Course saved!</h2>
-        <p style="font-size:1rem; color:var(--text-muted,#a0aec0); margin:0; max-width:280px; line-height:1.5">
+        <p style="font-size:1rem; color:var(--text-muted,#607168); margin:0; max-width:280px; line-height:1.5">
           Now open the <strong>Leaderboard</strong> app from your home screen — the course will be there waiting.
         </p>
         <div style="
-          background:var(--surface,#1a2535); border-radius:1rem;
+          background:var(--surface,#f3f7f4); border-radius:1rem;
           padding:1.25rem 1.5rem; max-width:300px; line-height:1.6;
-          font-size:0.9rem; color:var(--text-muted,#a0aec0);
+          font-size:0.9rem; color:var(--text-muted,#607168);
         ">
           Look for the Leaderboard icon on your home screen and tap it to continue.
         </div>
@@ -5629,7 +5560,7 @@ document.getElementById('modal-qr-share')?.addEventListener('click', e => {
       if (existing) {
         noticeEl.style.display = 'block';
         noticeEl.textContent   = 'This course is already saved on your device.';
-        if (saveBtn) saveBtn.textContent = '✅ Already Saved';
+        if (saveBtn) saveBtn.textContent = 'Already Saved';
       } else {
         noticeEl.style.display = 'none';
         if (saveBtn) saveBtn.textContent = '💾 Save to My Courses';
@@ -5986,7 +5917,7 @@ function renderSetupGroupCards() {
       const isActive = opt.numGroups === selectedNumGroups;
       optionHTML += `<button class="btn b2-group-opt ${isActive ? 'holes-btn active' : 'btn-outline'}"
         data-groups="${opt.numGroups}" data-per="${opt.perGroup}"
-        style="padding:1rem;font-size:1.1rem;font-weight:800;font-family:'Plus Jakarta Sans',sans-serif;">
+        style="padding:1rem;font-size:1.1rem;font-weight:800;font-family:var(--font-ui);">
         ${opt.numGroups} group${opt.numGroups > 1 ? 's' : ''} of ${opt.perGroup}
       </button>`;
     });
@@ -6073,10 +6004,10 @@ function renderSetupGroupCards() {
   if (setup.numGroups > 1 && maxSz - minSz >= 2) {
     const bigN  = sizes.filter(s => s === maxSz).length;
     const smlN  = sizes.filter(s => s === minSz).length;
-    warning = `<div style="background:rgba(212,168,67,0.12);border:1px solid var(--gold-border);
+    warning = `<div style="background:rgba(6,122,69,0.12);border:1px solid var(--gold-border);
       border-radius:var(--radius-sm);padding:0.65rem 0.85rem;margin-bottom:0.75rem;
       font-size:0.95rem;font-weight:700;color:var(--gold);">
-      ⚠️ Groups are uneven — ${bigN} group${bigN>1?'s':''} of ${maxSz} and ${smlN} of ${minSz}.
+      Groups are uneven — ${bigN} group${bigN>1?'s':''} of ${maxSz} and ${smlN} of ${minSz}.
       Consider ${Math.ceil(numPlayers/setup.numGroups)} or ${Math.floor(numPlayers/setup.numGroups)} per group.
     </div>`;
   }
@@ -6100,7 +6031,7 @@ function renderSetupGroupCards() {
       const teamHcp = texasTeamHandicap(idxArr, setup.texasMode ?? 'average', 100);
       texasHcpBadge = `
         <div style="text-align:right;flex-shrink:0;">
-          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
+          <div style="font-family:var(--font-ui);font-weight:800;
                       font-size:1.3rem;color:var(--gold);">${teamHcp}</div>
           <div style="font-size:0.65rem;color:var(--muted);font-weight:700;
                       text-transform:uppercase;letter-spacing:0.05em;">Team HCP</div>
@@ -6129,7 +6060,7 @@ function renderSetupGroupCards() {
                        border-radius:var(--radius-sm);">
                 <span style="font-size:1.1rem;color:var(--muted);">⣿</span>
                 <span class="dot" style="background:${pHex(pi % 8)};flex-shrink:0;"></span>
-                <span style="flex:1;font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</span>
+                <span style="flex:1;font-family:var(--font-ui);font-weight:800;font-size:1.1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</span>
                 ${playerHcpBoxes(p)}
               </div>`;
             }).join('')}
@@ -6190,7 +6121,7 @@ function renderSetupGroupCards() {
             e.dataTransfer.effectAllowed = 'move';
           });
           row.addEventListener('dragend', () => { row.style.opacity = '1'; });
-          row.addEventListener('dragover', e => { e.preventDefault(); row.style.background='rgba(212,168,67,0.15)'; row.style.borderColor='var(--gold-border)'; });
+          row.addEventListener('dragover', e => { e.preventDefault(); row.style.background='rgba(6,122,69,0.15)'; row.style.borderColor='var(--gold-border)'; });
           row.addEventListener('dragleave', () => { row.style.background=''; row.style.borderColor=''; });
           row.addEventListener('drop', e => {
             e.preventDefault(); e.stopPropagation();
@@ -6212,8 +6143,8 @@ function renderSetupGroupCards() {
             container.querySelectorAll(rowSel+','+emptySel).forEach(el => { el.style.background=''; el.style.borderColor=''; });
             const under = document.elementFromPoint(t.clientX, t.clientY);
             const tr = under?.closest(rowSel); const ez = under?.closest(emptySel);
-            if (tr && tr !== srcEl) { tr.style.background='rgba(212,168,67,0.15)'; tr.style.borderColor='var(--gold-border)'; }
-            if (ez) ez.style.background='rgba(212,168,67,0.08)';
+            if (tr && tr !== srcEl) { tr.style.background='rgba(6,122,69,0.15)'; tr.style.borderColor='var(--gold-border)'; }
+            if (ez) ez.style.background='rgba(6,122,69,0.08)';
           }, { passive: false });
           row.addEventListener('touchend', e => {
             if (!ghost) return;
@@ -6227,7 +6158,7 @@ function renderSetupGroupCards() {
           });
         });
         container.querySelectorAll(emptySel).forEach(zone => {
-          zone.addEventListener('dragover', e => { e.preventDefault(); zone.style.background='rgba(212,168,67,0.08)'; });
+          zone.addEventListener('dragover', e => { e.preventDefault(); zone.style.background='rgba(6,122,69,0.08)'; });
           zone.addEventListener('dragleave', () => { zone.style.background=''; });
           zone.addEventListener('drop', e => { e.preventDefault(); zone.style.background=''; self.swapOrMove(e.dataTransfer.getData('text/plain'), null, parseInt(zone.dataset.group)); });
         });
@@ -6255,7 +6186,7 @@ function renderB2GroupCards(groups, namedPlayers) {
                        border-radius:var(--radius-sm);">
                 <span style="font-size:1.1rem;color:var(--muted);">⣿</span>
                 <span class="dot" style="background:${pHex(pi % 8)};flex-shrink:0;"></span>
-                <span style="flex:1;font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</span>
+                <span style="flex:1;font-family:var(--font-ui);font-weight:800;font-size:1.1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</span>
                 ${playerHcpBoxes(p)}
               </div>`;
             }).join('')}
@@ -6358,7 +6289,7 @@ function renderSetupPairGroupCards() {
                        transition:background 0.1s,border-color 0.1s;">
                 <span style="font-size:1.1rem;color:var(--muted);">⣿</span>
                 <div style="flex:1;">
-                  <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
+                  <div style="font-family:var(--font-ui);font-weight:800;
                               font-size:1.1rem;color:var(--gold);">${pair.name}</div>
                   <div style="font-size:0.82rem;color:var(--muted2);">
                     ${p0?.name ?? '?'} · HCP ${fmtHandicap(p0?.hcpIndex ?? 0)} &nbsp;
@@ -6366,7 +6297,7 @@ function renderSetupPairGroupCards() {
                   </div>
                 </div>
                 <div style="text-align:right;flex-shrink:0;">
-                  <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
+                  <div style="font-family:var(--font-ui);font-weight:800;
                               font-size:1.3rem;color:var(--white);">${pairHcp}</div>
                   <div style="font-size:0.65rem;color:var(--muted);font-weight:700;
                               text-transform:uppercase;letter-spacing:0.05em;">Pair HCP</div>
@@ -6419,7 +6350,7 @@ function renderSetupPairGroupCards() {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
       if (row.dataset.uid !== draggingUid) {
-        row.style.background = 'rgba(212,168,67,0.15)';
+        row.style.background = 'rgba(6,122,69,0.15)';
         row.style.borderColor = 'var(--gold-border)';
       }
     });
@@ -6440,7 +6371,7 @@ function renderSetupPairGroupCards() {
   container.querySelectorAll('.spg-empty').forEach(slot => {
     slot.addEventListener('dragover', e => {
       e.preventDefault();
-      slot.style.background = 'rgba(212,168,67,0.08)';
+      slot.style.background = 'rgba(6,122,69,0.08)';
       slot.style.borderColor = 'var(--gold)';
     });
     slot.addEventListener('dragleave', () => {
@@ -6483,11 +6414,11 @@ function renderSetupPairGroupCards() {
       const targetRow  = under?.closest('.spg-pair-row');
       const targetSlot = under?.closest('.spg-empty');
       if (targetRow && targetRow !== touchSrcRow) {
-        targetRow.style.background   = 'rgba(212,168,67,0.15)';
+        targetRow.style.background   = 'rgba(6,122,69,0.15)';
         targetRow.style.borderColor  = 'var(--gold-border)';
       }
       if (targetSlot) {
-        targetSlot.style.background   = 'rgba(212,168,67,0.08)';
+        targetSlot.style.background   = 'rgba(6,122,69,0.08)';
         targetSlot.style.borderColor  = 'var(--gold)';
       }
     }, { passive: false });
@@ -6756,7 +6687,7 @@ function buildSetupReview() {
   const roundOfY = tournActive
     ? `<div style="display:flex;justify-content:space-between;">
          <span style="color:var(--muted2);">Round</span>
-         <span style="color:var(--gold,#d4a843);font-weight:800;">${ts.currentRound} of ${ts.rounds}</span>
+         <span style="color:var(--gold);font-weight:800;">${ts.currentRound} of ${ts.rounds}</span>
        </div>` : '';
 
   // Build course/tee selector HTML for when no course is set (e.g. tournament join)
@@ -6813,7 +6744,7 @@ function buildSetupReview() {
       html += `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);
                             padding:0.65rem 0.85rem;margin-bottom:0.5rem;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem;">
-          <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;color:var(--gold);">
+          <span style="font-family:var(--font-ui);font-weight:800;font-size:1.1rem;color:var(--gold);">
             ${TEXAS_HAT_SMALL} Team ${ti + 1}
           </span>
           <span style="font-size:0.9rem;font-weight:700;color:var(--muted2);">
@@ -6843,7 +6774,7 @@ function buildSetupReview() {
       html += `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);
                             padding:0.65rem 0.85rem;margin-bottom:0.5rem;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem;">
-          <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;color:var(--gold);">
+          <span style="font-family:var(--font-ui);font-weight:800;font-size:1.1rem;color:var(--gold);">
             ${TEXAS_HAT_SMALL} Team ${g}
           </span>
           <span style="font-size:0.9rem;font-weight:700;color:var(--muted2);">Team HCP ${teamHcp}</span>
@@ -6916,7 +6847,7 @@ function buildSetupReview() {
             <!-- Header row: pair name | shots -->
             <div style="display:flex;align-items:baseline;justify-content:space-between;
                         margin-bottom:0.5rem;flex-wrap:wrap;gap:0.25rem;">
-              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;
+              <div style="font-family:var(--font-ui);font-weight:800;font-size:1.1rem;
                           color:var(--gold);">${pair.name}</div>
               ${isSharedBall ? `
                 <span style="font-size:0.9rem;font-weight:800;color:var(--gold);">
@@ -6953,8 +6884,8 @@ function buildSetupReview() {
     html += `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);
                           padding:0.65rem 0.85rem;margin-bottom:0.5rem;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem;">
-        <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;color:var(--gold);">
-          🎯 Group Scramble Team
+        <span style="font-family:var(--font-ui);font-weight:800;font-size:1.1rem;color:var(--gold);">
+          Group Scramble Team
         </span>
         <span style="font-size:0.9rem;font-weight:700;color:var(--muted2);">Team HCP ${gsTeamHcp}</span>
       </div>`;
@@ -7001,7 +6932,7 @@ function buildSetupReview() {
                       padding:0.65rem 0.85rem;margin-bottom:0.5rem;">
             <div style="display:flex;align-items:baseline;justify-content:space-between;
                         margin-bottom:0.5rem;flex-wrap:wrap;gap:0.25rem;">
-              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;
+              <div style="font-family:var(--font-ui);font-weight:800;font-size:1.1rem;
                           color:var(--gold);">${pair.pairName}</div>
               <span style="font-size:0.9rem;font-weight:800;color:var(--gold);">${shotsLabel2}</span>
             </div>
@@ -7241,7 +7172,7 @@ async function teeOff() {
     } catch (err) {
       console.error('[teeOff] tournament branch failed:', err);
       alert('Could not start the round: ' + (err.message || 'Unknown error. Please try again.'));
-      if (btn) { btn.disabled = false; btn.textContent = '⛳ TEE OFF →'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'TEE OFF →'; }
       return;
     }
     // fall through to normal game-start code ↓
@@ -7510,7 +7441,7 @@ async function teeOff() {
           });
           // Push notification — fire and forget
           sendPushToUser(p.profileId, {
-            title: '⛳ Game Invite',
+            title: 'Game Invite',
             body:  `${myName} invited you to play`,
             tag:   `invite-${roundId}`,
             data:  { url: '/' },
@@ -7531,7 +7462,7 @@ async function teeOff() {
           });
           // Push notification — fire and forget
           sendPushToUser(p.profileId, {
-            title: '⛳ Game Invite',
+            title: 'Game Invite',
             body:  `${myName} invited you to play`,
             tag:   `invite-${roundId}`,
             data:  { url: '/' },
@@ -7544,7 +7475,7 @@ async function teeOff() {
   } catch (err) {
     alert('Could not start round: ' + (err.message ?? err));
   } finally {
-    btn.disabled = false; btn.textContent = '⛳ TEE OFF →';
+    btn.disabled = false; btn.textContent = 'TEE OFF →';
   }
 }
 
@@ -7796,286 +7727,324 @@ function enterGameScreen() {
   updateAmendBtn();
 }
 
+// ----------------------------------------------------------------
+// SCORING SCREEN HELPERS
+// ----------------------------------------------------------------
+const _PAIR_MATCH_FMTS = ['betterball', 'csm', 'foursomes', 'greensomes'];
+
+function _is2v2Scramble(gs) { return gs.format === 'texas' && (gs.texasScoringFmt ?? 'stableford') === 'match'; }
+function _isTeamScramble(gs) { return gs.format === 'groupscramble' || (gs.format === 'texas' && !_is2v2Scramble(gs)); }
+function _isPairScored(gs)   { return ['foursomes', 'greensomes'].includes(gs.format) || _is2v2Scramble(gs); }
+function _teamMode(gs)       { return _is2v2Scramble(gs) ? 'match' : (gs.teamScoringMode ?? 'match'); }
+
+// Shortest name that is still unique in the group: "Steve", or "Steve W" when two share a first name.
+function _firstName(gs, i) {
+  const nm = gs.names?.[i] ?? `Player ${i + 1}`;
+  const first = nm.trim().split(' ')[0];
+  const clash = (gs.names ?? []).some((o, k) => k !== i && o?.trim().split(' ')[0] === first);
+  return clash ? shortName(nm) : first;
+}
+function _sideName(gs, side) {
+  const custom = _isPairScored(gs) && gs.names === gameState?.names ? setup.pairs?.[side]?.teamName?.trim() : '';
+  return custom || `${_firstName(gs, side * 2)} & ${_firstName(gs, side * 2 + 1)}`;
+}
+function _listNames(list) {
+  return list.length < 2 ? (list[0] ?? '') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+}
+const _pl = (n, w) => `${n} ${w}${Math.abs(n) === 1 ? '' : 's'}`;
+
+// Where the round stands: { title, sub, side } from any round state.
+function _standing(gs) {
+  const fmt    = gs.format;
+  const played = gs.log?.length ?? 0;
+  const left   = (gs.numHoles ?? 18) - played;
+  const toPlay = left > 0 ? `${_pl(left, 'hole')} to play` : 'All holes played';
+  const thru   = played ? `Through ${_pl(played, 'hole')}` : 'No holes played yet';
+
+  const isMatch = fmt === 'match' || fmt === 'betterball' || fmt === 'csm' || (_isPairScored(gs) && _teamMode(gs) === 'match');
+  if (isMatch) {
+    const ms = gs.matchScore ?? 0, up = Math.abs(ms), side = ms > 0 ? 0 : 1;
+    if (!ms) return { title: 'All square', sub: toPlay };
+    const who  = fmt === 'match' ? _firstName(gs, side) : _sideName(gs, side);
+    const verb = fmt === 'match' ? ' is' : ' are';
+    if (up > left)  return { title: `${who} won ${left ? `${up}&${left}` : `${up} up`}`, sub: toPlay, side };
+    return { title: `${who}${verb} ${up} up`, sub: toPlay, side };
+  }
+  if (_isPairScored(gs)) {
+    const stroke = _teamMode(gs) === 'stroke';
+    const [a, b] = (stroke ? gs.teamNets : gs.teamPts) ?? [0, 0];
+    const unit   = stroke ? 'shot' : 'pt';
+    if (a === b) return { title: played ? `Level on ${a}${stroke ? ' net' : ' pts'}` : 'All level', sub: thru };
+    const side = (stroke ? a < b : a > b) ? 0 : 1;
+    return { title: `${_sideName(gs, side)} lead by ${_pl(Math.abs(a - b), unit)}`, sub: thru, side };
+  }
+  if (fmt === 'best2')        return { title: `Team total ${_pl(gs.groupTotal ?? 0, 'pt')}`, sub: `${thru}, best 2 scores count` };
+  if (_isTeamScramble(gs)) {
+    const gross = fmt === 'texas' && (gs.texasScoringFmt ?? 'stableford') === 'stroke';
+    return { title: `Team total ${gross ? `${gs.grossTotal ?? 0} gross` : _pl(gs.texasPts ?? 0, 'pt')}`, sub: thru };
+  }
+
+  const low    = fmt === 'stroke';
+  const scores = _playerTotals(gs);
+  const unit   = fmt === 'skins' ? 'skin' : low ? 'shot' : 'pt';
+  if (scores.length < 2) return { title: low ? `${scores[0] ?? 0} net` : _pl(scores[0] ?? 0, 'pt'), sub: thru };
+  if (!played) return { title: 'All level', sub: thru };
+  const best    = low ? Math.min(...scores) : Math.max(...scores);
+  const leaders = scores.map((s, i) => (s === best ? i : -1)).filter(i => i >= 0);
+  const bestTxt = low ? `${best} net` : _pl(best, unit);
+  if (leaders.length === scores.length) return { title: `All level on ${bestTxt}`, sub: thru };
+  if (leaders.length > 1) return { title: `${_listNames(leaders.map(i => _firstName(gs, i)))} lead on ${bestTxt}`, sub: thru };
+  const rest = scores.filter((_, i) => i !== leaders[0]);
+  const gap  = Math.abs(best - (low ? Math.min(...rest) : Math.max(...rest)));
+  return { title: `${_firstName(gs, leaders[0])} leads by ${_pl(gap, unit)}`, sub: thru };
+}
+
+// Running total per player, in the unit the format is won by.
+function _playerTotals(gs) {
+  const n = gs.names?.length ?? 0;
+  const src = gs.format === 'skins' ? gs.skins : gs.format === 'itc' ? gs.pts : gs.format === 'split6' ? gs.runningPts : gs.totals;
+  return Array.from({ length: n }, (_, i) => src?.[i] ?? 0);
+}
+
+// What one hole did: "Hole halved", "Steve wins the hole", "Alex wins 3 skins"…
+function _holeOutcome(gs, entry) {
+  if (!entry) return '';
+  const fmt = gs.format;
+  if (fmt === 'skins') return entry.winner == null || entry.winner < 0 ? 'Hole tied, skin carries over' : `${_firstName(gs, entry.winner)} wins ${_pl(entry.potWon, 'skin')}`;
+  if (fmt === 'itc') {
+    if (entry.pointScoredBy != null) return `${_firstName(gs, entry.pointScoredBy)} scores a point`;
+    if (entry.newChair != null)      return `${_firstName(gs, entry.newChair)} takes the chair`;
+    return 'Tied, so the chair is empty';
+  }
+  if (fmt === 'best2') return `${entry.holeB2 ?? 0} team pts on this hole`;
+  if (_isTeamScramble(gs)) {
+    return fmt === 'texas' && (gs.texasScoringFmt ?? 'stableford') === 'stroke' ? `Net ${entry.net} on this hole` : `${_pl(entry.pts ?? 0, 'pt')} on this hole`;
+  }
+  if (_isPairScored(gs) && _teamMode(gs) === 'stableford') {
+    const a = entry.holePtsA ?? 0, b = entry.holePtsB ?? 0;
+    return a === b ? `Level, ${a} pts each` : `${_sideName(gs, a > b ? 0 : 1)} win ${Math.max(a, b)}–${Math.min(a, b)}`;
+  }
+  if (entry.result != null) {
+    if (!entry.result) return 'Hole halved';
+    const side = entry.result > 0 ? 0 : 1;
+    return fmt === 'match' ? `${_firstName(gs, side)} wins the hole` : `${_sideName(gs, side)} win the hole`;
+  }
+  return '';
+}
+
+// ----------------------------------------------------------------
+// ROUND RESULT — one description of a finished round, shared by the
+// round summary, history list and history detail.
+// Returns { label, name, value, unit, rows: [{ name, sub, score, unit, pos, first }] }
+// ----------------------------------------------------------------
+function _roundResult(gs, groups = []) {
+  const fmt = gs.format, log = gs.log ?? [];
+  const isMatch = _isMatchFormat(gs);
+  if (groups.length > 1 && (isMatch || _isPairScored(gs) || _isTeamScramble(gs) || fmt === 'best2')) {
+    return { label: 'Result', name: `${groups.length} groups`, value: '', unit: '', rows: [] };
+  }
+
+  if (isMatch) {
+    const names = fmt === 'match' ? [gs.names[0], gs.names[1]] : [_sideName(gs, 0), _sideName(gs, 1)];
+    const won = [log.filter(e => e.result > 0).length, log.filter(e => e.result < 0).length];
+    const ms = gs.matchScore ?? 0, total = gs.numHoles ?? 18;
+    // The match is won at the first hole where the lead is bigger than the holes left
+    let run = 0, margin = '';
+    for (let i = 0; i < log.length && !margin; i++) {
+      run += Math.sign(log[i].result ?? 0);
+      const left = total - i - 1;
+      if (Math.abs(run) > left && left > 0) margin = `${Math.abs(run)}&${left}`;
+    }
+    const winSide = margin ? (run > 0 ? 0 : 1) : ms > 0 ? 0 : ms < 0 ? 1 : -1;
+    const finished = margin || log.length >= total;
+    const value = margin || (ms ? `${Math.abs(ms)} up` : '');
+    const rows = [0, 1].map(s => ({ name: names[s], sub: `${_pl(won[s], 'hole')} won`, score: s === winSide ? value : '', unit: '', pos: winSide < 0 ? '=' : s === winSide ? 1 : 2, first: s === winSide, side: s }));
+    if (winSide === 1) rows.reverse();
+    return { label: winSide < 0 ? 'Result' : finished ? 'Winner' : 'Leading', name: winSide < 0 ? 'All square' : names[winSide], value, unit: '', rows, winSide };
+  }
+
+  if (_isPairScored(gs)) {
+    const stroke = _teamMode(gs) === 'stroke';
+    const sc = (stroke ? gs.teamNets : gs.teamPts) ?? [0, 0];
+    return _rankResult([0, 1].map(s => ({ name: _sideName(gs, s), score: sc[s] ?? 0, side: s, sub: `${_pl(log.length, 'hole')} played` })), stroke, stroke ? 'net' : 'pts');
+  }
+
+  if (fmt === 'best2' || _isTeamScramble(gs)) {
+    const stroke = fmt === 'texas' && (gs.texasScoringFmt ?? 'stableford') === 'stroke';
+    const score  = fmt === 'best2' ? gs.groupTotal ?? 0 : stroke ? gs.grossTotal ?? 0 : gs.texasPts ?? 0;
+    const name   = gs.teamName || _listNames((gs.names ?? []).map((_, i) => _firstName(gs, i)));
+    const unit   = stroke ? 'gross' : 'pts';
+    return { label: 'Team total', name, value: score, unit, rows: [{ name, sub: _listNames((gs.names ?? []).map((_, i) => _firstName(gs, i))), score, unit, pos: 1, first: true }] };
+  }
+
+  const low    = fmt === 'stroke';
+  const totals = _playerTotals(gs);
+  return _rankResult((gs.names ?? []).map((name, i) => {
+    let gross = 0, shots = 0, picked = false;
+    log.forEach(e => { gross += e.grosses?.[i] ?? 0; shots += e.extras?.[i] ?? 0; if (e.pickups?.[i]) picked = true; });
+    return { name, score: totals[i], pi: i, sub: picked ? 'Picked up on a hole' : low ? `Gross ${gross}` : `Gross ${gross} · Net ${gross - shots}` };
+  }), low, fmt === 'skins' ? 'skins' : low ? 'net' : 'pts');
+}
+
+function _isMatchFormat(gs) {
+  return ['match', 'betterball', 'csm'].includes(gs.format) || (_isPairScored(gs) && _teamMode(gs) === 'match');
+}
+
+function _rankResult(rows, lowWins, unit) {
+  rows.sort((a, b) => lowWins ? a.score - b.score : b.score - a.score);
+  rows.forEach(r => {
+    r.pos   = rows.filter(o => lowWins ? o.score < r.score : o.score > r.score).length + 1;
+    r.first = r.pos === 1;
+    r.unit  = unit;
+  });
+  const top = rows.filter(r => r.first);
+  return { label: rows.length < 2 ? 'Result' : top.length > 1 ? 'Tied' : 'Winner', name: _listNames(top.map(r => top.length > 1 ? r.name.split(' ')[0] : r.name)), value: rows[0]?.score ?? '', unit, rows };
+}
+
+function _resultRowsHtml(res) {
+  return res.rows.map(r => `
+    <div class="res-row${r.first ? ' first' : ''}">
+      <div class="res-pos">${r.pos}</div>
+      <div class="res-id"><b>${_esc(r.name)}</b><small>${_esc(r.sub)}</small></div>
+      <div class="res-score"><b>${r.score}</b><small>${r.unit}</small></div>
+    </div>`).join('');
+}
+
+// The signed-in player's own result: "38 pts", "Won", "7 skins"… or '' if they did not play.
+function _myResult(state) {
+  const me = _myDisplayName()?.trim().toLowerCase();
+  if (!me) return '';
+  const g  = (state.allGroupStates?.length ? state.allGroupStates : [state]).find(s => s?.names?.some(n => n?.trim().toLowerCase() === me));
+  if (!g) return '';
+  const pi   = g.names.findIndex(n => n?.trim().toLowerCase() === me);
+  const side = g.format === 'match' ? pi : pi < 2 ? 0 : 1;
+  const res  = _roundResult(g);
+  if (_isMatchFormat(g)) return res.winSide < 0 ? 'Halved' : res.winSide === side ? 'Won' : 'Lost';
+  const row = res.rows.find(r => r.pi === pi || r.side === side) ?? res.rows[0];
+  const unit = res.unit === 'pts' || res.unit === 'skins' ? _pl(row.score, res.unit.slice(0, -1)) : `${row.score} ${res.unit}`;
+  return unit;
+}
+
+function _courseInitials(name) {
+  return (name ?? '').split(/\s+/).filter(w => /^[a-z]/i.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '–';
+}
+const _shortDate = d => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: new Date(d).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : '';
+
+// Score the hole as currently entered, without saving it.
+let _giTouched = false;
+function _previewHole() {
+  const gs = gameState, h = gs.hole;
+  const val = id => parseInt(document.getElementById(id)?.dataset?.value, 10);
+  let grosses;
+  if (_isPairScored(gs))        grosses = [val('cv-pair-A'), val('cv-pair-B')];
+  else if (_isTeamScramble(gs)) grosses = [val('cv-team'), 0];
+  else                          grosses = gs.names.map((_, i) => val(`cv${i}`));
+  if (grosses.some(g => !Number.isFinite(g))) return null;
+  try {
+    const swap = gs.format === 'groupscramble';
+    const base = swap ? { ...gs, format: 'texas', texasScoringFmt: 'stableford' } : gs;
+    const out  = h < (gs.log?.length ?? 0) ? editHole(base, h, grosses) : processHole(base, grosses);
+    if (swap) out.format = 'groupscramble';
+    return { state: out, entry: out.log[h] };
+  } catch (e) { console.warn('[preview]', e); return null; }
+}
+
+// Refresh everything that depends on the scores being entered: pair totals,
+// which ball counts, and the summary bar.
+function _refreshHoleSummary() {
+  const titleEl = document.getElementById('hole-summary-title');
+  const subEl   = document.getElementById('hole-summary-sub');
+  if (!titleEl || !gameState) return;
+  const now = _standing(gameState);
+  const pv  = _previewHole();
+
+  if (pv) {
+    const e = pv.entry, fmt = gameState.format;
+    if (fmt === 'betterball' || fmt === 'csm') {
+      const nets = e.nets ?? [];
+      const useNet = fmt === 'betterball' || combinedScoreUsesNet(gameState);
+      const tot = fmt === 'betterball' ? [e.bbA?.net, e.bbB?.net] : [e.totalA, e.totalB];
+      [0, 1].forEach(side => {
+        const card = document.querySelector(`.pair-card[data-side="${side}"]`);
+        if (!card) return;
+        card.classList.toggle('is-winning', side === 0 ? e.result > 0 : e.result < 0);
+        card.querySelector('.pair-total').textContent = useNet ? `Pair net ${tot[side]}` : `Pair ${_pl(tot[side], 'pt')}`;
+        [side * 2, side * 2 + 1].forEach(pi => {
+          const c = card.querySelector(`[data-counts="${pi}"]`);
+          if (c) c.hidden = fmt !== 'betterball' || nets[pi] !== tot[side];
+        });
+      });
+    } else if (_isPairScored(gameState)) {
+      ['A', 'B'].forEach((l, side) => document.querySelector(`.gi-card[data-pair="${l}"]`)
+        ?.classList.toggle('is-winning', side === 0 ? e.result > 0 : e.result < 0));
+    } else if (fmt === 'best2') {
+      gameState.names.forEach((_, pi) => {
+        const c = document.querySelector(`[data-counts="${pi}"]`);
+        if (c) c.hidden = !(e.counted ?? []).includes(pi);
+      });
+    }
+  }
+
+  const editing = gameState.hole < (gameState.log?.length ?? 0);
+  if (pv && (_giTouched || editing)) {
+    const after   = _standing(pv.state);
+    const outcome = _holeOutcome(pv.state, pv.entry);
+    titleEl.textContent = outcome || after.title;
+    subEl.textContent   = editing ? 'Editing a played hole' : outcome ? after.title : `After this hole`;
+  } else {
+    titleEl.textContent = now.title;
+    subEl.textContent   = now.sub;
+  }
+}
+
 function renderGameTopBar() {
-  document.getElementById('game-course-name').textContent = gameState.courseName ?? '';
-  document.getElementById('game-sub').textContent =
-    `${gameState.teeName ?? ''} Tees · ${fmtLabel(gameState.format)}`;
-  const holesPlayed = gameState.log?.length ?? 0;
-  const throughEl = document.getElementById('game-through');
-  if (throughEl) throughEl.textContent = holesPlayed > 0 ? `Through ${holesPlayed}` : '';
-  const mini = document.getElementById('game-logo-mini');
-  if (mini) mini.innerHTML = PENCIL_SVG_MINI;
+  document.getElementById('game-course-name').textContent = _gameTitle(gameState);
+  document.getElementById('game-sub').textContent = [gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
 
   // Show game code pill if we have one
   const codePill = document.getElementById('game-code-pill');
   if (codePill) {
     let code = null;
     try { code = localStorage.getItem('lb-game-code'); } catch {}
-    if (code) {
-      codePill.textContent = code;
-      codePill.style.display = '';
-    } else {
-      codePill.style.display = 'none';
-    }
+    codePill.textContent   = code || '';
+    codePill.style.display = code ? '' : 'none';
   }
 }
 
+function _gameTitle(gs) {
+  const mode = { match: 'Match Play', stableford: 'Stableford', stroke: 'Stroke Play' };
+  if (gs.format === 'texas') return `Scramble · ${mode[gs.texasScoringFmt ?? 'stableford']}`;
+  if (['foursomes', 'greensomes'].includes(gs.format)) return `${fmtLabel(gs.format).replace(/^(Pairs|Team)\s*—\s*/, '')} · ${mode[_teamMode(gs)]}`;
+  return fmtLabel(gs.format).replace(/^(Pairs|Team)\s*—\s*/, '');
+}
+
 // ----------------------------------------------------------------
-// SCORE HEADER
+// STATUS CARD — match state, skins at stake, chair, team total
 // ----------------------------------------------------------------
 function renderScoreHeader() {
-  ['game-totals-bar','game-match-bar','game-skins-bar','game-itc-bar'].forEach(id => {
-    document.getElementById(id)?.classList.add('hidden');
-  });
+  const el = document.getElementById('game-status');
+  if (!el || !gameState) return;
+  const gs = gameState, fmt = gs.format;
+  const last = gs.log?.[gs.log.length - 1];
+  const lastTxt = last ? `Hole ${last.h1 ?? gs.log.length}: ${_holeOutcome(gs, last)}` : '';
+  let title = '', sub = '';
 
-  const fmt = gameState.format;
-
-  if (['stableford','stroke','split6','best2'].includes(fmt)) {
-    renderTotalsBar();
-  } else if (fmt === 'texas' && (gameState.texasScoringFmt ?? 'stableford') !== 'match') {
-    renderTexasScoreBar();
-  } else if (fmt === 'groupscramble') {
-    renderGroupScrambleScoreBar();
-  } else if (fmt === 'match') {
-    renderMatchBar(); // only 1v1 match still uses the bar
-  } else if (['betterball','csm','foursomes','greensomes'].includes(fmt)
-             || (fmt === 'texas' && (gameState.texasScoringFmt ?? '') === 'match')) {
-    document.getElementById('game-match-bar')?.classList.add('hidden'); // status shown inline above pair blocks
+  if (['match', 'betterball', 'csm'].includes(fmt) || _isPairScored(gs)) {
+    const st = _standing(gs);
+    title = st.title; sub = st.sub;
   } else if (fmt === 'skins') {
-    renderSkinsBar();
+    const pot = gs.pot ?? 1;
+    title = pot > 1 ? `${pot} skins on this hole` : '1 skin on this hole';
+    sub   = pot > 1 ? `${_pl(pot - 1, 'skin')} carried over` : lastTxt;
   } else if (fmt === 'itc') {
-    renderITCBar();
+    title = gs.chair != null ? `${_firstName(gs, gs.chair)} is in the chair` : 'The chair is empty';
+    sub   = lastTxt || 'Win a hole outright to take it';
+  } else if (fmt === 'best2' || _isTeamScramble(gs)) {
+    const st = _standing(gs);
+    title = st.title; sub = st.sub;
   }
-
-  // Pot banner
-  const potBanner = document.getElementById('game-pot-banner');
-  if (fmt === 'skins' && (gameState.pot ?? 1) > 1) {
-    document.getElementById('game-pot-text').textContent = `🏆 ${gameState.pot} SKINS AT STAKE`;
-    potBanner.classList.add('show');
-  } else {
-    potBanner.classList.remove('show');
-  }
-}
-
-function renderTotalsBar() {
-  const bar  = document.getElementById('game-totals-bar');
-  const fmt  = gameState.format;
-  const n    = gameState.names.length;
-
-  // Best 2 — show single team score prominently
-  if (fmt === 'best2') {
-    const groupTotal = gameState.groupTotal ?? 0;
-    const holesPlayed = gameState.log?.length ?? 0;
-    bar.style.gridTemplateColumns = '1fr';
-    bar.innerHTML = `
-      <div class="total-cell" style="grid-column:1/-1;">
-        <div class="tc-name" style="font-size:0.7rem;letter-spacing:0.12em;">TEAM TOTAL</div>
-        <div style="display:flex;align-items:baseline;justify-content:center;gap:4px;">
-          <div class="tc-pts" style="color:var(--gold);font-size:3rem;">${groupTotal}</div>
-          <span style="font-size:1rem;font-weight:600;color:var(--gold);">pts</span>
-        </div>
-        <div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">${holesPlayed} hole${holesPlayed!==1?'s':''} played · best 2 scores</div>
-      </div>`;
-    bar.classList.remove('hidden');
-    // Hide group banner — score is already shown above
-    const groupBanner = document.getElementById('game-group-total-banner');
-    if (groupBanner) groupBanner.classList.add('hidden');
-    return;
-  }
-
-  bar.style.gridTemplateColumns = `repeat(${Math.min(n, 4)}, 1fr)`;
-
-  // Scale name font size down slightly for 3-4 players to fit
-  const nameFontSize = n <= 2 ? '1.5rem' : n === 3 ? '1.2rem' : '1rem';
-
-  bar.innerHTML = gameState.names.map((nm, i) => {
-    const score = fmt === 'split6'
-      ? (gameState.runningPts?.[i] ?? 0)
-      : (gameState.totals?.[i] ?? 0);
-    const label = fmt === 'stroke' ? 'shots' : 'pts';
-    // Full first name for 1-2 players, first name only (truncated) for 3-4
-    const displayName = n <= 2
-      ? shortName(nm)
-      : shortName(nm).slice(0, 10);
-
-    let rawLabel = '';
-    if (fmt === 'split6' && gameState.log?.length > 0) {
-      const rawTotal = gameState.log.reduce((sum, e) => sum + (e.holePts?.[i] ?? 0), 0);
-      rawLabel = `<div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:700;color:rgba(255,255,255,0.6);margin-top:1px;">(${rawTotal})</div>`;
-    }
-
-    return `
-      <div class="total-cell">
-        <div class="tc-name" style="font-size:${nameFontSize};">
-          <span class="dot" style="background:${pHex(i)};"></span>
-          ${displayName}
-        </div>
-        <div style="display:flex;align-items:baseline;justify-content:center;gap:2px;">
-          <div class="tc-pts" style="color:#fff;">${score}</div>
-          <span style="font-size:0.9rem;font-weight:600;color:rgba(255,255,255,0.7);margin-left:3px;">${label}</span>
-        </div>
-        ${rawLabel}
-      </div>`;
-  }).join('');
-
-  bar.classList.remove('hidden');
-
-  // Hide group banner for non-best2 formats
-  const groupBanner = document.getElementById('game-group-total-banner');
-  if (groupBanner) groupBanner.classList.add('hidden');
-}
-
-function renderTexasScoreBar() {
-  const bar         = document.getElementById('game-totals-bar');
-  const isStableford = (gameState.texasScoringFmt ?? 'stableford') === 'stableford';
-  const holesPlayed = gameState.log?.length ?? 0;
-  const teamName    = gameState.teamName ?? 'Team';
-  const score       = isStableford ? (gameState.texasPts ?? 0) : (gameState.grossTotal ?? 0);
-  const label       = isStableford ? 'pts' : 'gross';
-  const teamHcp     = gameState.teamHcp ?? 0;
-
-  bar.style.gridTemplateColumns = '1fr';
-  bar.innerHTML = `
-    <div class="total-cell" style="grid-column:1/-1;">
-      <div class="tc-name" style="font-size:0.7rem;letter-spacing:0.12em;">${TEXAS_HAT_SMALL} ${teamName.toUpperCase()} · HCP ${teamHcp}</div>
-      <div style="display:flex;align-items:baseline;justify-content:center;gap:4px;">
-        <div class="tc-pts" style="color:var(--gold);font-size:3rem;">${score}</div>
-        <span style="font-size:1rem;font-weight:600;color:var(--gold);">${label}</span>
-      </div>
-      <div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">${holesPlayed} hole${holesPlayed !== 1 ? 's' : ''} played</div>
-    </div>`;
-  bar.classList.remove('hidden');
-}
-
-function renderGroupScrambleScoreBar() {
-  const bar         = document.getElementById('game-totals-bar');
-  const holesPlayed = gameState.log?.length ?? 0;
-  const teamName    = gameState.teamName ?? 'The Team';
-  const score       = gameState.texasPts ?? 0;   // stored as texasPts via game.js texas path
-  const teamHcp     = gameState.teamHcp ?? 0;
-
-  bar.style.gridTemplateColumns = '1fr';
-  bar.innerHTML = `
-    <div class="total-cell" style="grid-column:1/-1;">
-      <div class="tc-name" style="font-size:0.7rem;letter-spacing:0.12em;">🎯 ${teamName.toUpperCase()} · HCP ${teamHcp}</div>
-      <div style="display:flex;align-items:baseline;justify-content:center;gap:4px;">
-        <div class="tc-pts" style="color:var(--gold);font-size:3rem;">${score}</div>
-        <span style="font-size:1rem;font-weight:600;color:var(--gold);">pts</span>
-      </div>
-      <div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">${holesPlayed} hole${holesPlayed !== 1 ? 's' : ''} played</div>
-    </div>`;
-  bar.classList.remove('hidden');
-}
-
-function renderMatchBar() {
-  const bar       = document.getElementById('game-match-bar');
-  const fmt       = gameState.format;
-  const ms        = gameState.matchScore ?? 0;
-  const played    = gameState.log?.length ?? 0;
-  const total     = gameState.numHoles ?? 18;
-  const holesLeft = total - played;
-  const up        = Math.abs(ms);
-  const dormie    = up > holesLeft;
-
-  const isPairs = ['betterball','csm','foursomes','greensomes'].includes(fmt);
-  const nameA = isPairs
-    ? `${shortName(gameState.names[0])} & ${shortName(gameState.names[1])}`
-    : gameState.names[0].split(' ')[0];
-  const nameB = isPairs
-    ? `${shortName(gameState.names[2]??'')} & ${shortName(gameState.names[3]??'')}`
-    : (gameState.names[1]??'').split(' ')[0];
-
-  // Names with coloured dots
-  const dotA = `<span class="dot" style="background:${pHex(0)};flex-shrink:0;"></span>`;
-  const dotB = `<span class="dot" style="background:${pHex(isPairs?2:1)};flex-shrink:0;"></span>`;
-  document.getElementById('mb-names-a').innerHTML = dotA + nameA;
-  document.getElementById('mb-names-b').innerHTML = nameB + dotB;
-
-  const scoreElA = document.getElementById('mb-score-a');
-  const labelElA = document.getElementById('mb-label-a');
-  const scoreElB = document.getElementById('mb-score-b');
-  const labelElB = document.getElementById('mb-label-b');
-
-  // Helpers — safe setters in case HTML hasn't updated yet
-  const setA = (txt, col) => {
-    if (scoreElA) { scoreElA.textContent = txt; scoreElA.style.color = col; }
-    if (labelElA) { labelElA.textContent = ''; }
-  };
-  const setB = (txt, col) => {
-    if (scoreElB) { scoreElB.textContent = txt; scoreElB.style.color = col; }
-    if (labelElB) { labelElB.textContent = ''; }
-  };
-  const setLabel = (el, txt, col) => {
-    if (!el) return;
-    el.textContent = txt;
-    el.style.color = col;
-  };
-
-  const DIM = 'rgba(255,255,255,0.65)'; // trailing side — bright enough on dark green
-  if (ms === 0) {
-    setA('A/S', 'var(--gold)');
-    setB('A/S', 'var(--gold)');
-  } else if (ms > 0) {
-    setA(up, 'var(--gold)');
-    setLabel(labelElA, dormie ? `&${holesLeft}` : 'UP', 'var(--gold)');
-    setB(up, DIM);
-    setLabel(labelElB, dormie ? `&${holesLeft}` : 'DOWN', DIM);
-  } else {
-    setA(up, DIM);
-    setLabel(labelElA, dormie ? `&${holesLeft}` : 'DOWN', DIM);
-    setB(up, 'var(--p1)');
-    setLabel(labelElB, dormie ? `&${holesLeft}` : 'UP', 'var(--p1)');
-  }
-
-  bar.classList.remove('hidden');
-}
-
-function renderSkinsBar() {
-  const bar = document.getElementById('game-skins-bar');
-  const n   = gameState.names.length;
-  const nameFontSize = n <= 2 ? '1.5rem' : n === 3 ? '1.2rem' : '1rem';
-  bar.style.gridTemplateColumns = `repeat(${gameState.names.length}, 1fr)`;
-  bar.innerHTML = gameState.names.map((nm, i) => {
-    const sk = gameState.skins?.[i] ?? 0;
-    return `
-    <div class="total-cell">
-      <div class="tc-name" style="font-size:${nameFontSize};">
-        <span class="dot" style="background:${pHex(i)};"></span>${shortName(nm).toUpperCase()}
-      </div>
-      <div style="display:flex;align-items:baseline;justify-content:center;gap:3px;">
-        <div class="tc-pts" style="color:#fff;">${sk}</div>
-        <span style="font-size:0.9rem;font-weight:600;color:rgba(255,255,255,0.7);">skin${sk !== 1 ? 's' : ''}</span>
-      </div>
-    </div>`;
-  }).join('');
-  bar.classList.remove('hidden');
-}
-
-function renderITCBar() {
-  const bar     = document.getElementById('game-itc-bar');
-  const pts     = gameState.pts ?? [];
-  const names   = gameState.names ?? [];
-  const nPlayers = names.length;
-  const maxPts  = Math.max(...pts);
-  const holesLeft = (gameState.numHoles ?? 18) - (gameState.log?.length ?? 0);
-
-  // ITC bar: always show simple pts total for each player (consistent with other formats)
-  const nameFontSizeItc = nPlayers <= 2 ? '1.5rem' : nPlayers === 3 ? '1.2rem' : '1rem';
-  bar.style.gridTemplateColumns = `repeat(${nPlayers}, 1fr)`;
-  bar.innerHTML = names.map((nm, i) => {
-    const inChair  = gameState.chair === i;
-    const ptsVal   = pts[i] ?? 0;
-    const numCol   = ptsVal > 0 ? 'var(--gold)' : 'var(--white)';
-    return `
-      <div class="total-cell${inChair ? ' itc-in-chair' : ''}">
-        <div class="tc-name" style="font-size:${nameFontSizeItc};">
-          <span class="dot" style="background:${pHex(i)};"></span>${shortName(nm).toUpperCase()}
-        </div>
-        <div class="tc-pts" style="color:#fff;font-size:2em;">${ptsVal}<span style="font-size:0.55em;font-weight:600;color:#fff;opacity:0.75;margin-left:4px;">pts</span></div>
-        ${inChair ? `<div style="font-size:0.75rem;color:var(--gold);font-weight:700;margin-top:2px;">🪑 Chair</div>` : ''}
-      </div>`;
-  }).join('');
-  bar.classList.remove('hidden');
+  el.innerHTML = title ? `<b>${_esc(title)}</b><small>${_esc(sub)}</small>` : '';
+  el.style.display = title ? '' : 'none';
 }
 
 // ----------------------------------------------------------------
@@ -8084,17 +8053,8 @@ function renderITCBar() {
 function renderHolePanel() {
   const h     = gameState.hole;
   const total = gameState.numHoles ?? 18;
-  if (gameState?.format && ['betterball','csm','foursomes','greensomes'].includes(gameState.format)) {
-    }
 
   if (h >= total) { showEndRound(); return; }
-
-  // Keep "Through N" label in the hero in sync
-  const throughEl = document.getElementById('game-through');
-  if (throughEl) {
-    const holesPlayed = gameState.log?.length ?? 0;
-    throughEl.textContent = holesPlayed > 0 ? `Through ${holesPlayed}` : '';
-  }
 
   const si     = gameState.si[h];
   const par    = gameState.par[h];
@@ -8105,23 +8065,18 @@ function renderHolePanel() {
 
   const isLdHole  = (gameState.longestDriveHoles ?? []).includes(dispH);
   const isNtpHole = (gameState.nearestPinHoles   ?? []).includes(dispH);
-  const badgeHtml = isLdHole
-    ? `<span class="ld-ntp-badge ld-badge">🏌️ Longest Drive</span>`
-    : isNtpHole
-      ? `<span class="ld-ntp-badge ntp-badge">🎯 Nearest the Pin</span>`
-      : '';
+  const played    = gameState.log?.length ?? 0;
+  const editing   = h < played;
 
-  document.getElementById('game-hole-si').innerHTML =
-    `<span class="si-big">Par ${par}</span><span class="si-pill">SI ${si}</span>`;
+  document.getElementById('game-hole-si').innerHTML = `<b>Par ${par}</b><span>SI ${si}</span>`;
+  document.getElementById('btn-hole-nav').innerHTML = Array.from({ length: total }, (_, i) =>
+    `<i class="${i === h ? 'is-now' : i < played ? 'is-done' : ''}"></i>`).join('');
   const holeSubEl = document.getElementById('game-hole-sub');
   if (holeSubEl) {
-    const left = total - h;
-    holeSubEl.innerHTML = (h < (gameState.log?.length ?? 0) && !_amendMode)
-      ? `<span style="color:#b45309;font-weight:800;">✏️ Editing played hole — confirm to recalculate</span>`
-      : (badgeHtml || (left === 1 ? 'Final hole' : `${left} holes to play`));
+    holeSubEl.textContent = editing && !_amendMode ? `Editing hole ${dispH}. Save to recalculate the round.`
+      : isLdHole ? 'Longest Drive hole' : isNtpHole ? 'Nearest the Pin hole' : '';
+    holeSubEl.classList.toggle('is-editing', editing);
   }
-  const pagerEl = document.getElementById('game-hole-pager-text');
-  if (pagerEl) pagerEl.textContent = `${h + 1} / ${total}`;
 
   const backBtn = document.getElementById('btn-amend-scores');
   if (backBtn) backBtn.disabled = h === 0;
@@ -8143,20 +8098,16 @@ function renderHolePanel() {
 
   const inputsEl = document.getElementById('game-inputs');
   inputsEl.innerHTML = '';
-  // 1–2 players: big Stitch-style cards. 3+: compact one-row cards so the hole fits on one screen.
-  const _nPlayers = gameState.names?.filter(Boolean).length ?? 0;
-  const _tallPhone = window.innerHeight > 760; // iPhone SE-size screens keep 3 players on one-row cards
-  const _stack3   = _nPlayers === 3 && _tallPhone;
-  inputsEl.classList.toggle('gi-roomy', _nPlayers <= 2 || _stack3);
-  inputsEl.classList.toggle('gi-n3', _stack3);
+  // 1–2 players: big cards. 3+: compact one-row cards so the hole fits on one screen.
+  const roomy = (gameState.names?.length ?? 0) <= 2 && !_isTeamScramble(gameState);
+  document.getElementById('btn-record-hole').style.display = '';
 
   const recordBtn  = document.getElementById('btn-record-hole');
   const backHoleBtn = document.getElementById('btn-amend-scores');
 
   if (recordBtn) {
     const isPast = h < (gameState.log?.length ?? 0);
-    recordBtn.textContent = isPast ? 'Confirm Update →'
-      : (h === total - 1 ? 'Confirm & Finish ✓' : 'Confirm & Next →');
+    recordBtn.textContent = isPast ? 'Save change' : (h === total - 1 ? 'Finish round' : 'Next hole →');
   }
 
   if (!userIsScorer) {
@@ -8164,20 +8115,11 @@ function renderHolePanel() {
     const iClaimed    = false; // current user is watcher
 
     inputsEl.innerHTML = `
-      <div style="text-align:center;padding:1.5rem 1rem 1rem;">
-        <div style="font-size:2rem;margin-bottom:0.4rem;">👁</div>
-        <div style="font-size:0.9rem;font-weight:600;color:var(--text);margin-bottom:0.75rem;">Watching</div>
+      <div class="empty-card">
+        <b>You are watching this round</b>
+        <p>${isUnclaimed ? 'Nobody is scoring yet. Take over if you are keeping the card.' : 'Someone else is keeping the card.'}</p>
         <div id="btn-scorer-claim-wrap">
-          ${isUnclaimed
-            ? `<button id="btn-claim-scorer" class="btn btn-outline"
-                style="width:100%;font-size:0.9rem;padding:0.65rem;border-color:var(--green);color:var(--green);">
-                ✏️ I am the scorer
-              </button>`
-            : `<button class="btn btn-outline" disabled
-                style="width:100%;font-size:0.85rem;padding:0.6rem;opacity:0.4;cursor:not-allowed;">
-                ✏️ Scorer already claimed
-              </button>`
-          }
+          <button id="btn-claim-scorer" class="btn btn-primary" style="width:100%;" ${isUnclaimed ? '' : 'disabled'}>${isUnclaimed ? 'I am the scorer' : 'Scorer already chosen'}</button>
         </div>
       </div>`;
 
@@ -8209,565 +8151,135 @@ function renderHolePanel() {
   if (recordBtn)   recordBtn.style.display   = '';
   if (backHoleBtn) backHoleBtn.style.display  = '';
 
-  // Add Pass scoring button below inputs (injected after makePlayerInputRow calls)
-  // We'll add it at the end after inputs are rendered
-
   const isFoursome      = fmt === 'foursomes' || fmt === 'greensomes'
     || (fmt === 'texas' && (gameState.texasScoringFmt ?? 'stableford') === 'match');
-  const isPairs         = ['betterball','csm','foursomes','greensomes'].includes(fmt);
   const isTexas         = fmt === 'texas';
   const isGroupScramble = fmt === 'groupscramble';
-  const isScrambleFmt   = isTexas || isGroupScramble || fmt === 'scramble'; // any scramble variant
 
-  if (isGroupScramble) {
-    // Group Scramble: single team scoring — identical layout to Texas Scramble
-    const teamName   = gameState.teamName ?? 'The Team';
-    const teamHcp    = gameState.teamHcp  ?? 0;
+  if (!editing) inputsEl.insertAdjacentHTML('beforeend', _driveWarning(gameState));
+
+  if (isGroupScramble || (isTexas && !isFoursome)) {
+    // One ball per team: one score, then whose drive was used
+    const teamHcp    = gameState.teamHcp ?? 0;
     const existEntry = gameState.log[h];
     const existGross = existEntry?.gross ?? null;
-    const teamExtra  = (() => { const si = gameState.si[h]; return teamHcp <= 0 ? 0 : Math.floor(teamHcp / 18) + (si <= (teamHcp % 18) ? 1 : 0); })();
-
-    const discColor   = existGross != null ? scoreColorForRelToPar(existGross - par, existGross) : 'transparent';
-    const discText    = existGross != null ? String(existGross) : String(par);
-    const discBorder  = existGross != null ? `2px solid ${discColor}` : '2px solid var(--border2)';
-    const discBg      = existGross != null ? discColor : 'var(--surface3)';
-    const discFgColor = existGross != null ? '#fff' : 'var(--muted)';
+    const teamExtra  = strokesOnHole(teamHcp, si);
+    const asPts      = isGroupScramble || (gameState.texasScoringFmt ?? 'stableford') !== 'stroke';
+    const start      = existGross ?? par;
 
     const row = document.createElement('div');
-    row.className = 'gi-row';
-    row.style.cssText = 'flex-direction:column;align-items:stretch;gap:0.65rem;';
-
+    row.className = 'gi-row gi-card gi-team';
     row.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;">
-        <div style="flex:1;min-width:0;">
-          <div class="gi-name" style="font-size:1.35rem;">🎯 ${teamName}</div>
-          <div class="gi-hcp" style="font-size:1rem;font-weight:800;">Team HCP ${teamHcp}</div>
+      <div class="gi-main">
+        <div class="gi-id">
+          <div class="gi-name">${_esc(_listNames(gameState.names.map((_, i) => _firstName(gameState, i))))}</div>
+          <div class="gi-hcp">Team handicap ${teamHcp}<br>${_shotsHereTxt(teamExtra)}</div>
         </div>
-        <div class="gi-score-ctrl" style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
-          <div class="gi-side">${_giShotPill(teamExtra)}<div class="gi-rel" id="gs-cap">${_giCaption(existGross ?? par, par, teamExtra, false, true)}</div></div>
-          <button class="gi-arr gi-arr-dn-gs"
-            style="width:40px;height:40px;border-radius:50%;border:2px solid var(--border2);
-                   background:rgba(255,255,255,0.06);color:var(--white);font-size:1.4rem;
-                   display:flex;align-items:center;justify-content:center;
-                   touch-action:manipulation;user-select:none;cursor:pointer;">⬇</button>
-          <div id="cv-gs" class="score-btn gi-score-disc"
-            data-value="${existGross ?? ''}"
-            style="width:52px;height:52px;border-radius:50%;
-                   border:${discBorder};background:${discBg};color:${discFgColor};
-                   font-family:'Plus Jakarta Sans',sans-serif;font-size:1.55rem;font-weight:800;
-                   display:flex;align-items:center;justify-content:center;flex-direction:column;
-                   touch-action:manipulation;user-select:none;cursor:pointer;
-                   transition:background 0.12s,border-color 0.12s;">${discText}</div>
-          <button class="gi-arr gi-arr-up-gs"
-            style="width:40px;height:40px;border-radius:50%;border:2px solid #38a169;
-                   background:rgba(56,161,105,0.15);color:#38a169;font-size:1.4rem;
-                   display:flex;align-items:center;justify-content:center;
-                   touch-action:manipulation;user-select:none;cursor:pointer;">⬆</button>
-        </div>
+        ${_stepperHtml('cv-team', start, _netCaption(start, par, teamExtra, false, asPts))}
       </div>
-      <div>
-        <div style="font-size:1rem;font-weight:800;color:var(--muted2);margin-bottom:0.4rem;">Tee shot used:</div>
-        <div style="display:flex;gap:0.4rem;flex-wrap:wrap;" id="gs-driver-btns">
-          ${gameState.names.map((name, pi) => `
-            <button class="gs-driver-btn ${(existEntry?.driverIdx ?? -1) === pi ? 'holes-btn active' : 'btn-outline'}"
-              data-pi="${pi}"
-              style="flex:1;min-width:80px;padding:0.65rem 0.4rem;font-size:1rem;font-weight:800;">
-              ${name.split(' ')[0]}
-            </button>`).join('')}
-        </div>
-      </div>`;
+      ${_drivePickerHtml('texas-driver-btn', gameState.names.map((_, i) => i), existEntry?.driverIdx ?? -1, par)}`;
     inputsEl.appendChild(row);
 
-    function _gsSetScore(val) {
-      const el = row.querySelector('#cv-gs');
-      if (!el) return;
+    const setTeam = (val) => {
+      const el = row.querySelector('#cv-team');
       el.dataset.value = String(val);
-      const color = scoreColorForRelToPar(val - par, val);
-      el.style.background  = color;
-      el.style.borderColor = color;
-      el.style.color       = '#fff';
-      el.style.fontSize    = '1.55rem';
-      el.textContent       = String(val);
-      const _cap = row.querySelector('#gs-cap');
-      if (_cap) _cap.innerHTML = _giCaption(val, par, teamExtra, false, true);
-    }
-    function _gsCurrentScore() {
-      const v = parseInt(row.querySelector('#cv-gs')?.dataset?.value, 10);
-      return isNaN(v) ? null : v;
-    }
-    const GS_MIN = 1, GS_MAX = par + teamExtra + 5;
+      el.querySelector('b').textContent    = String(val);
+      el.querySelector('span').textContent = _netCaption(val, par, teamExtra, false, asPts);
+      _giTouched = true;
+      _refreshHoleSummary();
+    };
+    _wireStepper(row, 'cv-team', 1, par + teamExtra + 5, setTeam, () => openTeamScorePicker(h, par, teamExtra, setTeam));
 
-    row.querySelector('.gi-arr-dn-gs').addEventListener('touchstart', (e) => {
-      if (_pageScrolling) return;
-      e.preventDefault();
-      const cur = _gsCurrentScore();
-      const next = cur != null ? cur - 1 : par - 1;
-      if (next < GS_MIN) return;
-      _gsSetScore(next);
-    }, { passive: false });
-    row.querySelector('.gi-arr-dn-gs').addEventListener('click', (e) => {
-      if (e.sourceCapabilities?.firesTouchEvents) return;
-      const cur = _gsCurrentScore();
-      const next = cur != null ? cur - 1 : par - 1;
-      if (next < GS_MIN) return;
-      _gsSetScore(next);
-    });
-
-    row.querySelector('.gi-arr-up-gs').addEventListener('touchstart', (e) => {
-      if (_pageScrolling) return;
-      e.preventDefault();
-      const cur = _gsCurrentScore();
-      const next = cur != null ? cur + 1 : par + 1;
-      if (next > GS_MAX) return;
-      _gsSetScore(next);
-    }, { passive: false });
-    row.querySelector('.gi-arr-up-gs').addEventListener('click', (e) => {
-      if (e.sourceCapabilities?.firesTouchEvents) return;
-      const cur = _gsCurrentScore();
-      const next = cur != null ? cur + 1 : par + 1;
-      if (next > GS_MAX) return;
-      _gsSetScore(next);
-    });
-
-    row.querySelector('#cv-gs').addEventListener('touchstart', (e) => {
-      if (_pageScrolling) return;
-      e.preventDefault();
-      _gsSetScore(par);
-    }, { passive: false });
-    row.querySelector('#cv-gs').addEventListener('click', (e) => {
-      if (e.sourceCapabilities?.firesTouchEvents) return;
-      _gsSetScore(par);
-    });
-
-    row.querySelectorAll('.gs-driver-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        row.querySelectorAll('.gs-driver-btn').forEach(b => {
-          b.className = 'gs-driver-btn btn-outline';
-          b.style.cssText = 'flex:1;min-width:80px;padding:0.55rem 0.4rem;font-size:0.85rem;font-weight:700;';
-        });
-        btn.className = 'gs-driver-btn holes-btn active';
-        btn.style.cssText = 'flex:1;min-width:80px;padding:0.55rem 0.4rem;font-size:0.85rem;font-weight:700;';
-      });
-    });
-
-  } else if (isTexas && !isFoursome) {
-    // Texas Scramble: inline up/down arrows (same UX as other formats) + driver selector
-    const teamName   = gameState.teamName ?? 'Team';
-    const teamHcp    = gameState.teamHcp  ?? 0;
-    const existEntry = gameState.log[h];
-    const existGross = existEntry?.gross ?? null;
-    const teamExtra  = (() => { const si = gameState.si[h]; return teamHcp <= 0 ? 0 : Math.floor(teamHcp / 18) + (si <= (teamHcp % 18) ? 1 : 0); })();
-
-    const discColor   = existGross != null ? scoreColorForRelToPar(existGross - par, existGross) : 'transparent';
-    const discText    = existGross != null ? String(existGross) : String(par);
-    const discBorder  = existGross != null ? `2px solid ${discColor}` : '2px solid var(--border2)';
-    const discBg      = existGross != null ? discColor : 'var(--surface3)';
-    const discFgColor = existGross != null ? '#fff' : 'var(--muted)';
-
-    const row = document.createElement('div');
-    row.className = 'gi-row';
-    row.style.cssText = 'flex-direction:column;align-items:stretch;gap:0.65rem;';
-
-    row.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;">
-        <div style="flex:1;min-width:0;">
-          <div class="gi-name" style="font-size:1.35rem;">${TEXAS_HAT_SMALL} ${teamName}</div>
-          <div class="gi-hcp" style="font-size:1rem;font-weight:800;">Team HCP ${teamHcp}</div>
-        </div>
-        <div class="gi-score-ctrl" style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
-          <div class="gi-side">${_giShotPill(teamExtra)}<div class="gi-rel" id="texas-cap">${_giCaption(existGross ?? par, par, teamExtra, false, (gameState.texasScoringFmt ?? 'stableford') !== 'stroke')}</div></div>
-          <button class="gi-arr gi-arr-dn-texas"
-            style="width:40px;height:40px;border-radius:50%;border:2px solid var(--border2);
-                   background:rgba(255,255,255,0.06);color:var(--white);font-size:1.4rem;
-                   display:flex;align-items:center;justify-content:center;
-                   touch-action:manipulation;user-select:none;cursor:pointer;">⬇</button>
-          <div id="cv-texas" class="score-btn gi-score-disc"
-            data-value="${existGross ?? ''}"
-            style="width:52px;height:52px;border-radius:50%;
-                   border:${discBorder};background:${discBg};color:${discFgColor};
-                   font-family:'Plus Jakarta Sans',sans-serif;font-size:1.55rem;font-weight:800;
-                   display:flex;align-items:center;justify-content:center;flex-direction:column;
-                   touch-action:manipulation;user-select:none;cursor:pointer;
-                   transition:background 0.12s,border-color 0.12s;">${discText}</div>
-          <button class="gi-arr gi-arr-up-texas"
-            style="width:40px;height:40px;border-radius:50%;border:2px solid #38a169;
-                   background:rgba(56,161,105,0.15);color:#38a169;font-size:1.4rem;
-                   display:flex;align-items:center;justify-content:center;
-                   touch-action:manipulation;user-select:none;cursor:pointer;">⬆</button>
-        </div>
-      </div>
-      <div>
-        <div style="font-size:1rem;font-weight:800;color:var(--muted2);margin-bottom:0.4rem;">Tee shot used:</div>
-        <div style="display:flex;gap:0.4rem;flex-wrap:wrap;" id="texas-driver-btns">
-          ${gameState.names.map((name, pi) => `
-            <button class="texas-driver-btn ${(existEntry?.driverIdx ?? -1) === pi ? 'holes-btn active' : 'btn-outline'}"
-              data-pi="${pi}"
-              style="flex:1;min-width:80px;padding:0.65rem 0.4rem;font-size:1rem;font-weight:800;">
-              ${name.split(' ')[0]}
-            </button>`).join('')}
-        </div>
-      </div>`;
-    inputsEl.appendChild(row);
-
-    // Helper to update the cv-texas disc
-    function _texasSetScore(val) {
-      const el = row.querySelector('#cv-texas');
-      if (!el) return;
-      el.dataset.value = String(val);
-      const color = scoreColorForRelToPar(val - par, val);
-      el.style.background  = color;
-      el.style.borderColor = color;
-      el.style.color       = '#fff';
-      el.style.fontSize    = '1.55rem';
-      el.textContent       = String(val);
-      const _cap = row.querySelector('#texas-cap');
-      if (_cap) _cap.innerHTML = _giCaption(val, par, teamExtra, false, (gameState.texasScoringFmt ?? 'stableford') !== 'stroke');
-    }
-    function _texasCurrentScore() {
-      const v = parseInt(row.querySelector('#cv-texas')?.dataset?.value, 10);
-      return isNaN(v) ? null : v;
-    }
-    const TX_MIN = 1, TX_MAX = par + teamExtra + 5;
-
-    // DOWN arrow
-    row.querySelector('.gi-arr-dn-texas').addEventListener('touchstart', (e) => {
-      if (_pageScrolling) return;
-      e.preventDefault();
-      const cur = _texasCurrentScore();
-      const next = cur != null ? cur - 1 : par - 1;
-      if (next < TX_MIN) return;
-      _texasSetScore(next);
-    }, { passive: false });
-    row.querySelector('.gi-arr-dn-texas').addEventListener('click', (e) => {
-      if (e.sourceCapabilities?.firesTouchEvents) return;
-      const cur = _texasCurrentScore();
-      const next = cur != null ? cur - 1 : par - 1;
-      if (next < TX_MIN) return;
-      _texasSetScore(next);
-    });
-
-    // UP arrow
-    row.querySelector('.gi-arr-up-texas').addEventListener('touchstart', (e) => {
-      if (_pageScrolling) return;
-      e.preventDefault();
-      const cur = _texasCurrentScore();
-      const next = cur != null ? cur + 1 : par + 1;
-      if (next > TX_MAX) return;
-      _texasSetScore(next);
-    }, { passive: false });
-    row.querySelector('.gi-arr-up-texas').addEventListener('click', (e) => {
-      if (e.sourceCapabilities?.firesTouchEvents) return;
-      const cur = _texasCurrentScore();
-      const next = cur != null ? cur + 1 : par + 1;
-      if (next > TX_MAX) return;
-      _texasSetScore(next);
-    });
-
-    // Centre disc — tap to reset to par
-    row.querySelector('#cv-texas').addEventListener('touchstart', (e) => {
-      if (_pageScrolling) return;
-      e.preventDefault();
-      _texasSetScore(par);
-    }, { passive: false });
-    row.querySelector('#cv-texas').addEventListener('click', (e) => {
-      if (e.sourceCapabilities?.firesTouchEvents) return;
-      _texasSetScore(par);
-    });
-
-    // Wire driver buttons
     row.querySelectorAll('.texas-driver-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        row.querySelectorAll('.texas-driver-btn').forEach(b => {
-          b.className = 'texas-driver-btn btn-outline';
-          b.style.cssText = 'flex:1;min-width:80px;padding:0.55rem 0.4rem;font-size:0.85rem;font-weight:700;';
-        });
-        btn.className = 'texas-driver-btn holes-btn active';
-        btn.style.cssText = 'flex:1;min-width:80px;padding:0.55rem 0.4rem;font-size:0.85rem;font-weight:700;';
+        row.querySelectorAll('.texas-driver-btn').forEach(b => b.classList.toggle('active', b === btn));
       });
     });
 
-    // Pre-select driver if editing
-    if (existEntry?.driverIdx != null) {
-      const scoreEl = document.getElementById('cv-texas');
-      if (scoreEl) scoreEl.dataset.driver = String(existEntry.driverIdx);
-    }
-
   } else if (isFoursome) {
-    const ms        = gameState.matchScore ?? 0;
-    const played    = gameState.log?.length ?? 0;
-    const holesLeft = (gameState.numHoles ?? 18) - played;
-    const up        = Math.abs(ms);
-    const fmtGs     = gameState.format;
-    // 2v2 scramble match play is always match play, whatever teamScoringMode a previous setup left behind
-    const tsMode    = fmtGs === 'texas' ? 'match' : (gameState.teamScoringMode ?? 'match');
-    const isTeamSb  = tsMode === 'stableford';
-    const isTeamStr = tsMode === 'stroke';
-    const isTeamMatch = !isTeamSb && !isTeamStr;
+    const fmtGs   = gameState.format;
+    const tsMode  = _teamMode(gameState);
+    const isMatch = tsMode === 'match';
+    const isTeamSb = tsMode === 'stableford';
 
-    // Raw team HCPs (used for stableford/stroke)
-    const mh = gameState.matchHandicaps ?? [];
-    const pairAHcpRaw = fmtGs === 'greensomes'
-      ? greensomesPairHandicap(mh[0]??0, mh[1]??0, gameState.rulesVersion ?? 0)
-      : foursomedPairHandicap(mh[0]??0, mh[1]??0);
-    const pairBHcpRaw = fmtGs === 'greensomes'
-      ? greensomesPairHandicap(mh[2]??0, mh[3]??0, gameState.rulesVersion ?? 0)
-      : foursomedPairHandicap(mh[2]??0, mh[3]??0);
+    // Pair handicaps. Scramble match play stores the two team allowances directly in
+    // matchHandicaps[0..1]; foursomes and greensomes store four individual handicaps.
+    const mh  = gameState.matchHandicaps ?? [];
+    const raw = fmtGs === 'texas'
+      ? [mh[0] ?? 0, mh[1] ?? 0]
+      : [[0, 1], [2, 3]].map(([a, b]) => fmtGs === 'greensomes'
+          ? greensomesPairHandicap(mh[a] ?? 0, mh[b] ?? 0, gameState.rulesVersion ?? 0)
+          : foursomedPairHandicap(mh[a] ?? 0, mh[b] ?? 0));
+    const low       = isMatch && fmtGs !== 'texas' ? Math.min(...raw) : 0;
+    const allowance = raw.map(v => v - low);
 
-    // For match play: allowance = difference from lowest
-    const lowestPairHcp = Math.min(pairAHcpRaw, pairBHcpRaw);
-    // Scramble match play stores the two team allowances directly in matchHandicaps[0..1]
-    // (per-player values only exist for foursomes/greensomes), so read them as-is.
-    const pairAllowance = fmtGs === 'texas'
-      ? { A: mh[0] ?? 0, B: mh[1] ?? 0 }
-      : { A: pairAHcpRaw - lowestPairHcp, B: pairBHcpRaw - lowestPairHcp };
-    const pairRawHcp    = fmtGs === 'texas'
-      ? { A: mh[0] ?? 0, B: mh[1] ?? 0 }
-      : { A: pairAHcpRaw, B: pairBHcpRaw };
-
-    [['A', 0, 1, ms], ['B', 2, 3, -ms]].forEach(([label, p0, p1, teamMs]) => {
-      const pairIdx = label === 'A' ? 0 : 1;
-
-      // Status shown next to pair name
-      let teamStatus = '';
-      if (isTeamMatch) {
-        teamStatus = ms === 0
-          ? 'All Square'
-          : teamMs > 0
-            ? `${up > holesLeft ? `${up}&${holesLeft}` : `${up} Up`}`
-            : `${up > holesLeft ? `${up}&${holesLeft}` : `${up} Down`}`;
-      } else if (isTeamSb) {
-        const pts = gameState.teamPts?.[pairIdx] ?? 0;
-        teamStatus = `${pts} pt${pts !== 1 ? 's' : ''}`;
-      } else {
-        const net = gameState.teamNets?.[pairIdx] ?? 0;
-        teamStatus = `${net} net`;
-      }
-
-      const statusColor = isTeamMatch
-        ? (ms === 0 ? 'var(--muted2)' : teamMs > 0 ? 'var(--gold)' : 'var(--muted2)')
-        : 'var(--gold)';
-
-      const pairDisplayName = setup.pairs?.[pairIdx]?.teamName?.trim()
-        || `${gameState.names[p0]?.split(' ')[0] ?? 'P'+(p0+1)} & ${gameState.names[p1]?.split(' ')[0] ?? 'P'+(p1+1)}`;
-
-      const header = document.createElement('div');
-      header.style.cssText = 'padding:0.65rem 0 0.35rem;border-top:1px solid var(--border);margin-top:0.25rem;display:flex;align-items:center;justify-content:space-between;';
-      header.innerHTML = `
-        <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.5rem;
-                     color:var(--white);">${pairDisplayName}</span>
-        <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.5rem;
-                     color:${statusColor};">${teamStatus}</span>`;
-      inputsEl.appendChild(header);
-
+    ['A', 'B'].forEach((label, side) => {
+      const p0 = side * 2, p1 = p0 + 1;
       const existingEntry = gameState.log?.[h];
-      const existingGross = existingEntry?.grosses?.[pairIdx];
-      const hasExisting   = existingGross != null;
-      const effectiveGross = hasExisting ? existingGross : par;
+      const existGross    = existingEntry?.grosses?.[side];
+      const isPickup      = existingEntry?.pairPickups?.[side] ?? false;
+      const start = existGross ?? par;
+      const extra = strokesOnHole(allowance[side], si);
 
-      // HCP / shots this hole
-      const rawHcp    = pairRawHcp[label];
-      const allowance = pairAllowance[label];
-      const hcpLineTxt = isTeamMatch
-        ? (allowance === 0 ? 'Plays off Scratch' : `Receives ${allowance} shot${allowance === 1 ? '' : 's'}`)
-        : `Team HCP ${rawHcp}`;
-      // Shots on this hole for the pair (match play allowance)
-      const pairExtra = isTeamMatch
-        ? (() => { const si = gameState.si[h]; return allowance <= 0 ? 0 : Math.floor(allowance / 18) + (si <= (allowance % 18) ? 1 : 0); })()
-        : 0;
+      const bits = [];
+      if (isTeamSb)     bits.push(`${gameState.teamPts?.[side] ?? 0} pts`);
+      else if (!isMatch) bits.push(`${gameState.teamNets?.[side] ?? 0} net`);
+      bits.push(fmtGs === 'texas'
+        ? (allowance[side] ? `Receives ${_pl(allowance[side], 'shot')}` : 'Plays off scratch')
+        : `${bits.length ? 'handicap' : 'Pair handicap'} ${raw[side]}`);
 
-      // Disc styling — dashed border when no score yet (same as gi-card)
-      const parColor   = scoreColorForRelToPar(0, par);
-      const discColor  = scoreColorForRelToPar(effectiveGross - par, effectiveGross);
-      const discOpacity = hasExisting ? '' : 'opacity:0.7;';
-      const discBorder  = hasExisting ? `2px solid ${discColor}` : `2px dashed ${parColor}`;
-
-      // ── Pair scorer card — identical visual to makePlayerInputRow but one
-      //    shared disc for the pair (scramble: both players, one ball) ──
-      // Shot badge (30% bigger than solo) shown in gi-id; Net pill under disc
-      const shotBadgeHtml = pairExtra > 0
-        ? `<span class="gi-shot-badge">` +
-          `<span class="gi-shot-num">${pairExtra}</span>` +
-          `<span class="gi-shot-lbl">shot${pairExtra > 1 ? 's' : ''}</span></span>`
-        : ``;
-      const netVal = effectiveGross - pairExtra;
-      // Net pill sits below the disc circle (inside gi-disc-wrap), updated alongside gi-rel
-      const netPillHtml = pairExtra > 0
-        ? `<span id="gi-pair-net-${label}" style="margin-top:0.2em;font-size:0.78rem;font-weight:700;color:var(--muted);text-align:center;display:block;">Net ${netVal}</span>`
-        : ``;
-
+      const driver = existingEntry?.grosses?.[2 + side] ?? -1;
       const row = document.createElement('div');
-      row.className = 'gi-row gi-card';
-      row.dataset.extra = String(pairExtra);
+      row.className = 'gi-row gi-card gi-team';
+      row.dataset.extra = String(extra);
       row.dataset.par   = String(par);
       row.dataset.pair  = label;
-
       row.innerHTML = `
-        <div class="gi-top">
+        <div class="gi-main">
           <div class="gi-id">
-            <div class="gi-name">
-              <span class="dot" style="background:${pHex(p0)};"></span>
-              <span class="gi-name-txt">${shortName(gameState.names[p0])}</span>
-            </div>
-            <div class="gi-name" style="margin-top:2px;">
-              <span class="dot" style="background:${pHex(p1)};"></span>
-              <span class="gi-name-txt">${shortName(gameState.names[p1])}</span>
-            </div>
-            <div class="gi-prev" id="gi-pair-prev-${label}"></div>
+            <div class="gi-name">${_esc(_sideName(gameState, side))}</div>
+            <div class="gi-hcp">${bits.join(', ')}<br>${_shotsHereTxt(extra)}</div>
           </div>
-          <div class="gi-calc">
-            <div class="gi-calc-lbl">This hole</div>
-            <div class="gi-calc-val" id="gi-pair-calc-${label}">—</div>
-          </div>
+          ${_stepperHtml(`cv-pair-${label}`, start, _netCaption(start, par, extra, isPickup, isTeamSb), isPickup)}
         </div>
-        <div class="gi-score-ctrl">
-          <div class="gi-side">${_giShotPill(pairExtra)}<div class="gi-rel" id="gi-pair-rel-${label}">${_giCaption(effectiveGross, par, pairExtra, false, isTeamSb)}</div></div>
-          <button class="gi-arr gi-arr-dn-pair" data-pair="${label}" aria-label="One less">
-            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          </button>
-          <div class="gi-disc-wrap">
-            <div id="cv-pair-${label}" class="score-btn gi-score-disc has-score${hasExisting ? '' : ' par-default'}"
-              data-value="${effectiveGross}" data-pickup="0" data-pair="${label}"
-              style="--sc:${_giRingColor(hasExisting ? discColor : parColor)};${discOpacity}">${effectiveGross}</div>
-          </div>
-          <button class="gi-arr gi-arr-up-pair" data-pair="${label}" aria-label="One more">
-            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          </button>
-        </div>`;
+        ${_drivePickerHtml('pair-driver-btn', [p0, p1], driver, par, label)}
+        ${fmtGs === 'greensomes' ? `<div class="gi-next-shot" data-next="${label}"></div>` : ''}`;
       inputsEl.appendChild(row);
 
-      // Tee shot used — inline row: label left, compact buttons right
-      const existDriverIdx = existingEntry?.grosses?.[label === 'A' ? 2 : 3] ?? -1;
-      const driverSection = document.createElement('div');
-      driverSection.style.cssText = 'margin-top:0.4rem;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.5rem;';
-      driverSection.innerHTML = `
-        <div style="font-size:0.75rem;font-weight:700;color:var(--muted2);text-transform:uppercase;letter-spacing:0.06em;white-space:nowrap;flex-shrink:0;">Tee shot used</div>
-        <div style="display:flex;gap:0.35rem;flex:1;" id="pair-driver-btns-${label}">
-          ${[p0, p1].map(pi => `
-            <button class="pair-driver-btn ${existDriverIdx === pi ? 'holes-btn active' : 'btn-outline'}"
-              data-pair-driver="${label}" data-pi="${pi}"
-              style="flex:1;padding:0.4rem 0.25rem;font-size:0.85rem;font-weight:800;">
-              ${gameState.names[pi]?.split(' ')[0] ?? `P${pi+1}`}
-            </button>`).join('')}
-        </div>`;
-      inputsEl.appendChild(driverSection);
+      _wireStepper(row, `cv-pair-${label}`, 1, par + extra + 5,
+        v => setPairScoreValue(label, h, par, v, false),
+        () => openPairScorePicker(label, h, par, extra));
 
-      // Live calc update for pair
-      function _pairUpdateCalc(val) {
-        const calcEl = row.querySelector(`#gi-pair-calc-${label}`);
-        const relEl  = row.querySelector(`#gi-pair-rel-${label}`);
-        const netEl  = row.querySelector(`#gi-pair-net-${label}`);
-        if (relEl) relEl.innerHTML = _giCaption(val, par, pairExtra, false, isTeamSb);
-        const net = val - pairExtra;
-        if (netEl) netEl.textContent = `Net ${net}`;
-        if (!calcEl) return;
-        const sb  = isTeamSb;
-        if (sb) {
-          const pts = Math.max(0, 2 + par - net);
-          calcEl.textContent = `Net ${net} (${pts} pt${pts === 1 ? '' : 's'})`;
-          calcEl.dataset.tone = pts >= 3 ? 'good' : pts === 2 ? 'ok' : 'muted';
-        } else {
-          calcEl.textContent = `Net ${net}`;
-          calcEl.dataset.tone = net < par ? 'good' : net === par ? 'ok' : 'muted';
-        }
-      }
-      queueMicrotask(() => _pairUpdateCalc(effectiveGross));
-
-      function _pairCurrentScore() {
-        const v = parseInt(document.getElementById(`cv-pair-${label}`)?.dataset?.value, 10);
-        return isNaN(v) ? par : v;
-      }
-      function _pairSetScore(val) {
-        setPairScoreValue(label, h, par, val, false);
-        const disc = document.getElementById(`cv-pair-${label}`);
-        if (disc) {
-          disc.classList.add('has-score');
-          disc.classList.remove('par-default');
-          disc.style.opacity = '';
-          const col = scoreColorForRelToPar(val - par, val);
-          disc.style.setProperty('--sc', _giRingColor(col));
-        }
-        _pairUpdateCalc(val);
-      }
-
-      const MIN_GROSS = 1, MAX_GROSS = par + pairExtra + 5;
-
-      row.querySelector('.gi-arr-dn-pair').addEventListener('touchstart', (e) => {
-        if (_pageScrolling) return;
-        e.preventDefault();
-        const next = _pairCurrentScore() - 1;
-        if (next < MIN_GROSS) return;
-        _pairSetScore(next);
-      }, { passive: false });
-      row.querySelector('.gi-arr-dn-pair').addEventListener('click', (e) => {
-        if (e.sourceCapabilities?.firesTouchEvents) return;
-        const next = _pairCurrentScore() - 1;
-        if (next < MIN_GROSS) return;
-        _pairSetScore(next);
-      });
-      row.querySelector('.gi-arr-up-pair').addEventListener('touchstart', (e) => {
-        if (_pageScrolling) return;
-        e.preventDefault();
-        const next = _pairCurrentScore() + 1;
-        if (next > MAX_GROSS) return;
-        _pairSetScore(next);
-      }, { passive: false });
-      row.querySelector('.gi-arr-up-pair').addEventListener('click', (e) => {
-        if (e.sourceCapabilities?.firesTouchEvents) return;
-        const next = _pairCurrentScore() + 1;
-        if (next > MAX_GROSS) return;
-        _pairSetScore(next);
-      });
-
-      // Driver button toggle
-      driverSection.querySelectorAll('.pair-driver-btn').forEach(btn => {
+      const showNext = () => {
+        const el = row.querySelector('.gi-next-shot');
+        if (!el) return;
+        const d = row.querySelector('.pair-driver-btn.active');
+        const other = d && (parseInt(d.dataset.pi, 10) === p0 ? p1 : p0);
+        el.innerHTML = d ? `<b>${_esc(_firstName(gameState, other))} plays the 2nd shot</b>, then take turns.` : '';
+        el.hidden = !d;
+      };
+      row.querySelectorAll('.pair-driver-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          const alreadyActive = btn.classList.contains('active');
-          driverSection.querySelectorAll('.pair-driver-btn').forEach(b => {
-            b.classList.remove('active', 'holes-btn');
-            b.classList.add('btn-outline');
-          });
-          if (!alreadyActive) {
-            btn.classList.add('active', 'holes-btn');
-            btn.classList.remove('btn-outline');
-          }
+          const was = btn.classList.contains('active');
+          row.querySelectorAll('.pair-driver-btn').forEach(b => b.classList.remove('active'));
+          if (!was) btn.classList.add('active');
+          showNext();
         });
       });
+      showNext();
+    });
 
-    });  // end forEach pairs
-
-  } else if (isPairs) {
-    const ms        = gameState.matchScore ?? 0;
-    const played    = gameState.log?.length ?? 0;
-    const holesLeft = (gameState.numHoles ?? 18) - played;
-    const up        = Math.abs(ms);
-    const nameA     = `${shortName(gameState.names[0]??'')} & ${shortName(gameState.names[1]??'')}`;
-    const nameB     = `${shortName(gameState.names[2]??'')} & ${shortName(gameState.names[3]??'')}`;
-
-    [[[0,1], nameA, ms], [[2,3], nameB, -ms]].forEach(([pis, teamName, teamMs]) => {
-      // Bold team name + status above each pair's players
-      const teamStatus = ms === 0
-        ? 'All Square'
-        : teamMs > 0
-          ? `${up > holesLeft ? `${up}&${holesLeft}` : `${up} Up`}`
-          : `${up > holesLeft ? `${up}&${holesLeft}` : `${up} Down`}`;
-
-      const header = document.createElement('div');
-      header.style.cssText = 'padding:0.65rem 0 0.35rem;border-top:1px solid var(--border);margin-top:0.25rem;display:flex;align-items:center;justify-content:space-between;';
-      header.innerHTML = `
-        <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.5rem;
-                     color:${ms === 0 ? 'var(--white)' : teamMs > 0 ? 'var(--gold)' : 'var(--muted2)'};">
-          ${teamName}
-        </span>
-        <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.5rem;
-                     color:${ms === 0 ? 'var(--muted2)' : teamMs > 0 ? 'var(--gold)' : 'var(--muted2)'};">
-          ${teamStatus}
-        </span>`;
-      inputsEl.appendChild(header);
-
-      pis.forEach(pi => {
-        if (!gameState.names[pi]) return;
-        inputsEl.appendChild(makePlayerInputRow(pi, h, par));
+  } else if (fmt === 'betterball' || fmt === 'csm') {
+    // Two pairs: one card per pair, both players inside
+    [0, 1].forEach(side => {
+      const card = document.createElement('div');
+      card.className = 'pair-card';
+      card.dataset.side = String(side);
+      card.innerHTML = `<div class="pair-head"><b>${_esc(_sideName(gameState, side))}</b><span class="pair-total"></span></div>`;
+      [side * 2, side * 2 + 1].forEach(pi => {
+        if (gameState.names[pi]) card.appendChild(makePlayerInputRow(pi, h, par));
       });
+      inputsEl.appendChild(card);
     });
   } else {
     gameState.names.forEach((_, pi) => {
@@ -8775,117 +8287,14 @@ function renderHolePanel() {
     });
   }
 
-  // Action row removed from scoring screen — push/view scores via Leaderboard button
-
-  // Any scramble format: show running driver usage tally (below Confirm & Next)
-  if (isScrambleFmt) {
-    const tallyEl = document.getElementById('tee-shots-chart');
-    const driverWrap = document.createElement('div');
-
-    const names = gameState.names ?? [];
-    const quotaTotal = gameState.texasDrivesTotal ?? null;
-    const quotaPar3  = gameState.texasDrivesPar3  ?? null;
-
-    // Per-player counts
-    const totalCounts = {};
-    const par3Counts  = {};
-
-    if (isFoursome) {
-      // 2v2 match: driver data in log entries as grosses[2] (pair A driver pi) / grosses[3] (pair B driver pi)
-      (gameState.log ?? []).forEach((entry, hIdx) => {
-        if (!entry || !Array.isArray(entry.grosses)) return;
-        const hPar = gameState.pars?.[hIdx] ?? 4;
-        const driverA = entry.grosses[2];
-        const driverB = entry.grosses[3];
-        [driverA, driverB].forEach(pi => {
-          if (pi == null || pi < 0) return;
-          totalCounts[pi] = (totalCounts[pi] ?? 0) + 1;
-          if (hPar === 3) par3Counts[pi] = (par3Counts[pi] ?? 0) + 1;
-        });
-      });
-    } else {
-      // Regular Texas: driverUsage object
-      const usage = gameState.driverUsage ?? { par3: [], par4: [], par5: [] };
-      [...(usage.par3 ?? []), ...(usage.par4 ?? []), ...(usage.par5 ?? [])].forEach(pi => {
-        totalCounts[pi] = (totalCounts[pi] ?? 0) + 1;
-      });
-      (usage.par3 ?? []).forEach(pi => {
-        par3Counts[pi] = (par3Counts[pi] ?? 0) + 1;
-      });
-    }
-
-    // Compute per-player maximums from holes and team size
-    const teamSize  = isGroupScramble ? names.length : (gameState.texasTeamSize ?? 2);
-    const numHoles  = gameState.numHoles ?? 18;
-    const par3Count = (gameState.pars ?? []).filter(p => p === 3).length;
-    const maxTotal  = Math.floor(numHoles / teamSize) || null;
-    const maxPar3   = par3Count > 0 ? (Math.floor(par3Count / teamSize) || null) : null;
-
-    // Build column definitions — for 2v2 insert a divider between pair A (0,1) and pair B (2,3)
-    const is2v2 = isFoursome;
-    const DIVIDER_STYLE = 'border-left:2px solid var(--border);';
-
-    const headers = names.map((name, pi) => {
-      const divider = (is2v2 && pi === 2) ? DIVIDER_STYLE : '';
-      return `<th style="text-align:center;padding:0.4rem 0.35rem;font-size:0.9rem;font-weight:800;color:var(--muted2);${divider}">
-        ${name.split(' ')[0]}
-      </th>`;
-    }).join('');
-
-    // makeDataRow: quota = configured minimum (may be null); max = ceiling derived from holes/team size
-    const makeDataRow = (countsObj, quota, max) => names.map((_, pi) => {
-      const count    = countsObj[pi] ?? 0;
-      const threshold = quota ?? max; // use quota if set, else computed max
-      const met      = threshold != null && count >= threshold;
-      const color    = threshold != null ? (met ? 'var(--green,#22c55e)' : 'var(--red,#d64545)') : 'var(--text)';
-      const denominator = quota ?? max;
-      const lbl      = denominator != null ? `${count}/${denominator}` : String(count);
-      const divider  = (is2v2 && pi === 2) ? DIVIDER_STYLE : '';
-      return `<td style="text-align:center;padding:0.5rem 0.35rem;
-                font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.15rem;
-                color:${color};${divider}">${lbl}</td>`;
-    }).join('');
-
-    const totalLbl = quotaTotal != null
-      ? `Total <span style="font-size:0.75rem;font-weight:600;color:var(--muted2);">(min&nbsp;${quotaTotal})</span>`
-      : 'Total';
-    const par3Lbl  = quotaPar3 != null
-      ? `Par 3s <span style="font-size:0.75rem;font-weight:600;color:var(--muted2);">(min&nbsp;${quotaPar3})</span>`
-      : 'Par 3s';
-
-    driverWrap.innerHTML = `
-      <div style="font-size:0.9rem;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;
-                  color:var(--muted);margin-bottom:0.35rem;">Tee Shots Used</div>
-      <table style="width:100%;border-collapse:collapse;background:var(--surface2);border-radius:var(--radius-sm);overflow:hidden;">
-        <thead>
-          <tr>
-            <th style="padding:0.4rem 0.75rem;text-align:left;font-size:0.85rem;font-weight:700;color:var(--muted);"></th>
-            ${headers}
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td style="padding:0.5rem 0.75rem;font-size:0.9rem;font-weight:800;color:var(--muted2);white-space:nowrap;">${totalLbl}</td>
-            ${makeDataRow(totalCounts, quotaTotal, maxTotal)}
-          </tr>
-          <tr style="border-top:1px solid var(--border);">
-            <td style="padding:0.5rem 0.75rem;font-size:0.9rem;font-weight:800;color:var(--muted2);white-space:nowrap;">${par3Lbl}</td>
-            ${makeDataRow(par3Counts, quotaPar3, maxPar3)}
-          </tr>
-        </tbody>
-      </table>`;
-
-    if (tallyEl) {
-      tallyEl.innerHTML = '';
-      tallyEl.appendChild(driverWrap);
-      tallyEl.style.display = '';
-    } else {
-      inputsEl.appendChild(driverWrap);
-    }
-  } else {
-    const tallyEl = document.getElementById('tee-shots-chart');
-    if (tallyEl) tallyEl.style.display = 'none';
+  if (!roomy) {
+    const hint = document.createElement('div');
+    hint.className = 'gi-hint';
+    hint.textContent = _isTeamScramble(gameState) ? 'Tap the score to pick a number.' : 'Tap a score to pick a number or pick up.';
+    inputsEl.appendChild(hint);
   }
+  _giTouched = false;
+  _refreshHoleSummary();
 
   // ── Longest Drive / Nearest the Pin marking card ──────────────────
   if ((isLdHole || isNtpHole) && userIsScorer) {
@@ -8916,17 +8325,17 @@ function buildLdNtpCard(holeNum, kind) {
   const existing   = gameState[resultsKey]?.[holeNum];
   const card = document.createElement('div');
   card.style.cssText = `margin-top:0.85rem;padding:0.85rem;border-radius:var(--radius-sm);
-    background:${kind === 'ld' ? 'rgba(212,168,67,0.08)' : 'rgba(91,163,217,0.08)'};
+    background:${kind === 'ld' ? 'rgba(6,122,69,0.08)' : 'rgba(91,163,217,0.08)'};
     border:1.5px solid ${kind === 'ld' ? 'var(--gold-border)' : 'var(--blue-border)'};`;
 
   // ── NTP: unchanged single-button flow ──────────────────────────────
   if (kind === 'ntp') {
-    const title = '🎯 Nearest the Pin';
+    const title = 'Nearest the Pin';
     if (existing) {
       card.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;">
           <div>
-            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;">${title}</div>
+            <div style="font-family:var(--font-ui);font-weight:800;font-size:1.1rem;">${title}</div>
             <div style="font-size:0.9rem;font-weight:700;color:var(--muted2);margin-top:2px;">
               ${existing.playerName} — <span style="color:var(--blue);font-weight:800;">${existing.cm} cm</span>
             </div>
@@ -8937,7 +8346,7 @@ function buildLdNtpCard(holeNum, kind) {
     } else {
       card.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;">
-          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;">${title}</div>
+          <div style="font-family:var(--font-ui);font-weight:800;font-size:1.1rem;">${title}</div>
           <button class="btn btn-green ld-ntp-mark" style="padding:0.55rem 1rem;font-size:0.9rem;font-weight:800;">Mark</button>
         </div>`;
       card.querySelector('.ld-ntp-mark')?.addEventListener('click', () => openLdNtpMarkModal(holeNum, 'ntp'));
@@ -8949,7 +8358,7 @@ function buildLdNtpCard(holeNum, kind) {
   // Tee position persists in gameState.ldTeePos[holeNum] across re-renders.
   const teePos    = gameState.ldTeePos?.[holeNum] ?? null;
   const teeMarked = !!teePos;
-  const titleEl   = `<div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.05rem;margin-bottom:0.65rem;">🏌️ Longest Drive</div>`;
+  const titleEl   = `<div style="font-family:var(--font-ui);font-weight:800;font-size:1.05rem;margin-bottom:0.65rem;">Longest Drive</div>`;
 
   if (existing) {
     // Fully recorded — show result + re-mark
@@ -8976,7 +8385,7 @@ function buildLdNtpCard(holeNum, kind) {
     ? 'background:transparent;border:2.5px solid var(--green);color:var(--green);box-shadow:0 0 0 4px rgba(76,175,118,0.2);'
     : 'background:var(--green);border:2px solid var(--green);color:#fff;';
   const ballStyle = teeMarked
-    ? 'background:var(--gold);border:2px solid var(--gold);color:#000;cursor:pointer;'
+    ? 'background:var(--lime);border:2px solid var(--gold);color:#000;cursor:pointer;'
     : 'background:var(--surface2);border:2px solid var(--border);color:var(--muted);opacity:0.45;cursor:not-allowed;';
   const statusTxt = teeMarked
     ? `<div style="font-size:0.72rem;color:var(--green);font-weight:700;margin-top:0.5rem;text-align:center;">Tee position locked ✓ — walk to the ball, then tap "At Long Drive Ball"</div>`
@@ -8986,14 +8395,14 @@ function buildLdNtpCard(holeNum, kind) {
     ${titleEl}
     <div style="display:flex;gap:0.5rem;">
       <button id="ld-btn-tee" style="flex:1;padding:0.75rem 0.4rem;border-radius:var(--radius-sm);
-        font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:0.9rem;
+        font-family:var(--font-ui);font-weight:800;font-size:0.9rem;
         text-align:center;transition:all 0.2s;${teeStyle}">
-        ${teeMarked ? '✓ Tee Marked' : '📍 Mark Tee Position'}
+        ${teeMarked ? '✓ Tee Marked' : 'Mark Tee Position'}
       </button>
       <button id="ld-btn-ball" ${!teeMarked ? 'disabled' : ''} style="flex:1;padding:0.75rem 0.4rem;border-radius:var(--radius-sm);
-        font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:0.9rem;
+        font-family:var(--font-ui);font-weight:800;font-size:0.9rem;
         text-align:center;transition:all 0.2s;${ballStyle}">
-        🏌️ At Long Drive Ball
+        At Long Drive Ball
       </button>
     </div>
     ${statusTxt}`;
@@ -9008,7 +8417,7 @@ function buildLdNtpCard(holeNum, kind) {
       return;
     }
     const btn = card.querySelector('#ld-btn-tee');
-    btn.textContent = '📍 Locating…';
+    btn.textContent = 'Locating…';
     btn.disabled    = true;
     if (_ldWatchId != null) { navigator.geolocation?.clearWatch(_ldWatchId); _ldWatchId = null; }
     _ldWatchId = captureGpsPosition((pos) => {
@@ -9035,7 +8444,7 @@ function openLdBallModal(holeNum, teePos) {
   modal.dataset.holeNum = holeNum;
   modal.dataset.kind    = 'ld';
 
-  document.getElementById('ld-ntp-modal-title').textContent = '🏌️ Longest Drive — Whose ball?';
+  document.getElementById('ld-ntp-modal-title').textContent = 'Longest Drive — Whose ball?';
   document.getElementById('ld-ntp-value-section').classList.add('hidden');
   document.getElementById('ld-ntp-gps-section').classList.add('hidden');
   document.getElementById('ld-ntp-gps-status').textContent = '';
@@ -9046,7 +8455,7 @@ function openLdBallModal(holeNum, teePos) {
     <button class="ld-ntp-player-btn" data-pi="${pi}"
       style="display:flex;align-items:center;gap:8px;width:100%;padding:0.65rem 0.85rem;
              background:var(--surface2);border:1.5px solid var(--border);border-radius:var(--radius-sm);
-             margin-bottom:0.4rem;font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;
+             margin-bottom:0.4rem;font-family:var(--font-ui);font-weight:700;
              font-size:1.05rem;text-align:left;cursor:pointer;">
       <span class="dot" style="background:${pHex(pi)};"></span>${name}
     </button>`).join('');
@@ -9057,7 +8466,7 @@ function openLdBallModal(holeNum, teePos) {
   confirmBtn.id          = 'ld-ball-confirm-btn';
   confirmBtn.className   = 'btn btn-green';
   confirmBtn.style.cssText = 'width:100%;padding:0.85rem;font-weight:800;font-size:1.05rem;margin-top:0.5rem;display:none;';
-  confirmBtn.textContent = '📍 Confirm & Mark Ball Position';
+  confirmBtn.textContent = 'Confirm & Mark Ball Position';
   playerWrap.after(confirmBtn);
 
   playerWrap.querySelectorAll('.ld-ntp-player-btn').forEach(btn => {
@@ -9066,7 +8475,7 @@ function openLdBallModal(holeNum, teePos) {
         b.style.borderColor = 'var(--border)'; b.style.background = 'var(--surface2)';
       });
       btn.style.borderColor = 'var(--gold-border)';
-      btn.style.background  = 'rgba(212,168,67,0.1)';
+      btn.style.background  = 'rgba(6,122,69,0.1)';
       modal.dataset.selectedPi = btn.dataset.pi;
       confirmBtn.style.display = '';
     });
@@ -9075,7 +8484,7 @@ function openLdBallModal(holeNum, teePos) {
   confirmBtn.addEventListener('click', () => {
     const pi = parseInt(modal.dataset.selectedPi, 10);
     if (isNaN(pi)) { alert('Please select a player first.'); return; }
-    confirmBtn.textContent = '📍 Locating ball…';
+    confirmBtn.textContent = 'Locating ball…';
     confirmBtn.disabled    = true;
 
     // Show GPS status below
@@ -9084,7 +8493,7 @@ function openLdBallModal(holeNum, teePos) {
     document.getElementById('ld-ntp-gps-step2').classList.add('hidden');
     document.getElementById('ld-ntp-gps-result').classList.add('hidden');
     const statusEl = document.getElementById('ld-ntp-gps-status');
-    if (statusEl) statusEl.textContent = '📍 Locating… hold still';
+    if (statusEl) statusEl.textContent = 'Locating… hold still';
 
     if (_ldWatchId != null) { navigator.geolocation?.clearWatch(_ldWatchId); _ldWatchId = null; }
     _ldWatchId = captureGpsPosition(async (pos) => {
@@ -9123,14 +8532,14 @@ function openLdNtpMarkModal(holeNum, kind) {
   modal.dataset.holeNum = holeNum;
   modal.dataset.kind    = kind;
 
-  document.getElementById('ld-ntp-modal-title').textContent = '🎯 Mark Nearest the Pin';
+  document.getElementById('ld-ntp-modal-title').textContent = 'Mark Nearest the Pin';
 
   const playerWrap = document.getElementById('ld-ntp-player-list');
   playerWrap.innerHTML = gameState.names.map((name, pi) => `
     <button class="ld-ntp-player-btn" data-pi="${pi}"
       style="display:flex;align-items:center;gap:8px;width:100%;padding:0.65rem 0.85rem;
              background:var(--surface2);border:1.5px solid var(--border);border-radius:var(--radius-sm);
-             margin-bottom:0.4rem;font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;font-size:1.05rem;
+             margin-bottom:0.4rem;font-family:var(--font-ui);font-weight:700;font-size:1.05rem;
              text-align:left;">
       <span class="dot" style="background:${pHex(pi)};"></span>${name}
     </button>`).join('');
@@ -9144,7 +8553,7 @@ function openLdNtpMarkModal(holeNum, kind) {
       playerWrap.querySelectorAll('.ld-ntp-player-btn').forEach(b => {
         b.style.borderColor = 'var(--border)'; b.style.background = 'var(--surface2)';
       });
-      btn.style.borderColor = 'var(--gold-border)'; btn.style.background = 'rgba(212,168,67,0.1)';
+      btn.style.borderColor = 'var(--gold-border)'; btn.style.background = 'rgba(6,122,69,0.1)';
       modal.dataset.selectedPi = btn.dataset.pi;
       document.getElementById('ld-ntp-value-section').classList.remove('hidden');
       document.getElementById('ld-ntp-cm-input').value = '';
@@ -9193,7 +8602,7 @@ function captureGpsPosition(onAccurate, statusElId) {
     if (statusEl) statusEl.textContent = 'GPS not available on this device.';
     return null;
   }
-  if (statusEl) statusEl.textContent = '📍 Locating… hold still';
+  if (statusEl) statusEl.textContent = 'Locating… hold still';
   const watchId = navigator.geolocation.watchPosition(
     (pos) => {
       const acc = pos.coords.accuracy;
@@ -9210,366 +8619,220 @@ function captureGpsPosition(onAccurate, statusElId) {
 }
 
 
-// ── Scoring card helpers (Stitch-style player cards) ─────────────
-function _giRingColor(color) {
-  // Near-black "worse than double" colour vanishes on dark surfaces — use text colour instead
-  return color === '#2a2a2a' ? 'var(--white)' : color;
+// ── Scoring card helpers ─────────────────────────────────────────
+function _shotsHereTxt(n) {
+  if (n > 0) return `${_pl(n, 'shot')} here`;
+  if (n < 0) return `Gives ${_pl(-n, 'shot')} here`;
+  return 'No shot here';
 }
 
-function _giRelWord(value, par, isPickup) {
-  if (isPickup) return 'Pick up';
-  if (value === 1) return 'Ace!';
-  const d = value - par;
-  if (d <= -3) return 'Albatross';
-  if (d === -2) return 'Eagle';
-  if (d === -1) return 'Birdie';
-  if (d === 0)  return 'Par';
-  if (d === 1)  return 'Bogey';
-  if (d === 2)  return 'Double';
-  if (d === 3)  return 'Triple';
-  return `+${d}`;
-}
-
-// Caption shown inside the score disc: the colour already says par/bogey/etc, so show
-// the number that matters instead — net score, or stableford points.
-function _giCaption(gross, par, extra, isPickup, asPts) {
+// Line under the big number: net score, or points in Stableford games.
+function _netCaption(gross, par, extra, isPickup, asPts) {
+  if (isPickup) return asPts ? 'Picked up · 0 pts' : 'Picked up';
   const net = gross - (extra || 0);
-  if (isPickup && !asPts) return '';
-  const pts = isPickup ? 0 : Math.max(0, 2 + par - net);
-  const txt = asPts ? `${pts} pt${pts === 1 ? '' : 's'}` : `Net ${net}`;
-  // Same colour scheme as the score disc, judged on the net score (net birdie = red)
-  const col = isPickup ? 'var(--gold)' : scoreColorForRelToPar(net - par, 99);
-  return `<span class="gi-net-box" style="background:${col};">${txt}</span>`;
+  return asPts ? _pl(Math.max(0, 2 + par - net), 'pt') : `Net ${net}`;
 }
-// "1 shot" pill — same size/shape as the net pill. Empty placeholder keeps the net pill aligned.
-function _giShotPill(n) {
-  if (n > 0) return `<span class="gi-sidepill gi-sidepill-shot">${n} shot${n > 1 ? 's' : ''}</span>`;
-  if (n < 0) return `<span class="gi-sidepill gi-sidepill-plus">−${-n} shot${-n > 1 ? 's' : ''}</span>`;
-  return `<span class="gi-sidepill gi-sidepill-empty"></span>`;
+
+const _MINUS_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+const _PLUS_SVG  = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+
+// minus | number | plus. The number element (#id) holds the score in dataset.value and
+// the pick-up flag in dataset.pickup; recordHole() reads both.
+function _stepperHtml(id, value, caption, isPickup = false) {
+  return `<div class="gi-stepper">
+    <button type="button" class="gi-arr gi-arr-dn" aria-label="One less">${_MINUS_SVG}</button>
+    <button type="button" id="${id}" class="gi-num${isPickup ? ' is-pickup' : ''}" data-value="${value}" data-pickup="${isPickup ? '1' : '0'}"
+      aria-label="Pick a score"><b>${value}</b><span>${caption}</span></button>
+    <button type="button" class="gi-arr gi-arr-up" aria-label="One more">${_PLUS_SVG}</button>
+  </div>`;
 }
+
+// touchstart acts at once and suppresses the follow-up click, so quick taps never
+// double-fire; _pageScrolling stops a scroll that starts on a button from scoring.
+function _wireStepper(row, id, min, max, setVal, openPicker) {
+  const cur = () => parseInt(document.getElementById(id)?.dataset?.value, 10);
+  const step = d => { const n = cur() + d; if (n >= min && n <= max) setVal(n); };
+  [['.gi-arr-dn', -1], ['.gi-arr-up', 1]].forEach(([sel, d]) => {
+    const btn = row.querySelector(sel);
+    btn.addEventListener('touchstart', e => {
+      if (_pageScrolling) return;
+      e.preventDefault();
+      step(d);
+    }, { passive: false });
+    btn.addEventListener('click', e => {
+      if (e.sourceCapabilities?.firesTouchEvents) return;
+      step(d);
+    });
+  });
+  row.querySelector('.gi-num').addEventListener('click', () => { if (!_pickerJustClosed) openPicker(); });
+}
+
+// "Whose drive?" buttons with each player's running count, and the quota if one is set.
+function _driveCounts(gs) {
+  const total = {}, par3 = {};
+  const add = (pi, isPar3) => {
+    if (pi == null || pi < 0) return;
+    total[pi] = (total[pi] ?? 0) + 1;
+    if (isPar3) par3[pi] = (par3[pi] ?? 0) + 1;
+  };
+  (gs.log ?? []).forEach((e, i) => {
+    if (!e) return;
+    const isPar3 = (e.par ?? gs.par?.[i]) === 3;
+    if (_isPairScored(gs)) { add(e.grosses?.[2], isPar3); add(e.grosses?.[3], isPar3); }
+    else add(e.driverIdx, isPar3);
+  });
+  return { total, par3 };
+}
+
+function _drivePickerHtml(cls, players, chosen, par, pairLabel) {
+  const gs = gameState;
+  const scramble = _isTeamScramble(gs) || _is2v2Scramble(gs);
+  const counts = _driveCounts(gs);
+  const minAll = scramble ? gs.texasDrivesTotal ?? null : null;
+  const min3   = scramble && par === 3 ? gs.texasDrivesPar3 ?? null : null;
+  const rule   = min3 != null ? `At least ${min3} each on par 3s` : minAll != null ? `At least ${minAll} each` : '';
+  const btns = players.map(pi => {
+    const n = min3 != null ? counts.par3[pi] ?? 0 : counts.total[pi] ?? 0;
+    const need = min3 ?? minAll;
+    const sub  = need != null && n < need ? `${n} of ${need}` : `${n} used`;
+    return `<button type="button" class="drive-btn ${cls}${chosen === pi ? ' active' : ''}" data-pi="${pi}"
+      ${pairLabel ? `data-pair-driver="${pairLabel}"` : ''}>${_esc(_firstName(gs, pi))}<small>${sub}</small></button>`;
+  }).join('');
+  return `<div class="drive-head"><span>Whose drive?</span><span>${rule}</span></div><div class="drive-row">${btns}</div>`;
+}
+
+// Warn when the drives still owed use up every hole that is left.
+function _driveWarning(gs) {
+  const min = gs.texasDrivesTotal;
+  if (min == null || !(_isTeamScramble(gs) || _is2v2Scramble(gs))) return '';
+  const left  = (gs.numHoles ?? 18) - (gs.log?.length ?? 0);
+  const { total } = _driveCounts(gs);
+  const teams = _is2v2Scramble(gs) ? [[0, 1], [2, 3]] : [gs.names.map((_, i) => i)];
+  for (const t of teams) {
+    const owed = t.map(pi => [pi, Math.max(0, min - (total[pi] ?? 0))]).filter(([, n]) => n > 0);
+    const sum  = owed.reduce((s, [, n]) => s + n, 0);
+    if (!sum || sum < left) continue;
+    const who = owed.map(([pi, n]) => `${_firstName(gs, pi)} needs ${n}`);
+    return `<div class="gi-warn"><b>${_esc(_listNames(owed.map(([pi]) => _firstName(gs, pi))))} must drive from here</b>
+      <span>${_esc(who.join(', '))} more, with ${_pl(left, 'hole')} left.</span></div>`;
+  }
+  return '';
+}
+
 function _giCaptionIsPts() {
   return ['stableford', 'best2'].includes(gameState?.format);
 }
 
-function _giIsStablefordFmt() {
-  return ['stableford', 'best2'].includes(gameState?.format);
-}
-
-function _giRunningTotal(pi) {
-  const log = gameState?.log ?? [];
-  if (_giIsStablefordFmt()) {
-    const pts = log.reduce((t, e) => t + (e?.holePts?.[pi] ?? 0), 0);
-    return `${pts} pts`;
-  }
-  let rel = 0;
-  log.forEach((e, k) => {
-    const g = e?.grosses?.[pi];
-    if (g != null && gameState.par?.[k] != null) rel += g - gameState.par[k];
-  });
-  return rel === 0 ? 'E' : rel > 0 ? `+${rel}` : String(rel);
-}
-
-function _giUpdateCalc(pi, value, isPickup, rowEl) {
-  const row = rowEl ?? document.getElementById(`cv${pi}`)?.closest('.gi-card');
-  if (!row) return;
-  const extra = parseInt(row.dataset.extra, 10) || 0;
-  const par   = parseInt(row.dataset.par, 10);
-  const calcEl = row.querySelector(`#gi-calc-${pi}`);
-  const relEl  = row.querySelector(`#gi-rel-${pi}`);
-  if (relEl) relEl.innerHTML = _giCaption(value, par, extra, isPickup, _giCaptionIsPts());
-  if (!calcEl) return;
-  const sb = _giIsStablefordFmt();
-  if (isPickup) {
-    calcEl.textContent = sb ? 'Pick up · 0 pts' : 'Pick up';
-    calcEl.dataset.tone = 'muted';
-    return;
-  }
-  const net = value - extra;
-  if (sb) {
-    const pts = Math.max(0, 2 + par - net);
-    calcEl.textContent = `Net ${net} (${pts} pt${pts === 1 ? '' : 's'})`;
-    calcEl.dataset.tone = pts >= 3 ? 'good' : pts === 2 ? 'ok' : 'muted';
-  } else {
-    calcEl.textContent = `Net ${net}`;
-    calcEl.dataset.tone = net < par ? 'good' : net === par ? 'ok' : 'muted';
-  }
+function _shotsOnHole(pi, h) {
+  return ['stableford', 'stroke', 'best2'].includes(gameState.format)
+    ? indivStrokesOnHole(gameState.playingHandicaps[pi], gameState.si[h])
+    : strokesOnHole(gameState.matchHandicaps[pi], gameState.si[h]);
 }
 
 function makePlayerInputRow(pi, h, par) {
   const fmt     = gameState.format;
   const isIndiv = ['stableford','stroke','best2'].includes(fmt);
-  const extra   = isIndiv
-    ? indivStrokesOnHole(gameState.playingHandicaps[pi], gameState.si[h])
-    : strokesOnHole(gameState.matchHandicaps[pi], gameState.si[h]);
-  const badge   = extra > 0 ? `<span class="stroke-badge">+${extra}</span>` : '';
-  const hcpLine = isIndiv
-    ? `Playing HCP ${gameState.playingHandicaps[pi]}`
-    : `Match HCP ${gameState.matchHandicaps[pi]}`;
+  const isPair  = fmt === 'betterball' || fmt === 'csm';
+  const extra   = _shotsOnHole(pi, h);
   const inChair = fmt === 'itc' && gameState.chair === pi;
+  const entry   = gameState.log?.[h];
+  const start   = entry?.grosses?.[pi] ?? par;       // new holes start on par
+  const isPickup = entry?.pickups?.[pi] ?? false;
+  const roomy   = gameState.names.length <= 2;
 
-  // Look up previous hole score for this player if available
-  const prevEntry = h > 0 ? gameState.log?.[h - 1] : null;
-  const prevGross = prevEntry?.grosses?.[pi];
-  const prevPts   = prevEntry?.holePts?.[pi];
-  const prevNet   = prevEntry?.nets?.[pi];
-  let prevLabel = '';
-  if (prevEntry && prevGross != null) {
-    const prevH = h; // 1-indexed hole number of the previous hole
-    if (fmt === 'stableford' && prevPts != null) prevLabel = `H${prevH}: ${prevGross} gross · ${prevPts}pts`;
-    else if (fmt === 'stroke' && prevNet != null) prevLabel = `H${prevH}: ${prevGross} gross · ${prevNet} net`;
-    else if (fmt === 'split6' && prevEntry.holePts?.[pi] != null) prevLabel = `H${prevH}: ${prevGross} gross · ${prevEntry.holePts[pi]}pts`;
-    else prevLabel = `H${prevH}: ${prevGross}`;
-  }
-
-  // If this hole already has a recorded entry (user went back to edit it),
-  // pre-fill the score button with that value
-  const existingEntry = gameState.log?.[h];
-  const existingGross = existingEntry?.grosses?.[pi];
-
-  const hasExisting = existingGross != null;
-  // When no existing score, pre-fill with par so players can just tap Next
-  const effectiveGross = hasExisting ? existingGross : par;
-  const isPickup    = existingEntry?.pickups?.[pi] ?? false;
-  const scoreBtnVal   = hasExisting
-    ? (isPickup ? `<span style="font-size:0.75rem;font-weight:800;display:block;line-height:1.1;">P.Up</span><span style="font-size:0.85rem;font-weight:700;">(${existingGross})</span>` : String(existingGross))
-    : 'Score';
-  let scoreBtnStyle;
-  if (!hasExisting) {
-    scoreBtnStyle = 'border:2px solid var(--border);background:var(--surface2);color:var(--muted);';
-  } else if (isPickup) {
-    scoreBtnStyle = 'border:2px solid var(--gold);background:var(--gold);color:#fff;';
-  } else {
-    const color = scoreColorForRelToPar(existingGross - par, existingGross);
-    scoreBtnStyle = `border:2px solid ${color};background:${color};color:${existingGross === 1 ? '#000' : '#fff'};`;
-  }
-
-  // Build the inline scoring control.
-  // cv${pi} remains the canonical score DOM node — recordHole() still reads
-  // cv${pi}.dataset.value and cv${pi}.dataset.pickup, unchanged.
-  // All scoring, pickup, and Scorecard Edit paths are unaffected.
+  const total = _playerTotals(gameState)[pi];
+  const unit  = fmt === 'skins' ? (total === 1 ? 'skin' : 'skins') : fmt === 'stroke' ? 'net' : 'pts';
+  const hcp   = isIndiv ? gameState.playingHandicaps[pi] : gameState.matchHandicaps[pi];
+  const hasTotal = !isPair && fmt !== 'match';
 
   const row = document.createElement('div');
-  row.className = `gi-row${inChair ? ' in-chair' : ''}`;
-
-  // Score colour / content for the centre disc
-  // When no score yet, show par in the disc with a faint "par" colour so the
-  // user can see the default and just tap Next without touching anything.
-  const parColor   = scoreColorForRelToPar(0, par); // always the par (green) colour
-  const discColor  = isPickup ? 'var(--gold)'
-    : scoreColorForRelToPar(effectiveGross - par, effectiveGross);
-  const discText   = isPickup
-    ? `<span style="font-size:0.72rem;font-weight:800;line-height:1.1;display:block;">P.Up</span><span style="font-size:0.82rem;font-weight:700;opacity:0.85;">(${existingGross})</span>`
-    : String(effectiveGross);
-  const discTextColor = effectiveGross === 1 ? 'var(--white)' : '#fff';
-  // New hole: show par colour with dashed border + dimmed to signal "default, not yet confirmed"
-  const discOpacity = hasExisting ? '' : 'opacity:0.7;';
-  const discBorder = hasExisting ? `2px solid ${discColor}` : `2px dashed ${parColor}`;
-
-  const shotPill = extra > 0
-    ? `<span class="gi-shot-badge"><span class="gi-shot-num">${extra}</span><span class="gi-shot-lbl">shot${extra > 1 ? 's' : ''}</span></span>`
-    : extra < 0
-      ? `<span class="gi-pill gi-pill-plus">−${-extra}</span>`
-      : ``;
-  row.classList.add('gi-card');
+  row.className = `gi-row gi-card${inChair ? ' in-chair' : ''}${roomy ? ' gi-big' : ''}`;
   row.dataset.pi    = String(pi);
   row.dataset.extra = String(extra);
   row.dataset.par   = String(par);
 
-  row.innerHTML = `
+  const stepper = _stepperHtml(`cv${pi}`, start, _netCaption(start, par, extra, isPickup, _giCaptionIsPts()), isPickup);
+  const tags = `${inChair ? '<span class="gi-tag">In the chair</span>' : ''}<span class="gi-tag" data-counts="${pi}" hidden>Counts</span>`;
+
+  row.innerHTML = roomy ? `
     <div class="gi-top">
+      <div class="gi-avatar">${_esc(toInitials(gameState.names[pi]).slice(0, 2))}</div>
       <div class="gi-id">
-        <div class="gi-name">
-          <span class="dot" style="background:${pHex(pi)};"></span>
-          <span class="gi-name-txt">${shortName(gameState.names[pi])}</span>
-          ${inChair ? '<span class="gi-chair">🪑</span>' : ''}
-        </div>
-        <div class="gi-hcp"><span class="gi-hcp-long">${hcpLine}</span><span class="gi-hcp-short">HCP ${isIndiv ? gameState.playingHandicaps[pi] : gameState.matchHandicaps[pi]}</span> · <b>${_giRunningTotal(pi)}</b></div>
-        <div class="gi-prev" id="gi-prev-${pi}">${prevLabel}</div>
+        <div class="gi-name">${_esc(gameState.names[pi])}</div>
+        <div class="gi-hcp">${isIndiv ? 'Playing' : 'Match'} HCP ${hcp} · ${_shotsHereTxt(extra)}</div>${tags}
       </div>
-      <div class="gi-calc">
-        <div class="gi-calc-lbl">This hole</div>
-        <div class="gi-calc-val" id="gi-calc-${pi}">—</div>
-      </div>
+      ${hasTotal ? `<div class="gi-total"><b>${total}</b><span>Total ${unit}</span></div>` : ''}
     </div>
-    <div class="gi-score-ctrl">
-      <div class="gi-side">${_giShotPill(extra)}<div class="gi-rel" id="gi-rel-${pi}">${_giCaption(effectiveGross, par, extra, isPickup, _giCaptionIsPts())}</div></div>
-      <button class="gi-arr gi-arr-dn" data-pi="${pi}" aria-label="One less">
-        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      </button>
-      <div class="gi-disc-wrap">
-        <!-- Centre score disc — always has a value (defaults to par for new holes) -->
-        <div id="cv${pi}" class="score-btn gi-score-disc has-score${hasExisting ? '' : ' par-default'}${isPickup ? ' is-pickup' : ''}" data-pi="${pi}"
-          data-value="${effectiveGross}" data-pickup="${isPickup ? '1' : '0'}"
-          style="--sc:${_giRingColor(hasExisting ? discColor : parColor)};${discOpacity}">${discText}</div>
+    ${stepper}
+    <button type="button" class="gi-pickup-btn${isPickup ? ' is-on' : ''}">${isPickup ? 'Undo pick up' : 'Pick up'}</button>` : `
+    <div class="gi-main">
+      <div class="gi-id">
+        <div class="gi-name">${_esc(isPair ? _firstName(gameState, pi) : shortName(gameState.names[pi]))}</div>
+        <div class="gi-hcp">${hasTotal ? `<b>${total} ${unit}</b> · ` : ''}${extra > 0 ? _pl(extra, 'shot') : extra < 0 ? `Gives ${-extra}` : 'No shot'}</div>${tags}
       </div>
-      <button class="gi-arr gi-arr-up" data-pi="${pi}" aria-label="One more">
-        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      </button>
-      <!-- Pickup button -->
-      <button class="gi-pickup-btn${isPickup ? ' is-on' : ''}" data-pi="${pi}">Pick<br>up</button>
+      ${stepper}
     </div>`;
 
-  // Fill the "This hole" calc — always shown (defaults to par for new holes)
-  queueMicrotask(() => _giUpdateCalc(pi, effectiveGross, isPickup, row));
+  _wireStepper(row, `cv${pi}`, 1, par + extra + 5,
+    v => setScoreValue(pi, h, par, v, false),
+    () => openScorePicker(pi, h, par));
 
-  // ── Wire the new inline controls ──────────────────────────────────
-  // Touch model: touchstart fires immediately with e.preventDefault() to
-  // suppress the synthetic click (no double-fire). _pageScrolling guard
-  // prevents accidental taps while the user is scrolling.
-
-  function _liveSetScore(newVal, newIsPickup) {
-    setScoreValue(pi, h, par, newVal, newIsPickup);
-  }
-
-  function _currentScore() {
-    const el = document.getElementById(`cv${pi}`);
-    const v = parseInt(el?.dataset?.value, 10);
-    return isNaN(v) ? null : v;
-  }
-
-  function _currentIsPickup() {
-    return document.getElementById(`cv${pi}`)?.dataset?.pickup === '1';
-  }
-
-  const MIN_GROSS = 1;
-  const MAX_GROSS = par + extra + 5; // sensible ceiling
-
-  // DOWN arrow — decrease by 1
-  row.querySelector('.gi-arr-dn').addEventListener('touchstart', (e) => {
-    if (_pageScrolling) return;
-    e.preventDefault();
-    const cur = _currentScore();
-    const next = cur != null ? cur - 1 : par - 1;
-    if (next < MIN_GROSS) return;
-    _liveSetScore(next, false);
-  }, { passive: false });
-  row.querySelector('.gi-arr-dn').addEventListener('click', (e) => {
-    if (e.sourceCapabilities?.firesTouchEvents) return; // already handled
-    const cur = _currentScore();
-    const next = cur != null ? cur - 1 : par - 1;
-    if (next < MIN_GROSS) return;
-    _liveSetScore(next, false);
+  row.querySelector('.gi-pickup-btn')?.addEventListener('click', () => {
+    const on = document.getElementById(`cv${pi}`)?.dataset.pickup === '1';
+    // A pick-up scores net double bogey; undoing it goes back to par
+    setScoreValue(pi, h, par, on ? par : par + extra + 2, !on);
   });
-
-  // UP arrow — increase by 1
-  row.querySelector('.gi-arr-up').addEventListener('touchstart', (e) => {
-    if (_pageScrolling) return;
-    e.preventDefault();
-    const cur = _currentScore();
-    const next = cur != null ? cur + 1 : par + 1;
-    if (next > MAX_GROSS) return;
-    _liveSetScore(next, false);
-  }, { passive: false });
-  row.querySelector('.gi-arr-up').addEventListener('click', (e) => {
-    if (e.sourceCapabilities?.firesTouchEvents) return;
-    const cur = _currentScore();
-    const next = cur != null ? cur + 1 : par + 1;
-    if (next > MAX_GROSS) return;
-    _liveSetScore(next, false);
-  });
-
-  // Centre disc — tap to set par
-  row.querySelector('.gi-score-disc').addEventListener('touchstart', (e) => {
-    if (_pageScrolling) return;
-    e.preventDefault();
-    if (_currentIsPickup()) {
-      // Un-pickup: restore to par
-      _liveSetScore(par, false);
-    } else {
-      _liveSetScore(par, false);
-    }
-  }, { passive: false });
-  row.querySelector('.gi-score-disc').addEventListener('click', (e) => {
-    if (e.sourceCapabilities?.firesTouchEvents) return;
-    _liveSetScore(par, false);
-  });
-
-  // Pickup button
-  row.querySelector('.gi-pickup-btn').addEventListener('touchstart', (e) => {
-    if (_pageScrolling) return;
-    e.preventDefault();
-    if (_currentIsPickup()) {
-      // Un-pickup: restore to par
-      _liveSetScore(par, false);
-    } else {
-      // Use existing pickup value: net double bogey
-      const morePickupVal = par + extra + 2;
-      _liveSetScore(morePickupVal, true);
-    }
-  }, { passive: false });
-  row.querySelector('.gi-pickup-btn').addEventListener('click', (e) => {
-    if (e.sourceCapabilities?.firesTouchEvents) return;
-    if (_currentIsPickup()) {
-      _liveSetScore(par, false);
-    } else {
-      const morePickupVal = par + extra + 2;
-      _liveSetScore(morePickupVal, true);
-    }
-  });
-
   return row;
 }
 
 // ── Score Picker Modal ────────────────────────────────────────────
-function openTexasScorePicker(h, par) {
-  // Reuse the existing score picker modal
-  const teamHcp   = gameState.teamHcp ?? 0;
-  const teamExtra = Math.floor(teamHcp / 18) + (h < (teamHcp % 18) ? 1 : 0);
-  // Actually use strokesOnHole for per-hole calculation
-  const { strokesOnHole: soHole } = (() => {
-    // inline import reference
-    return { strokesOnHole: (hcp, si) => (hcp <= 0 ? 0 : Math.floor(hcp / 18) + (si <= (hcp % 18) ? 1 : 0)) };
-  })();
-  const si     = gameState.si[h];
-  const extra  = soHole(teamHcp, si);
-  const min    = Math.max(1, par - 2), max = par + 3;
+// Rows show net | gross | points. onPick(value, isPickup).
+function _openPicker({ name, h, par, extra, current, pickupLabel, onPick }) {
+  _spScrolling = false; // always reset before opening picker
+  document.getElementById('sp-player-name').textContent = name;
+  document.getElementById('sp-context').textContent =
+    `Hole ${h + 1 + (gameState.holeOffset ?? 0)} · Par ${par} · ${extra > 0 ? _pl(extra, 'shot') : 'No shot'}`;
 
-  document.getElementById('sp-player-name').textContent = gameState.teamName ?? 'Team';
-  document.getElementById('sp-context').textContent     = `Hole ${h + 1} · Par ${par} · Team HCP ${teamHcp} (${extra} shot${extra !== 1 ? 's' : ''} on this hole)`;
-
+  // Par 3: 1-9   Par 4: 1-10   Par 5: 2-11
+  const min = par >= 5 ? 2 : 1, max = par <= 3 ? 9 : par === 4 ? 10 : 11;
   const gridEl = document.getElementById('sp-grid');
   gridEl.innerHTML = Array.from({ length: max - min + 1 }, (_, i) => {
-    const v        = min + i;
-    const net      = v - extra;
-    const pts      = Math.max(0, 2 + par - net);
-    const relToPar = v - par;
-    let circleColor;
-    if (relToPar === 0)      circleColor = 'var(--green)';
-    else if (relToPar < 0)   circleColor = '#d64545';
-    else if (relToPar <= 2)  circleColor = '#3a7bd5';
-    else                     circleColor = '#2a2a2a';
-
-    return `<button class="sp-num-btn" data-val="${v}"
-      style="display:grid;grid-template-columns:1fr 2fr 1fr;align-items:center;
-             padding:0.55rem 0.5rem;border-radius:12px;border:none;cursor:pointer;background:var(--surface2);">
-      <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;color:var(--white);">${net}</span>
-      <span style="display:flex;align-items:center;justify-content:center;width:54px;height:54px;margin:0 auto;
-                    border-radius:50%;background:${circleColor};color:#fff;
-                    font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.7rem;">${v}</span>
-      <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;color:var(--muted2);">${pts > 0 ? pts : '-'}</span>
-    </button>`;
+    const v = min + i;
+    return `<button class="sp-num-btn${v === current ? ' is-current' : ''}${v === par ? ' is-par' : ''}" data-val="${v}">
+      <span>${v - extra}</span><b>${v}</b><span>${stablefordPoints(v, extra, par) || '–'}</span></button>`;
   }).join('');
 
-  gridEl.querySelectorAll('.sp-num-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const scoreEl = document.getElementById('cv-texas');
-      if (scoreEl) {
-        const val = parseInt(btn.dataset.val, 10);
-        const color = scoreColorForRelToPar(val - par);
-        scoreEl.dataset.value   = btn.dataset.val;
-        scoreEl.textContent     = btn.dataset.val;
-        scoreEl.style.color     = '#fff';
-        scoreEl.style.background = color;
-        scoreEl.style.borderColor = color;
-      }
-      closeScorePicker();
-    });
-  });
+  const pickBtn = document.getElementById('sp-pickup');
+  pickBtn.style.display = pickupLabel ? '' : 'none';
+  pickBtn.textContent   = pickupLabel ?? '';
 
-  document.getElementById('sp-pickup')?.classList.add('hidden');
+  attachScrollGuard(gridEl);
+  const choose = (v, pickup) => {
+    if (_spScrolling) { _spScrolling = false; return; }
+    onPick(v, pickup);
+    closeScorePicker();
+  };
+  gridEl.querySelectorAll('.sp-num-btn').forEach(btn => {
+    const v = parseInt(btn.dataset.val, 10);
+    btn.addEventListener('click', e => { e.stopPropagation(); choose(v, false); });
+    // preventDefault first: it stops the late iOS click from scoring a second time
+    btn.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); choose(v, false); }, { passive: false });
+  });
+  pickBtn.onclick = e => { e.stopPropagation(); _spScrolling = false; choose(par + extra + 2, true); };
+  document.getElementById('sp-cancel').onclick = closeScorePicker;
+
+  // Open first: positions are all zero while the modal is hidden
   document.getElementById('modal-score-picker').classList.add('open');
+  const target = gridEl.querySelector(`.sp-num-btn[data-val="${Math.max(min, Math.min(current, par) - 1)}"]`);
+  requestAnimationFrame(() => {
+    if (target) gridEl.scrollTop += target.getBoundingClientRect().top - gridEl.getBoundingClientRect().top;
+  });
 }
 
+function openTeamScorePicker(h, par, extra, setTeam) {
+  const current = parseInt(document.getElementById('cv-team')?.dataset.value, 10);
+  _openPicker({ name: gameState.teamName ?? 'Team', h, par, extra, current, onPick: v => setTeam(v) });
+}
 
 // ── Score picker scroll guard ──────────────────────────────────
 // Tracks whether a scroll happened during a touch sequence.
@@ -9615,126 +8878,11 @@ function attachScrollGuard(gridEl) {
 }
 
 function openScorePicker(pi, h, par) {
-  _spScrolling = false; // always reset before opening picker
-  const cvEl = document.getElementById(`cv${pi}`);
-  const current = cvEl?.dataset.value;
-
-  document.getElementById('sp-player-name').textContent = gameState.names[pi];
-  document.getElementById('sp-context').textContent = `Hole ${h + 1} · Par ${par}`;
-
-  const fmt     = gameState.format;
-  const isIndiv = ['stableford','stroke','best2'].includes(fmt);
-  const extra   = isIndiv
-    ? indivStrokesOnHole(gameState.playingHandicaps[pi], gameState.si[h])
-    : strokesOnHole(gameState.matchHandicaps[pi], gameState.si[h]);
-
-  // Full range per par, scrollable rather than paginated:
-  //   Par 3: 1-9   Par 4: 1-10   Par 5: 2-11
-  let min, max;
-  if (par <= 3)       { min = 1; max = 9;  }
-  else if (par === 4) { min = 1; max = 10; }
-  else                { min = 2; max = 11; }
-  min = Math.max(1, min);
-
-  const buildBtn = (v) => {
-    const isCurrent = current && parseInt(current) === v;
-    const relToPar = v - par;
-    const net      = v - extra;
-    const pts      = stablefordPoints(v, extra, par);
-
-    // Colour by gross relative to par:
-    // gold = hole-in-one, green = par, red = under par, blue = bogey/double, black = triple+
-    let circleColor;
-    if (v === 1)               circleColor = 'var(--gold)';
-    else if (relToPar === 0)   circleColor = 'var(--green)';
-    else if (relToPar < 0)     circleColor = '#d64545';
-    else if (relToPar <= 2)    circleColor = '#3a7bd5';
-    else                       circleColor = '#2a2a2a';
-
-    const ring = isCurrent ? 'box-shadow:0 0 0 3px var(--gold);' : '';
-
-    return `<button class="sp-num-btn" data-val="${v}"
-      style="display:grid;grid-template-columns:1fr 2fr 1fr;align-items:center;gap:0.4fr;
-             padding:0.55rem 0.5rem;border-radius:12px;border:none;cursor:pointer;
-             background:var(--surface2);${ring}">
-      <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;color:${v === 1 ? 'var(--gold)' : relToPar < 0 ? '#d64545' : 'var(--white)'};">${net}</span>
-      <span style="display:flex;align-items:center;justify-content:center;width:54px;height:54px;margin:0 auto;
-                    border-radius:50%;background:${circleColor};color:${v === 1 ? '#000' : '#fff'};
-                    font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.7rem;">${v}</span>
-      <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;color:var(--muted2);">${pts > 0 ? pts : '-'}</span>
-    </button>`;
-  };
-
-  const gridEl = document.getElementById('sp-grid');
-  const morePickupVal = par + extra + 2; // gross that gives net double bogey = 0 pts
-
-  gridEl.innerHTML =
-    Array.from({ length: max - min + 1 }, (_, i) => buildBtn(min + i)).join('')
-    + `<button id="sp-pickup" class="btn"
-        style="width:100%;font-size:0.95rem;font-weight:700;padding:0.85rem;margin-top:0.2rem;
-               background:var(--gold);border:none;color:#000;">
-        🏌️ Pick Up / DNF
-      </button>`;
-
-  attachScrollGuard(gridEl);
-  gridEl.querySelectorAll('.sp-num-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      // Desktop/mouse fallback only. On touch devices this is always
-      // suppressed by e.preventDefault() in the touchend handler below.
-      e.stopPropagation();
-      if (_spScrolling) { _spScrolling = false; return; }
-      const v = parseInt(btn.dataset.val, 10);
-      setScoreValue(pi, h, par, v, false);
-      closeScorePicker();
-    });
-    btn.addEventListener('touchend', (e) => {
-      // e.preventDefault() is called FIRST, unconditionally.
-      // This suppresses the iOS synthetic click that fires ~300ms later,
-      // preventing a second call to setScoreValue() via the click handler.
-      // Without this, if the touchend exits early (scroll detected),
-      // the synthetic click fires later and can call setScoreValue() at an
-      // unexpected time — causing delayed/duplicate score commits.
-      e.preventDefault();
-      e.stopPropagation();
-      if (_spScrolling) { _spScrolling = false; return; }
-      const v = parseInt(btn.dataset.val, 10);
-      setScoreValue(pi, h, par, v, false);
-      closeScorePicker();
-    }, { passive: false });
+  const current = parseInt(document.getElementById(`cv${pi}`)?.dataset.value, 10);
+  _openPicker({
+    name: gameState.names[pi], h, par, extra: _shotsOnHole(pi, h), current,
+    pickupLabel: 'Pick up', onPick: (v, pickup) => setScoreValue(pi, h, par, v, pickup),
   });
-
-  document.getElementById('sp-pickup').onclick = (e) => {
-    e.stopPropagation();
-    if (_spScrolling) { _spScrolling = false; return; }
-    setScoreValue(pi, h, par, morePickupVal, true);
-    closeScorePicker();
-  };
-
-  document.getElementById('sp-cancel').onclick = closeScorePicker;
-
-  // Open the modal FIRST — while it's display:none, every element inside it
-  // (including sp-grid and its buttons) reports zero size and zero position,
-  // so any scroll-position math done before this point is meaningless.
-  document.getElementById('modal-score-picker').classList.add('open');
-
-  // Default scroll position: show Birdie (par - 1) at the top of the list,
-  // so Eagle/better is just a small scroll up and most scores need no
-  // scrolling at all. If a score is already set for this hole, scroll to
-  // that instead so re-opening the picker shows the current pick.
-  const targetVal = (current ? parseInt(current, 10) : null) ?? (par - 1);
-  const targetBtn = gridEl.querySelector(`.sp-num-btn[data-val="${Math.max(min, targetVal)}"]`);
-  if (targetBtn) {
-    // Use rendered positions via getBoundingClientRect, computed on the next
-    // frame so layout has settled after the modal became visible.
-    requestAnimationFrame(() => {
-      const gridRect = gridEl.getBoundingClientRect();
-      const btnRect  = targetBtn.getBoundingClientRect();
-      const delta    = (btnRect.top - gridRect.top) - 6; // small top padding
-      gridEl.scrollTop = Math.max(0, gridEl.scrollTop + delta);
-    });
-  } else {
-    gridEl.scrollTop = 0;
-  }
 }
 
 // ── Score picker ghost-click guard ───────────────────────────────
@@ -9747,153 +8895,35 @@ function closeScorePicker() {
   _amendPickerMode = false; // cancel amend pick if user dismisses without selecting
   document.getElementById('modal-score-picker').classList.remove('open');
   _pickerJustClosed = true;
-  // Clear after a generous window — 600ms covers all iOS devices
-  setTimeout(() => { _pickerJustClosed = false; }, 600);
+  setTimeout(() => { _pickerJustClosed = false; }, 400);
 }
 
-// Foursomes / Greensomes: one shared score per pair (alternate shot — single
-// ball), so this writes to cv-pair-A/B instead of an individual cv${pi}.
-// Net/points shown in the picker use the pair's combined match handicap.
-function openPairScorePicker(label, h, par, anchorPi) {
-  const cvEl    = document.getElementById(`cv-pair-${label}`);
-  const current = cvEl?.dataset.value;
-
-  const p0 = label === 'A' ? 0 : 2, p1 = label === 'A' ? 1 : 3;
-  const pairNames = `${shortName(gameState.names[p0]??'')} & ${shortName(gameState.names[p1]??'')}`;
-
-  document.getElementById('sp-player-name').textContent = `Pair ${label} — ${pairNames}`;
-  document.getElementById('sp-context').textContent = `Hole ${h + 1} · Par ${par}`;
-
-  const fmt     = gameState.format;
-  const mh      = gameState.matchHandicaps ?? [];
-  const pairHcp = fmt === 'greensomes'
-    ? greensomesPairHandicap(mh[p0] ?? 0, mh[p1] ?? 0, gameState.rulesVersion ?? 0)
-    : foursomedPairHandicap(mh[p0] ?? 0, mh[p1] ?? 0);
-  const extra   = strokesOnHole(pairHcp, gameState.si[h]);
-
-  let min, max;
-  if (par <= 3)       { min = 1; max = 9;  }
-  else if (par === 4) { min = 1; max = 10; }
-  else                { min = 2; max = 11; }
-  min = Math.max(1, min);
-
-  const buildBtn = (v) => {
-    const isCurrent = current && parseInt(current) === v;
-    const relToPar = v - par;
-    const net      = v - extra;
-    const pts      = stablefordPoints(v, extra, par); // for display only — match play decides the hole, not points
-
-    let circleColor;
-    if (v === 1)               circleColor = 'var(--gold)';
-    else if (relToPar === 0)   circleColor = 'var(--green)';
-    else if (relToPar < 0)     circleColor = '#d64545';
-    else if (relToPar <= 2)    circleColor = '#3a7bd5';
-    else                       circleColor = '#2a2a2a';
-
-    const ring = isCurrent ? 'box-shadow:0 0 0 3px var(--gold);' : '';
-
-    return `<button class="sp-num-btn" data-val="${v}"
-      style="display:grid;grid-template-columns:1fr 2fr 1fr;align-items:center;gap:0.4fr;
-             padding:0.55rem 0.5rem;border-radius:12px;border:none;cursor:pointer;
-             background:var(--surface2);${ring}">
-      <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;color:${v === 1 ? 'var(--gold)' : relToPar < 0 ? '#d64545' : 'var(--white)'};">${net}</span>
-      <span style="display:flex;align-items:center;justify-content:center;width:54px;height:54px;margin:0 auto;
-                    border-radius:50%;background:${circleColor};color:${v === 1 ? '#000' : '#fff'};
-                    font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.7rem;">${v}</span>
-      <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.3rem;color:var(--muted2);">${pts > 0 ? pts : '-'}</span>
-    </button>`;
-  };
-
-  const gridEl = document.getElementById('sp-grid');
-  const pickupVal = par + extra + 2; // gross that gives net double bogey = 0 pts
-
-  gridEl.innerHTML =
-    Array.from({ length: max - min + 1 }, (_, i) => buildBtn(min + i)).join('')
-    + `<button id="sp-pickup" class="btn"
-        style="width:100%;font-size:0.95rem;font-weight:700;padding:0.85rem;margin-top:0.2rem;
-               background:var(--gold);border:none;color:#000;">
-        🏌️ Pick Up / Concede Hole
-      </button>`;
-
-  attachScrollGuard(gridEl);
-  gridEl.querySelectorAll('.sp-num-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (_spScrolling) { _spScrolling = false; return; }
-      const v = parseInt(btn.dataset.val, 10);
-      setPairScoreValue(label, h, par, v, false);
-      closeScorePicker();
-    });
-    btn.addEventListener('touchend', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (_spScrolling) { _spScrolling = false; return; }
-      const v = parseInt(btn.dataset.val, 10);
-      setPairScoreValue(label, h, par, v, false);
-      closeScorePicker();
-    }, { passive: false });
+// One shared score per pair (one ball), stored on cv-pair-A/B.
+function openPairScorePicker(label, h, par, extra) {
+  const current = parseInt(document.getElementById(`cv-pair-${label}`)?.dataset.value, 10);
+  _openPicker({
+    name: _sideName(gameState, label === 'A' ? 0 : 1), h, par, extra, current,
+    pickupLabel: 'Pick up', onPick: (v, pickup) => setPairScoreValue(label, h, par, v, pickup),
   });
+}
 
-  document.getElementById('sp-cancel').onclick = closeScorePicker;
-  document.getElementById('modal-score-picker').classList.add('open');
-
-  document.getElementById('sp-pickup').onclick = (e) => {
-    e.stopPropagation();
-    if (_spScrolling) { _spScrolling = false; return; }
-    setPairScoreValue(label, h, par, pickupVal, true);
-    closeScorePicker();
-  };
-
-  const targetVal = (current ? parseInt(current, 10) : null) ?? (par - 1);
-  const targetBtn = gridEl.querySelector(`.sp-num-btn[data-val="${Math.max(min, targetVal)}"]`);
-  if (targetBtn) {
-    requestAnimationFrame(() => {
-      const gridRect = gridEl.getBoundingClientRect();
-      const btnRect  = targetBtn.getBoundingClientRect();
-      const delta    = (btnRect.top - gridRect.top) - 6;
-      gridEl.scrollTop = Math.max(0, gridEl.scrollTop + delta);
-    });
-  } else {
-    gridEl.scrollTop = 0;
-  }
+function _paintScore(el, value, isPickup, asPts) {
+  const row = el.closest('.gi-card');
+  const extra = parseInt(row?.dataset.extra, 10) || 0, par = parseInt(row?.dataset.par, 10);
+  el.dataset.value  = String(value);
+  el.dataset.pickup = isPickup ? '1' : '0';
+  el.classList.toggle('is-pickup', !!isPickup);
+  el.querySelector('b').textContent    = String(value);
+  el.querySelector('span').textContent = _netCaption(value, par, extra, isPickup, asPts);
+  const pick = row?.querySelector('.gi-pickup-btn');
+  if (pick) { pick.classList.toggle('is-on', !!isPickup); pick.textContent = isPickup ? 'Undo pick up' : 'Pick up'; }
+  _giTouched = true;
+  _refreshHoleSummary();
 }
 
 function setPairScoreValue(label, h, par, value, isPickup) {
-  const cvEl = document.getElementById(`cv-pair-${label}`);
-  if (!cvEl) return;
-  cvEl.dataset.value  = String(value);
-  cvEl.dataset.pickup = isPickup ? '1' : '0';
-
-  const isCard = !!cvEl.closest('.gi-card');
-  if (isCard) {
-    // gi-card ring disc — styled via --sc CSS var, same as individual player scorer
-    cvEl.classList.add('has-score');
-    cvEl.classList.remove('par-default');
-    cvEl.style.opacity = '';
-    cvEl.classList.toggle('is-pickup', !!isPickup);
-    if (isPickup) {
-      cvEl.style.setProperty('--sc', 'var(--gold)');
-      cvEl.innerHTML = `<span class="gi-pu-lbl">P.Up</span><span class="gi-pu-val">(${value})</span>`;
-    } else {
-      const color = scoreColorForRelToPar(value - par, value);
-      cvEl.style.setProperty('--sc', _giRingColor(color));
-      cvEl.textContent = String(value);
-    }
-  } else {
-    // Legacy flat button (modal picker path)
-    cvEl.textContent = String(value);
-    if (isPickup) {
-      cvEl.style.color       = '#fff';
-      cvEl.style.background  = 'var(--gold)';
-      cvEl.style.borderColor = 'var(--gold)';
-      cvEl.innerHTML = `<span style="font-size:0.75rem;font-weight:800;display:block;line-height:1.1;">P.Up</span><span style="font-size:0.85rem;font-weight:700;color:rgba(255,255,255,0.8);">(${value})</span>`;
-    } else {
-      const color = scoreColorForRelToPar(value - par, value);
-      cvEl.style.color       = value === 1 ? '#000' : '#fff';
-      cvEl.style.background  = color;
-      cvEl.style.borderColor = color;
-    }
-  }
+  const el = document.getElementById(`cv-pair-${label}`);
+  if (el) _paintScore(el, value, isPickup, _teamMode(gameState) === 'stableford');
 }
 
 // Shared colour logic for a recorded gross score relative to par
@@ -9931,60 +8961,8 @@ function setScoreValue(pi, h, par, value, isPickup) {
     return;
   }
 
-  const cvEl = document.getElementById(`cv${pi}`);
-  if (!cvEl) return;
-  cvEl.dataset.value  = String(value);
-  cvEl.dataset.pickup = isPickup ? '1' : '0';
-
-  const isCard = !!cvEl.closest('.gi-card');
-  if (isCard) {
-    // Stitch-style ring disc: colour via --sc, styling in CSS
-    cvEl.classList.add('has-score');
-    cvEl.classList.remove('par-default');
-    cvEl.style.opacity = ''; // clear par-default dim
-    cvEl.classList.toggle('is-pickup', !!isPickup);
-    if (isPickup) {
-      cvEl.style.setProperty('--sc', 'var(--gold)');
-      cvEl.innerHTML = `<span class="gi-pu-lbl">P.Up</span><span class="gi-pu-val">(${value})</span>`;
-    } else {
-      cvEl.style.setProperty('--sc', _giRingColor(scoreColorForRelToPar(value - par, value)));
-      cvEl.textContent = String(value);
-    }
-    cvEl.closest('.gi-card')?.querySelector('.gi-pickup-btn')?.classList.toggle('is-on', !!isPickup);
-    _giUpdateCalc(pi, value, isPickup);
-    return;
-  }
-
-  if (isPickup) {
-    cvEl.style.color       = '#fff';
-    cvEl.style.background  = 'var(--gold)';
-    cvEl.style.borderColor = 'var(--gold)';
-    cvEl.style.fontSize    = '1rem';
-    cvEl.innerHTML = `<span style="font-size:0.72rem;font-weight:800;display:block;line-height:1.1;">P.Up</span><span style="font-size:0.82rem;font-weight:700;opacity:0.85;">(${value})</span>`;
-  } else {
-    const relToPar = value - par;
-    const color = scoreColorForRelToPar(relToPar, value);
-    cvEl.style.color       = value === 1 ? '#000' : '#fff';
-    cvEl.style.background  = color;
-    cvEl.style.borderColor = color;
-    cvEl.style.fontSize    = '1.55rem';
-    cvEl.textContent       = String(value);
-  }
-
-  // Update the pickup button style in the inline control (if present)
-  const pickupBtn = cvEl.closest('.gi-row')?.querySelector('.gi-pickup-btn');
-  if (pickupBtn) {
-    if (isPickup) {
-      pickupBtn.style.background  = 'var(--gold)';
-      pickupBtn.style.color       = '#000';
-      pickupBtn.style.borderColor = 'var(--gold)';
-    } else {
-      pickupBtn.style.background  = 'rgba(255,255,255,0.04)';
-      pickupBtn.style.color       = 'var(--muted)';
-      pickupBtn.style.borderColor = 'var(--border2)';
-    }
-  }
-
+  const el = document.getElementById(`cv${pi}`);
+  if (el) _paintScore(el, value, isPickup, _giCaptionIsPts());
 }
 
 // ----------------------------------------------------------------
@@ -10170,7 +9148,7 @@ function _renderAmendScorecard() {
     const bg = gross === 1 ? 'var(--gold)' : r < 0 ? '#d64545' : r === 0 ? 'var(--green)' : r <= 2 ? '#3a7bd5' : '#555';
     return `<div style="display:inline-flex;align-items:center;justify-content:center;
       width:${size}px;height:${size}px;border-radius:50%;background:${bg};
-      font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:${Math.round(size*0.44)}px;
+      font-family:var(--font-ui);font-weight:800;font-size:${Math.round(size*0.44)}px;
       color:${gross===1?'#000':'#fff'};flex-shrink:0;${extraStyle}">${gross}</div>`;
   };
 
@@ -10186,7 +9164,7 @@ function _renderAmendScorecard() {
         const up   = Math.abs(ms);
         const leading = pairColIdx === 0 ? ms > 0 : ms < 0;
         const msTxt = ms === 0 ? 'All Sq' : leading ? `${up} Up` : `${up} Dn`;
-        const msCol = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : '#5ba8d8';
+        const msCol = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : 'var(--blue)';
         headerCells += `<th style="min-width:${colW}px;padding:0.3rem 0.4rem;text-align:center;">
           <div style="display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap;">
             <span style="width:7px;height:7px;border-radius:50%;background:${pc.colors[0]};display:inline-block;flex-shrink:0;"></span>
@@ -10207,7 +9185,7 @@ function _renderAmendScorecard() {
         const up   = Math.abs(ms);
         const leading = pairColIdx === 0 ? ms > 0 : ms < 0;
         const msTxt = ms === 0 ? 'All Sq' : leading ? `${up} Up` : `${up} Dn`;
-        const msCol = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : '#5ba8d8';
+        const msCol = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : 'var(--blue)';
         headerCells += `<th style="min-width:${colW}px;padding:0.3rem 0.4rem;text-align:center;">
           <div style="display:flex;align-items:center;justify-content:center;gap:20px;">
             <span style="font-size:1.5rem;font-weight:800;color:${pc.colors[0]};white-space:nowrap;line-height:1;">${ini0}</span>
@@ -10238,11 +9216,11 @@ function _renderAmendScorecard() {
     const played  = !!entry;
     const isCurrent = h === gameState.hole && !played;
 
-    const rowBg = isCurrent ? 'background:rgba(212,168,67,0.07);'
+    const rowBg = isCurrent ? 'background:rgba(6,122,69,0.07);'
       : played ? '' : 'opacity:0.38;';
 
     let cells = `<td class="asc-hole-cell" style="${rowBg}">
-      <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:2rem;color:var(--white);line-height:1;">${holeNum}</span>
+      <span style="font-family:var(--font-ui);font-weight:800;font-size:2rem;color:var(--white);line-height:1;">${holeNum}</span>
       <div style="font-size:1.1rem;color:var(--muted);font-weight:600;white-space:nowrap;line-height:1.2;">P${parH} S${siH}</div>
     </td>`;
 
@@ -10256,7 +9234,7 @@ function _renderAmendScorecard() {
         const result  = pc.getResult(entry);
 
         // Result disc colour
-        const discBg    = result?.won ? 'var(--gold)' : result?.halved ? 'var(--surface3)' : 'var(--surface3)';
+        const discBg    = result?.won ? 'var(--lime)' : result?.halved ? 'var(--surface3)' : 'var(--surface3)';
         const discBorder = result?.won ? 'var(--gold)' : 'var(--border)';
         const discTextCol = result?.won ? '#000' : 'var(--muted2)';
         const scoreStr  = result?.score != null ? String(result.score) : '–';
@@ -10286,7 +9264,7 @@ function _renderAmendScorecard() {
               <div style="display:flex;align-items:baseline;justify-content:center;gap:4px;
                           background:${discBg};border:1.5px solid ${discBorder};border-radius:20px;
                           padding:4px 14px;min-width:52px;">
-                <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.2rem;color:${discTextCol};">${scoreStr}</span>
+                <span style="font-family:var(--font-ui);font-weight:800;font-size:1.2rem;color:${discTextCol};">${scoreStr}</span>
                 <span style="font-size:0.74rem;font-weight:700;color:${discTextCol};opacity:0.85;">${labelStr}</span>
               </div>
             </div>`;
@@ -10325,7 +9303,7 @@ function _renderAmendScorecard() {
         cells += `<td class="asc-score-cell" data-h="${h}" data-ci="${ci}" style="${rowBg}cursor:pointer;-webkit-tap-highlight-color:rgba(0,0,0,0);">
           <div style="display:inline-flex;align-items:center;justify-content:center;
                       width:36px;height:36px;border-radius:50%;background:${grossCol};
-                      font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.2rem;
+                      font-family:var(--font-ui);font-weight:800;font-size:1.2rem;
                       color:${val.gross===1?'#000':'#fff'};">${val.gross}</div>
           ${netHtml}${ptsHtml}${chairHtml}
         </td>`;
@@ -10377,21 +9355,21 @@ function _renderAmendScorecard() {
       const leading = ci === 0 ? ms > 0 : ms < 0;
       const halved  = ms === 0;
       const txt = halved ? 'All Sq' : leading ? `${up} Up` : `${up} Dn`;
-      const col = halved ? 'var(--muted)' : leading ? 'var(--gold)' : '#5ba8d8';
+      const col = halved ? 'var(--muted)' : leading ? 'var(--gold)' : 'var(--blue)';
       const [p0i, p1i] = pc.p;
       const ini0 = toInitials(names[p0i] ?? '');
       const ini1 = toInitials(names[p1i] ?? '');
       totalCells += `<td class="asc-score-cell" style="border-top:2px solid var(--border);text-align:center;padding:0.4rem 0.2rem;">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.2rem;color:${col};margin-bottom:4px;">${txt}</div>
+        <div style="font-family:var(--font-ui);font-weight:800;font-size:1.2rem;color:${col};margin-bottom:4px;">${txt}</div>
         <div style="display:flex;justify-content:center;gap:10px;">
           <div style="display:flex;flex-direction:column;align-items:center;">
             <span style="font-size:0.65rem;font-weight:800;color:${pc.colors[0]};">${ini0}</span>
-            <span style="font-family:'Plus Jakarta Sans',sans-serif;font-size:0.95rem;font-weight:800;color:var(--white);">${pGross[p0i] || '–'}</span>
+            <span style="font-family:var(--font-ui);font-size:0.95rem;font-weight:800;color:var(--white);">${pGross[p0i] || '–'}</span>
             <span style="font-size:0.62rem;color:var(--muted2);">${pNet[p0i] || ''} net</span>
           </div>
           <div style="display:flex;flex-direction:column;align-items:center;">
             <span style="font-size:0.65rem;font-weight:800;color:${pc.colors[1]};">${ini1}</span>
-            <span style="font-family:'Plus Jakarta Sans',sans-serif;font-size:0.95rem;font-weight:800;color:var(--white);">${pGross[p1i] || '–'}</span>
+            <span style="font-family:var(--font-ui);font-size:0.95rem;font-weight:800;color:var(--white);">${pGross[p1i] || '–'}</span>
             <span style="font-size:0.62rem;color:var(--muted2);">${pNet[p1i] || ''} net</span>
           </div>
         </div>
@@ -10406,7 +9384,7 @@ function _renderAmendScorecard() {
       const netLine = hasNet[ci] ? `<div style="font-size:0.72rem;font-weight:700;color:var(--muted2);">Net ${grandNet[ci]}</div>` : '';
       const ptsLine = hasPts[ci] ? `<div style="font-size:0.72rem;font-weight:800;color:var(--gold);">${grandPts[ci]}pt</div>` : '';
       totalCells += `<td class="asc-score-cell" style="border-top:2px solid var(--border);">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;color:var(--white);">${grandGross[ci]}</div>
+        <div style="font-family:var(--font-ui);font-weight:800;font-size:1.1rem;color:var(--white);">${grandGross[ci]}</div>
         ${netLine}${ptsLine}
       </td>`;
     });
@@ -10443,7 +9421,7 @@ function _renderAmendScorecard() {
           const leading = ci === 0 ? ms > 0 : ms < 0;
           const halved  = ms === 0;
           const txt = halved ? 'All Sq' : leading ? `${msAbs} Up` : `${msAbs} Dn`;
-          scoreColor = halved ? 'var(--muted)' : leading ? 'var(--gold)' : '#5ba8d8';
+          scoreColor = halved ? 'var(--muted)' : leading ? 'var(--gold)' : 'var(--blue)';
           scoreHtml = txt;
         } else if (fmt === 'itc') {
           // ITC: read authoritative pts from gameState.pts (not per-hole sum which may be incomplete)
@@ -10452,7 +9430,7 @@ function _renderAmendScorecard() {
         } else {
           // texas-match: running match status from this pair's perspective
           const leading = ci === 0 ? ms > 0 : ms < 0;
-          scoreColor = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : '#5ba8d8';
+          scoreColor = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : 'var(--blue)';
           scoreHtml = ms === 0 ? 'All Sq' : leading ? `${msAbs} Up` : `${msAbs} Dn`;
         }
       } else if (isStrokeHdr) {
@@ -10500,7 +9478,7 @@ function _renderAmendScorecard() {
         // For pair formats ci maps to pairCols index (0=pair A, 1=pair B)
         const leading = ci === 0 ? ms > 0 : ms < 0;
         const txt = ms === 0 ? 'All Sq' : leading ? `${up} Up` : `${up} Dn`;
-        const col = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : '#5ba8d8';
+        const col = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : 'var(--blue)';
         scoreHtml = `<div class="asc-tot-score" style="color:${col};">${txt}</div>`;
       } else if (isS6) {
         // Split 6: relative running pts from gameState
@@ -10548,8 +9526,8 @@ function _renderAmendScorecard() {
           const up   = Math.abs(ms);
           const leading = ci === 0 ? ms > 0 : ms < 0;
           const txt  = ms === 0 ? 'All Sq' : leading ? `${up} Up` : `${up} Dn`;
-          const col  = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : '#5ba8d8';
-          return { name: `${pc.labels[0]} & ${pc.labels[1]}`, color: pc.colors[0], scoreHtml: `<span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.4rem;color:${col};">${txt}</span>` };
+          const col  = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : 'var(--blue)';
+          return { name: `${pc.labels[0]} & ${pc.labels[1]}`, color: pc.colors[0], scoreHtml: `<span style="font-family:var(--font-ui);font-weight:800;font-size:1.4rem;color:${col};">${txt}</span>` };
         })
       : cols.map((c, ci) => {
           let scoreHtml = '';
@@ -10558,31 +9536,31 @@ function _renderAmendScorecard() {
             const up  = Math.abs(ms);
             const leading = ci === 0 ? ms > 0 : ms < 0;
             const txt = ms === 0 ? 'All Sq' : leading ? `${up} Up` : `${up} Dn`;
-            const col = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : '#5ba8d8';
-            scoreHtml = `<span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.4rem;color:${col};">${txt}</span>`;
+            const col = ms === 0 ? 'var(--muted)' : leading ? 'var(--gold)' : 'var(--blue)';
+            scoreHtml = `<span style="font-family:var(--font-ui);font-weight:800;font-size:1.4rem;color:${col};">${txt}</span>`;
           } else if (isS6) {
-            scoreHtml = `<span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.4rem;color:var(--white);">${gameState.runningPts?.[ci] ?? 0}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">pts</span>`;
+            scoreHtml = `<span style="font-family:var(--font-ui);font-weight:800;font-size:1.4rem;color:var(--white);">${gameState.runningPts?.[ci] ?? 0}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">pts</span>`;
           } else if (isSk) {
-            scoreHtml = `<span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.4rem;color:var(--white);">${gameState.skins?.[ci] ?? 0}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">skins</span>`;
+            scoreHtml = `<span style="font-family:var(--font-ui);font-weight:800;font-size:1.4rem;color:var(--white);">${gameState.skins?.[ci] ?? 0}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">skins</span>`;
           } else if (isItc) {
-            scoreHtml = `<span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.4rem;color:var(--white);">${gameState.pts?.[ci] ?? 0}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">pts</span>`;
+            scoreHtml = `<span style="font-family:var(--font-ui);font-weight:800;font-size:1.4rem;color:var(--white);">${gameState.pts?.[ci] ?? 0}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">pts</span>`;
           } else if (isTexas) {
             const isSbFmt = (gameState.texasScoringFmt ?? 'stableford') === 'stableford';
             const score   = isSbFmt ? (grandPts[ci] || 0) : (grandGross[ci] || 0);
-            scoreHtml = `<span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.4rem;color:var(--white);">${score}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">${isSbFmt ? 'pts' : 'gross'}</span>`;
+            scoreHtml = `<span style="font-family:var(--font-ui);font-weight:800;font-size:1.4rem;color:var(--white);">${score}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">${isSbFmt ? 'pts' : 'gross'}</span>`;
           } else if (hasPts[ci]) {
-            scoreHtml = `<span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.4rem;color:var(--white);">${grandPts[ci]}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">pts</span>`;
+            scoreHtml = `<span style="font-family:var(--font-ui);font-weight:800;font-size:1.4rem;color:var(--white);">${grandPts[ci]}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">pts</span>`;
           } else if (hasNet[ci]) {
-            scoreHtml = `<span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.4rem;color:var(--white);">${grandNet[ci]}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">net</span>`;
+            scoreHtml = `<span style="font-family:var(--font-ui);font-weight:800;font-size:1.4rem;color:var(--white);">${grandNet[ci]}</span><span style="font-size:0.8rem;color:var(--muted);margin-left:3px;">net</span>`;
           } else {
-            scoreHtml = `<span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.4rem;color:var(--white);">${grandGross[ci] || '–'}</span>`;
+            scoreHtml = `<span style="font-family:var(--font-ui);font-weight:800;font-size:1.4rem;color:var(--white);">${grandGross[ci] || '–'}</span>`;
           }
           return { name: shortName(c.label), color: c.color, scoreHtml };
         });
 
     namesBar.innerHTML = barCols.map(bc => `
       <div style="display:flex;flex-direction:column;gap:1px;">
-        <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.6rem;color:${bc.color};line-height:1;">${bc.name}</span>
+        <span style="font-family:var(--font-ui);font-weight:800;font-size:1.6rem;color:${bc.color};line-height:1;">${bc.name}</span>
         <div style="display:flex;align-items:baseline;gap:3px;">${bc.scoreHtml}</div>
       </div>`).join('');
   }
@@ -10639,7 +9617,6 @@ function _openAmendScorePicker(hIdx, colIdx) {
   const cvEl = document.getElementById(`cv${pi}`);
   if (cvEl) {
     cvEl.dataset.value = String(entry.grosses?.[pi] ?? '');
-    cvEl.textContent   = String(entry.grosses?.[pi] ?? '');
   }
 
   openScorePicker(pi, hIdx, par);
@@ -10673,8 +9650,8 @@ function startAmendFromHole(holeIdx) {
   document.getElementById('amend-banner')?.remove();
   const banner = document.createElement('div');
   banner.id = 'amend-banner';
-  Object.assign(banner.style, {background:'#b45309',color:'#fff',padding:'0.5rem 1rem',fontFamily:'Plus Jakarta Sans,sans-serif',fontSize:'0.9rem',fontWeight:'800',letterSpacing:'0.04em',textAlign:'center'});
-  banner.textContent = `✏️ AMEND MODE — Hole ${(gameState.holeOffset??0)+holeIdx+1} of ${gameState.log.length} · Confirm each hole to recalculate`;
+  Object.assign(banner.style, {background:'#b45309',color:'#fff',padding:'0.5rem 1rem',fontFamily:'Inter,sans-serif',fontSize:'0.9rem',fontWeight:'800',letterSpacing:'0.04em',textAlign:'center'});
+  banner.textContent = `AMEND MODE — Hole ${(gameState.holeOffset??0)+holeIdx+1} of ${gameState.log.length} · Confirm each hole to recalculate`;
   document.getElementById('screen-game')?.prepend(banner);
 
   renderScoreHeader();
@@ -10684,7 +9661,7 @@ function startAmendFromHole(holeIdx) {
 function exitAmendMode() {
   _amendMode = false; _amendFromHole = null; _amendOriginalHole = null;
   const recBtn = document.getElementById('btn-record-hole');
-  if (recBtn) { recBtn.textContent = 'Confirm & Next →'; recBtn.style.background = ''; }
+  if (recBtn) { recBtn.textContent = 'Next hole →'; recBtn.style.background = ''; }
   document.getElementById('amend-banner')?.remove();
   updateAmendBtn();
   renderScoreHeader();
@@ -10726,17 +9703,17 @@ async function recordHole() {
     const driverA = parseInt(document.querySelector('[data-pair-driver="A"].active')?.dataset?.pi ?? '-1', 10);
     const driverB = parseInt(document.querySelector('[data-pair-driver="B"].active')?.dataset?.pi ?? '-1', 10);
     grosses = [vA, vB];
-    if (!isNaN(driverA) && driverA >= 0) grosses.push(driverA);
-    if (!isNaN(driverB) && driverB >= 0) grosses.push(driverB);
+    // Always store both so one pair's choice is never read as the other's (-1 = not chosen)
+    if (driverA >= 0 || driverB >= 0) grosses.push(driverA, driverB);
   } else if (isGroupScramble) {
-    const scoreEl  = document.getElementById('cv-gs');
+    const scoreEl  = document.getElementById('cv-team');
     const gross    = parseInt(scoreEl?.dataset?.value, 10);
-    const driverEl = document.querySelector('.gs-driver-btn.active');
+    const driverEl = document.querySelector('.texas-driver-btn.active');
     const driver   = driverEl ? parseInt(driverEl.dataset.pi, 10) : -1;
     if (!gross || gross < 1) { alert('Please enter a score for the team.'); return; }
     grosses = [gross, driver === -1 ? 0 : driver];
   } else if (isTexas) {
-    const scoreEl  = document.getElementById('cv-texas');
+    const scoreEl  = document.getElementById('cv-team');
     const gross    = parseInt(scoreEl?.dataset?.value, 10);
     const driverEl = document.querySelector('.texas-driver-btn.active');
     const driver   = driverEl ? parseInt(driverEl.dataset.pi, 10) : -1;
@@ -10758,12 +9735,11 @@ async function recordHole() {
   }
 
   // Collect pickup flags from DOM before processHole overwrites the panel
-  const pickupFlags = [];
-  for (let i = 0; i < gameState.names.length; i++) {
-    const el = document.getElementById(`cv${i}`);
-    pickupFlags.push(el?.dataset?.pickup === '1');
-  }
-  const anyPickup = pickupFlags.some(Boolean);
+  const isPickedUp  = id => document.getElementById(id)?.dataset?.pickup === '1';
+  const pickupFlags = isFoursome ? ['A', 'B'].map(l => isPickedUp(`cv-pair-${l}`))
+    : gameState.names.map((_, i) => isPickedUp(`cv${i}`));
+  const pickupKey   = isFoursome ? 'pairPickups' : 'pickups';
+  const prevLog     = gameState.log ?? [];
 
   const prevGroupStates  = gameState.allGroupStates;
   const totalPlayedHoles = gameState.log?.length ?? 0;
@@ -10783,19 +9759,19 @@ async function recordHole() {
 
   if (_gsFormatSwap) { gameState = { ...gameState, format: 'groupscramble', texasScoringFmt: undefined }; }
 
-  // Stamp pickup flags onto the log entry so scorecard can display P.Up correctly
-  if (anyPickup) {
-    const entryIdx = isEditingPast ? h : gameState.log.length - 1;
-    if (gameState.log[entryIdx]) {
-      gameState.log[entryIdx].pickups = pickupFlags;
-    }
+  // Stamp pickup flags onto the log entry so scorecard can display P.Up correctly.
+  // editHole() rebuilds the log, so carry the pair flags of the other holes across.
+  if (isFoursome) prevLog.forEach((e, i) => { if (e.pairPickups && gameState.log[i]) gameState.log[i].pairPickups = e.pairPickups; });
+  const savedEntry = gameState.log[isEditingPast ? h : gameState.log.length - 1];
+  if (savedEntry) {
+    if (pickupFlags.some(Boolean)) savedEntry[pickupKey] = pickupFlags;
+    else delete savedEntry[pickupKey];
   }
 
   if (prevGroupStates) {
     gameState.allGroupStates = prevGroupStates;
     gameState.allGroupStates[0] = gameState;
   }
-  flashHoleResult(h);
 
   // ── Edit via the Holes button (not amend mode) ──
   // editHole() has already rebuilt every total from the log, so the match score / holes won
@@ -10808,6 +9784,12 @@ async function recordHole() {
       gameState.matchDecided = false; // the edit reopened a match that had been called
     }
     if (prevGroupStates) { gameState.allGroupStates = prevGroupStates; gameState.allGroupStates[0] = gameState; }
+    // Round already complete: save the edit and go straight back to the summary
+    if (gameState.log.length >= (gameState.numHoles ?? 18)) {
+      await _persistNow();
+      showEndRound();
+      return;
+    }
   }
 
   // ── AMEND MODE: advance through remaining played holes or exit ──
@@ -10819,7 +9801,7 @@ async function recordHole() {
       const offset = gameState.holeOffset ?? 0;
       const banner = document.getElementById('amend-banner');
       if (banner) banner.textContent =
-        `✏️ AMEND MODE — Hole ${offset+nextHole+1} of ${gameState.log.length} · Confirm each hole to recalculate`;
+        `AMEND MODE — Hole ${offset+nextHole+1} of ${gameState.log.length} · Confirm each hole to recalculate`;
       const snap = _buildStateToSave();
       if (snap) idbSaveSeq(roundId, snap, _nextSeq()).catch(() => {});
       renderScoreHeader(); renderHolePanel();
@@ -10908,7 +9890,7 @@ let _lbCloudScores = null;       // last fetched cloud scores payload
 (function _wireLbActions() {
   document.getElementById('btn-lb-update')?.addEventListener('click', async () => {
     const btn = document.getElementById('btn-lb-update');
-    if (btn) { btn.textContent = '⏳ Updating…'; btn.disabled = true; }
+    if (btn) { btn.textContent = 'Updating…'; btn.disabled = true; }
     try {
       // Push local scores first, then pull all cloud scores
       const pushBtn = { textContent: '', style: {}, disabled: false };
@@ -10932,7 +9914,7 @@ let _lbCloudScores = null;       // last fetched cloud scores payload
     _lbViewMode = _lbViewMode === 'total' ? 'byround' : 'total';
     const btn = document.getElementById('btn-lb-view-toggle');
     // 'total' = per-round columns view (default); 'byround' = flat total only
-    if (btn) btn.textContent = _lbViewMode === 'total' ? '📋 Total Only' : '📊 By Round';
+    if (btn) btn.textContent = _lbViewMode === 'total' ? 'Total Only' : 'By Round';
     // If switching to per-round view and we have no cloud scores yet, fetch them now
     if (_lbViewMode === 'total' && !_lbCloudScores) {
       if (btn) { btn.textContent = '⏳…'; btn.disabled = true; }
@@ -10943,7 +9925,7 @@ let _lbCloudScores = null;       // last fetched cloud scores payload
           _lbCloudScores = data;
         }
       } catch {}
-      if (btn) { btn.textContent = '🏆 Total'; btn.disabled = false; }
+      if (btn) { btn.textContent = 'Total'; btn.disabled = false; }
     }
     renderLeaderboard();
   });
@@ -10955,7 +9937,7 @@ let _lbCloudScores = null;       // last fetched cloud scores payload
     try {
       await navigator.clipboard.writeText(url);
       const btn = document.getElementById('btn-lb-copy-url');
-      if (btn) { btn.textContent = '✓ Copied!'; setTimeout(() => { if (btn) btn.textContent = '🔗 Copy URL'; }, 2000); }
+      if (btn) { btn.textContent = '✓ Copied!'; setTimeout(() => { if (btn) btn.textContent = 'Copy URL'; }, 2000); }
     } catch {}
   });
 })();
@@ -11049,13 +10031,13 @@ function renderLdNtpLeaderboardCard() {
                   padding:0.55rem 0.85rem;border-bottom:1px solid var(--border);">
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:1.1rem;">${label}</span>
-          <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;font-size:0.95rem;color:var(--muted2);">
+          <span style="font-family:var(--font-ui);font-weight:700;font-size:0.95rem;color:var(--muted2);">
             Hole ${holeNum}
           </span>
         </div>
         ${r
           ? `<div style="text-align:right;">
-              <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.05rem;">${r.playerName}</span>
+              <span style="font-family:var(--font-ui);font-weight:800;font-size:1.05rem;">${r.playerName}</span>
               <span style="color:${kind === 'ld' ? 'var(--gold)' : 'var(--blue)'};font-weight:800;margin-left:6px;">
                 ${kind === 'ld' ? `${r.yards} yds` : `${r.cm} cm`}
               </span>
@@ -11068,7 +10050,7 @@ function renderLdNtpLeaderboardCard() {
     <div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);
                 margin-bottom:1rem;overflow:hidden;">
       ${ldData.holes.length ? `
-        <div style="padding:0.5rem 0.85rem;background:rgba(212,168,67,0.08);
+        <div style="padding:0.5rem 0.85rem;background:rgba(6,122,69,0.08);
                     font-size:0.75rem;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--gold);">
           Longest Drive
         </div>${rowsFor(ldData, 'ld')}` : ''}
@@ -11112,8 +10094,8 @@ function renderLeaderboard() {
 
   // Update hero title and meta
   const titleEl = document.getElementById('leaderboard-title');
-  if (titleEl) titleEl.textContent = fmtLabel(fmt);
-  metaEl.textContent = `${gameState.courseName} · ${gameState.teeName}`.toUpperCase();
+  if (titleEl) titleEl.textContent = 'Leaderboard';
+  metaEl.textContent = [_gameTitle(gameState), `Through ${_pl(gameState.log?.length ?? 0, 'hole')}`].join(' · ');
 
   // Hide names row by default — shown inside buildMatchLeaderboard for match formats
   const namesRow = document.getElementById('leaderboard-names-row');
@@ -11370,7 +10352,7 @@ function renderLeaderboard() {
     const colW      = '2.6rem';
     const accent    = 'var(--accent,#3b82f6)';
 
-    let html = `<div style="font-family:'Plus Jakarta Sans',sans-serif;">`;
+    let html = `<div style="font-family:var(--font-ui);">`;
     // Header row — added Thru column
     html += `<div style="display:grid;grid-template-columns:1fr ${allRounds.map(()=>colW).join(' ')} 3rem 3.5rem;
       gap:0;padding:0.35rem 0.75rem;border-bottom:1.5px solid var(--border2);
@@ -11389,7 +10371,7 @@ function renderLeaderboard() {
       const thruTxt = thruVal >= numHolesPerRound * allRounds.length ? 'F' : String(thruVal || '–');
       html += `<div style="display:grid;grid-template-columns:1fr ${allRounds.map(()=>colW).join(' ')} 3rem 3.5rem;
         gap:0;padding:0.6rem 0.75rem;border-bottom:1px solid var(--border2);
-        background:${isLd ? 'rgba(212,168,67,0.07)' : 'transparent'};">
+        background:${isLd ? 'rgba(6,122,69,0.07)' : 'transparent'};">
         <div style="font-size:0.85rem;font-weight:${isLd?'800':'600'};
           color:${isLd?'var(--gold)':'var(--text)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</div>
         ${allRounds.map(r => {
@@ -11494,7 +10476,7 @@ function buildMatchLeaderboard(state) {
   let html = `
     <div style="display:grid;grid-template-columns:${GRID};
                 align-items:center;padding:0.5rem 0.25rem 0.4rem;
-                border-bottom:1.5px solid var(--border2);font-family:'Plus Jakarta Sans',sans-serif;
+                border-bottom:1.5px solid var(--border2);font-family:var(--font-ui);
                 gap:0 0.25rem;">
       <div style="text-align:center;line-height:1.1;">
         ${teamAShort.split(' & ').map(n => `<div style="font-size:0.5rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;
@@ -11509,7 +10491,7 @@ function buildMatchLeaderboard(state) {
       <div></div>
       <div style="text-align:center;line-height:1.1;">
         ${teamBShort.split(' & ').map(n => `<div style="font-size:0.5rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;
-                    color:#5ba8d8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+                    color:var(--blue);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
                     max-width:2.8rem;">${n}</div>`).join('')}
         <div style="font-size:0.65rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;
                     color:var(--muted);margin-top:1px;">${scoreLabel}</div>
@@ -11544,14 +10526,14 @@ function buildMatchLeaderboard(state) {
     }
 
     const opacity    = played ? '1' : '0.28';
-    const arrowColA  = result > 0 ? 'var(--gold)' : '#5ba8d8';
-    const arrowColB  = result > 0 ? '#5ba8d8'     : 'var(--gold)';
+    const arrowColA  = result > 0 ? 'var(--gold)' : 'var(--blue)';
+    const arrowColB  = result > 0 ? 'var(--blue)'     : 'var(--gold)';
 
     // Hole chip
     const holeChip = `
       <div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;
                   text-align:center;padding:0.2rem 0;min-width:2.6rem;">
-        <span style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.3rem;font-weight:800;
+        <span style="font-family:var(--font-ui);font-size:1.3rem;font-weight:800;
                      color:var(--white);line-height:1;">${holeNum}</span>
       </div>`;
 
@@ -11589,7 +10571,7 @@ function buildMatchLeaderboard(state) {
       <div style="display:grid;grid-template-columns:${GRID};
                   align-items:center;padding:0.5rem 0.25rem;
                   border-bottom:0.5px solid var(--border);opacity:${opacity};
-                  font-family:'Plus Jakarta Sans',sans-serif;gap:0 0.25rem;">
+                  font-family:var(--font-ui);gap:0 0.25rem;">
         <div style="font-size:1.6rem;font-weight:700;color:var(--white);
                     text-align:center;line-height:1;">${netA}</div>
         <div style="display:flex;align-items:center;justify-content:flex-start;gap:2px;
@@ -11616,12 +10598,12 @@ function buildMatchLeaderboard(state) {
     // e.g. "4&3" — winner leads by `up` with `left` holes remaining
     const scoreStr = `${up}&${left}`;
     const winnerName = ms > 0 ? nameA : nameB;
-    const winCol  = ms > 0 ? 'var(--gold)' : '#5ba8d8';
+    const winCol  = ms > 0 ? 'var(--gold)' : 'var(--blue)';
     const loseCol = 'var(--muted)';
     footerHtml = `
       <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
                   padding:0.85rem 0.25rem 0.5rem;border-top:2px solid var(--border2);
-                  margin-top:0.15rem;font-family:'Plus Jakarta Sans',sans-serif;">
+                  margin-top:0.15rem;font-family:var(--font-ui);">
         <div style="font-size:1.6rem;font-weight:800;color:${ms > 0 ? winCol : loseCol};
                     letter-spacing:0.04em;text-align:left;">${ms > 0 ? 'WON' : ''}</div>
         <div style="font-size:2rem;font-weight:900;color:var(--white);
@@ -11630,13 +10612,13 @@ function buildMatchLeaderboard(state) {
                     text-align:right;letter-spacing:0.02em;">${ms < 0 ? 'WON' : ''}</div>
       </div>`;
   } else if (matchDormie) {
-    const dormieCol = ms > 0 ? 'var(--gold)' : '#5ba8d8';
+    const dormieCol = ms > 0 ? 'var(--gold)' : 'var(--blue)';
     const dormieStr = `${up} UP (Dormie ${left})`;
     const dormieStrB = `${up} UP (Dormie ${left})`;
     footerHtml = `
       <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
                   padding:0.85rem 0.25rem 0.5rem;border-top:2px solid var(--border2);
-                  margin-top:0.15rem;font-family:'Plus Jakarta Sans',sans-serif;">
+                  margin-top:0.15rem;font-family:var(--font-ui);">
         <div style="font-size:1.1rem;font-weight:800;color:${ms > 0 ? dormieCol : 'var(--muted)'};
                     letter-spacing:0.02em;text-align:left;">${ms > 0 ? dormieStr : ''}</div>
         <div style="font-size:0.8rem;font-weight:700;color:var(--muted);
@@ -11649,12 +10631,12 @@ function buildMatchLeaderboard(state) {
     const statusA = ms > 0 ? `${up} UP` : ms < 0 ? `${Math.abs(ms)} DOWN` : 'ALL SQ';
     const statusB = ms < 0 ? `${up} UP` : ms > 0 ? `${Math.abs(ms)} DOWN` : 'ALL SQ';
     const colA    = ms > 0 ? 'var(--gold)' : ms < 0 ? 'var(--muted)' : 'var(--muted)';
-    const colB    = ms < 0 ? '#5ba8d8'     : ms > 0 ? 'var(--muted)' : 'var(--muted)';
+    const colB    = ms < 0 ? 'var(--blue)'     : ms > 0 ? 'var(--muted)' : 'var(--muted)';
     const midTxt  = matchDone ? 'FINAL' : `${left} to play`;
     footerHtml = `
       <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
                   padding:0.85rem 0.25rem 0.5rem;border-top:2px solid var(--border2);
-                  margin-top:0.15rem;font-family:'Plus Jakarta Sans',sans-serif;">
+                  margin-top:0.15rem;font-family:var(--font-ui);">
         <div style="font-size:1.6rem;font-weight:800;color:${colA};
                     letter-spacing:0.04em;text-align:left;">${statusA}</div>
         <div style="font-size:0.8rem;font-weight:700;color:var(--muted);
@@ -11675,7 +10657,7 @@ function buildMatchLeaderboard(state) {
     topBanner = `
       <div style="background:var(--surface2);border:1.5px solid var(--border2);border-radius:var(--radius-sm);
                   padding:0.6rem 0.85rem;margin-bottom:0.5rem;text-align:center;
-                  font-family:'Plus Jakarta Sans',sans-serif;">
+                  font-family:var(--font-ui);">
         <div style="font-size:0.6rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;
                     color:var(--muted);margin-bottom:2px;">FINAL RESULT</div>
         <div style="font-size:1.8rem;font-weight:900;color:var(--gold);letter-spacing:0.04em;">${scoreStr}</div>
@@ -11685,7 +10667,7 @@ function buildMatchLeaderboard(state) {
     topBanner = `
       <div style="background:var(--surface2);border:1.5px solid var(--border2);border-radius:var(--radius-sm);
                   padding:0.6rem 0.85rem;margin-bottom:0.5rem;text-align:center;
-                  font-family:'Plus Jakarta Sans',sans-serif;">
+                  font-family:var(--font-ui);">
         <div style="font-size:0.6rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;
                     color:var(--muted);margin-bottom:2px;">FINAL RESULT</div>
         <div style="font-size:1.6rem;font-weight:900;color:var(--white);">All Square</div>
@@ -11699,79 +10681,20 @@ function buildMatchLeaderboard(state) {
 // extraLabel: optional secondary column header (e.g. 'Shots') — shown before the primary col
 // rows may include r.extraScore for the secondary column value
 function buildLeaderboardTable(rows, scoreLabel, extraLabel) {
-  if (!rows.length) return '<div style="padding:2rem;text-align:center;color:var(--muted);">No scores yet.</div>';
-
-  const hasExtra = !!extraLabel;
-  // Fixed-width right columns so they always align regardless of name length.
-  // Name column uses minmax(0,1fr) to constrain overflow rather than pushing columns out.
-  const gridCols = hasExtra
-    ? '2rem minmax(0,1fr) 3.2rem 3.2rem 3rem'
-    : '2rem minmax(0,1fr) 3.2rem 3rem';
-
-  const HDR_STYLE = `font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:0.62rem;
-                     color:var(--muted);letter-spacing:0.06em;text-transform:uppercase;`;
-  const HDR_R = `${HDR_STYLE}text-align:right;`;
-
-  let html = `
-    <div style="display:grid;grid-template-columns:${gridCols};
-                align-items:center;border-bottom:2px solid var(--border2);
-                padding:0.5rem 0.75rem;margin-top:1rem;gap:0 0.25rem;">
-      <div style="${HDR_STYLE}">#</div>
-      <div style="${HDR_STYLE}">Name</div>
-      ${hasExtra ? `<div style="${HDR_R}">${extraLabel.toUpperCase()}</div>` : ''}
-      <div style="${HDR_R}">${scoreLabel.toUpperCase()}</div>
-      <div style="${HDR_R}">Thru</div>
-    </div>`;
-
-  rows.forEach(r => {
-    const gold = r.isLead ? 'var(--gold)' : 'var(--white)';
-    const bg   = r.isLead ? 'background:rgba(212,168,67,0.06);' : '';
-
-    // playerScores: [{initials, score, scoreColor?}] — show individual player columns under name
-    let playerScoreHtml = '';
-    if (r.playerScores?.length) {
-      playerScoreHtml = `
-        <div style="display:flex;gap:0.75rem;margin-top:0.3rem;">
-          ${r.playerScores.map(ps => `
-            <div style="text-align:center;min-width:2rem;">
-              <div style="font-size:0.65rem;font-weight:700;color:var(--muted2);
-                          letter-spacing:0.05em;text-transform:uppercase;">${ps.initials}</div>
-              <div style="font-size:0.95rem;font-weight:800;color:${ps.scoreColor ?? 'var(--white)'};">
-                ${ps.score ?? '-'}
-              </div>
-            </div>`).join('')}
-        </div>`;
-    }
-
-    const extraCell = hasExtra
-      ? `<div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:600;
-                    font-size:1.05rem;color:var(--muted2);text-align:right;">${r.extraScore ?? '–'}</div>`
-      : '';
-
-    html += `
-      <div data-lb-label="${_esc(String(r.label ?? ''))}" data-lb-sub="${_esc(String(r.sub ?? ''))}" onclick="openPlayerHoles(this.dataset.lbLabel, this.dataset.lbSub)"
-           style="display:grid;grid-template-columns:${gridCols};cursor:pointer;
-                  align-items:center;padding:0.75rem 0.75rem;
-                  border-bottom:1px solid var(--border);${bg}gap:0 0.25rem;">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
-                    font-size:1.2rem;color:var(--muted2);">${r.rank}</div>
-        <div style="min-width:0;">
-          <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
-                      font-size:1.15rem;color:${gold};line-height:1.2;
-                      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${r.label}</div>
-          ${r.sub ? `<div style="font-size:0.78rem;font-weight:700;color:var(--muted2);
-                                 white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${r.sub}</div>` : ''}
-          ${playerScoreHtml}
-        </div>
-        ${extraCell}
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;
-                    font-size:1.5rem;color:${gold};text-align:right;">${r.score}</div>
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;
-                    font-size:1.1rem;color:var(--muted2);text-align:right;">${r.thru}</div>
+  if (!rows.length) return '<div class="empty-card"><b>No scores yet</b><p>Standings appear after the first hole.</p></div>';
+  return rows.map(r => {
+    const players = r.playerScores?.length
+      ? `<small>${r.playerScores.map(ps => `${_esc(ps.initials)}${ps.score != null ? ` ${ps.score}` : ''}`).join(' · ')}</small>` : '';
+    const thru = r.thru != null && r.thru !== '' ? `Thru ${r.thru}` : '';
+    return `
+      <div class="res-row${r.isLead ? ' first' : ''}" role="button" tabindex="0" data-lb-label="${_esc(String(r.label ?? ''))}" data-lb-sub="${_esc(String(r.sub ?? ''))}"
+           onclick="openPlayerHoles(this.dataset.lbLabel, this.dataset.lbSub)">
+        <div class="res-pos">${r.rank}</div>
+        <div class="res-id"><b>${_esc(String(r.label ?? ''))}</b><small>${[r.sub ? _esc(String(r.sub)) : '', thru].filter(Boolean).join(' · ')}</small>${players}</div>
+        ${extraLabel ? `<div class="res-score res-extra"><b>${r.extraScore ?? '–'}</b><small>${_esc(extraLabel)}</small></div>` : ''}
+        <div class="res-score"><b>${r.score ?? '--'}</b><small>${_esc(scoreLabel)}</small></div>
       </div>`;
-  });
-
-  return html;
+  }).join('');
 }
 
 document.getElementById('btn-game-scorecard')?.addEventListener('click', () => {
@@ -11804,21 +10727,11 @@ function openHoleNav() {
     const isCur  = i === current;
     const parH   = par[i] ?? '–';
 
-    let bg, col, border;
-    if (isCur)       { bg = 'var(--green)';   col = '#fff';           border = 'var(--green)'; }
-    else if (isDone) { bg = 'var(--surface2)'; col = 'var(--muted2)'; border = 'var(--border)'; }
-    else             { bg = 'var(--surface)';  col = 'var(--white)';  border = 'var(--border)'; }
-
-    return `<button onclick="jumpToHole(${i})"
-      style="display:flex;flex-direction:column;align-items:center;padding:0.5rem 0.2rem;
-             border-radius:8px;border:1px solid ${border};background:${bg};cursor:pointer;gap:0.1rem;">
-      <span style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.2rem;
-                   font-weight:800;color:${col};line-height:1;">${hNum}</span>
-      <span style="font-size:0.55rem;color:${isDone?'var(--muted)':'var(--muted2)'};font-weight:600;">P${parH}</span>
-      ${isDone ? `<span style="font-size:0.65rem;color:var(--green);">✓</span>` : ''}
-    </button>`;
+    return `<button type="button" onclick="jumpToHole(${i})" class="hn-cell${isCur ? ' is-now' : isDone ? ' is-done' : ''}">
+      <b>${hNum}</b><span>Par ${parH}</span></button>`;
   }).join('');
 
+  document.getElementById('hole-nav-hint').textContent = played ? 'Tap a played hole to change its score.' : 'Played holes will be tinted green.';
   panel.style.display = 'block';
   backdrop.style.display = 'block';
 }
@@ -12175,7 +11088,7 @@ function _buildGameSummaryHtml(gs) {
       const cells = ents.map(e => {
         const n = e.shots(si[i] ?? 99);
         return `<td style="text-align:center;padding:0.25rem 0.35rem;">${n > 0
-          ? `<span style="display:inline-block;min-width:1.5rem;padding:0.05rem 0.35rem;border-radius:6px;background:rgba(212,168,67,0.3);border:1.5px solid var(--gold);color:var(--gold);font-weight:900;">${n}</span>`
+          ? `<span style="display:inline-block;min-width:1.5rem;padding:0.05rem 0.35rem;border-radius:6px;background:rgba(6,122,69,0.3);border:1.5px solid var(--gold);color:var(--gold);font-weight:900;">${n}</span>`
           : '<span style="color:var(--muted);">·</span>'}</td>`;
       }).join('');
       const played = i < (gs.log?.length ?? 0);
@@ -12201,113 +11114,6 @@ document.getElementById('btn-close-scorecard')?.addEventListener('click', () => 
   document.getElementById('scorecard-overlay')?.classList.remove('open');
 });
 
-// ----------------------------------------------------------------
-// RESULT FLASH
-// ----------------------------------------------------------------
-function flashHoleResult(holeIdx) {
-  const entry = gameState.log[holeIdx]; if (!entry) return;
-  const fmt   = gameState.format;
-  let msg = '', bg = 'rgba(76,175,118,0.07)', border = 'rgba(76,175,118,0.2)';
-
-  if (fmt === 'stableford') {
-    const pts = entry.holePts;
-    if (pts) {
-      msg = pts.map((p, i) =>
-        `<span style="color:${pHex(i)};font-weight:600;">${gameState.names[i].split(' ')[0]}: ${p}pt</span>`
-      ).join('  ·  ');
-    }
-  } else if (fmt === 'stroke') {
-    const nets = entry.nets;
-    if (nets) msg = nets.map((n, i) =>
-      `<span style="color:${pHex(i)};font-weight:600;">${gameState.names[i].split(' ')[0]}: ${n}</span>`
-    ).join('  ·  ');
-  } else if (['match','betterball','csm','foursomes','greensomes'].includes(fmt)) {
-    const ms         = gameState.matchScore ?? 0;
-    const holeResult = entry.result ?? 0;        // THIS hole: +1 A wins, -1 B wins, 0 halved
-    const isPairsF   = ['betterball','csm','foursomes','greensomes'].includes(fmt);
-    const nameA = isPairsF
-      ? `${shortName(gameState.names[0])} & ${shortName(gameState.names[1])}`
-      : gameState.names[0].split(' ')[0];
-    const nameB = isPairsF
-      ? `${shortName(gameState.names[2]??'')} & ${shortName(gameState.names[3]??'')}`
-      : (gameState.names[1]??'').split(' ')[0];
-
-    // Line 1: what happened on THIS hole
-    let holeLine = '';
-    if (holeResult === 0) {
-      holeLine = `<span style="color:var(--green);font-weight:700;">Hole halved</span>`;
-    } else {
-      const holeWinner = holeResult > 0 ? nameA : nameB;
-      const holeCol    = holeResult > 0 ? pHex(0) : pHex(2);
-      holeLine = `<span style="color:${holeCol};font-weight:700;">${holeWinner} wins the hole</span>`;
-      bg     = holeResult > 0 ? 'rgba(212,168,67,0.07)' : 'rgba(91,163,217,0.07)';
-      border = holeResult > 0 ? 'rgba(212,168,67,0.25)' : 'rgba(91,163,217,0.25)';
-    }
-
-    // Line 2: overall match standing
-    const up = Math.abs(ms);
-    const standingLine = ms === 0
-      ? `<span style="font-size:0.68rem;color:var(--muted);display:block;margin-top:2px;">Match All Square · ${(gameState.numHoles ?? 18) - gameState.log.length} to play</span>`
-      : (() => {
-          const leader = ms > 0 ? nameA : nameB;
-          const col    = ms > 0 ? pHex(0) : pHex(2);
-          return `<span style="font-size:0.68rem;color:${col};display:block;margin-top:2px;">${leader} ${up} UP · ${(gameState.numHoles ?? 18) - gameState.log.length} to play</span>`;
-        })();
-
-    msg = holeLine + standingLine;
-  } else if (fmt === 'skins') {
-    if (entry.winner === -1) {
-      msg = `<span style="color:var(--green);font-weight:600;">Halved -- skins carry</span><span style="font-size:0.68rem;color:var(--muted);display:block;margin-top:2px;">Next hole worth <b style="color:var(--gold)">${gameState.pot}</b> skins</span>`;
-    } else {
-      const w = entry.winner;
-      msg = `<span style="color:${pHex(w)};font-weight:600;">${gameState.names[w]} wins ${entry.potWon} skin${entry.potWon !== 1 ? 's' : ''}! 🏆</span>`;
-      bg = 'rgba(212,168,67,0.07)'; border = 'rgba(212,168,67,0.25)';
-    }
-  } else if (fmt === 'itc') {
-    const itcPts   = gameState.pts ?? [];
-    const itcN     = gameState.names.length;
-    const itcMax   = Math.max(...itcPts);
-
-    // Hole result
-    if (entry.pointScoredBy !== null && entry.pointScoredBy !== undefined) {
-      msg = `<span style="color:${pHex(entry.pointScoredBy)};font-weight:700;">${shortName(gameState.names[entry.pointScoredBy])} scores! 🪑 +1</span>`;
-      bg = 'rgba(212,168,67,0.07)'; border = 'rgba(212,168,67,0.25)';
-    } else if (entry.newChair !== null && entry.newChair !== undefined) {
-      msg = `<span style="color:${pHex(entry.newChair)};font-weight:700;">${shortName(gameState.names[entry.newChair])} takes the chair 🪑</span>`;
-    } else {
-      msg = `<span style="color:var(--green);font-weight:700;">Halved — chair empty</span>`;
-    }
-
-    // Standing line
-    const itcLeft = (gameState.numHoles??18) - (gameState.log?.length??0);
-    if (itcN === 2) {
-      const d = itcPts[0] - itcPts[1];
-      const standLine = d === 0 ? 'All Square'
-        : `${gameState.names[d > 0 ? 0 : 1].split(' ')[0]} ${Math.abs(d)} UP`;
-      msg += `<span style="font-size:0.75rem;color:var(--muted);display:block;margin-top:3px;">${standLine} · ${itcLeft} to play</span>`;
-    } else {
-      const leaderIdx = itcPts.indexOf(itcMax);
-      const standLine = itcMax === 0 ? 'All square'
-        : `${gameState.names[leaderIdx].split(' ')[0]} leads`;
-      msg += `<span style="font-size:0.75rem;color:var(--muted);display:block;margin-top:3px;">${standLine} · ${itcLeft} to play</span>`;
-    }
-  } else if (fmt === 'split6') {
-    const pts = entry.holePts;
-    if (pts) {
-      const maxP = Math.max(...pts);
-      msg = pts.map((p, i) =>
-        `<span style="color:${pHex(i)};font-weight:${p === maxP ? '700' : '400'};">${gameState.names[i].split(' ')[0]}: ${p}</span>`
-      ).join('  ·  ');
-    }
-  }
-
-  const el = document.getElementById('result-flash');
-  if (!el) return;
-  el.innerHTML = msg || '&nbsp;';
-  el.style.background = msg ? bg     : 'transparent';
-  el.style.borderTop  = msg ? `1px solid ${border}` : 'none';
-  el.style.color      = msg ? ''     : 'transparent';
-}
 // ================================================================
 // NEW VERTICAL SCORECARD (full-screen, swipeable per group)
 // ================================================================
@@ -12329,7 +11135,7 @@ function scorecardColumns(state) {
   const names = state.names ?? [];
 
   const indivCol = (pi) => ({
-    label: names[pi] ?? `P${pi+1}`,
+    label: _firstName(state, pi),
     dotColor: pHex(pi),
     getCell: (entry, mode) => {
       if (!entry) return { text: '' };
@@ -12373,14 +11179,14 @@ function scorecardColumns(state) {
     case 'betterball':
       return [
         {
-          label: `${names[0]} & ${names[1]}`, dotColor: pHex(0),
+          label: _sideName(state, 0), dotColor: pHex(0),
           getCell: (entry) => {
             if (!entry?.bbA) return { text: '' };
             return { text: String(entry.bbA.net) };
           },
         },
         {
-          label: `${names[2]} & ${names[3]}`, dotColor: pHex(2),
+          label: _sideName(state, 1), dotColor: pHex(2),
           getCell: (entry) => {
             if (!entry?.bbB) return { text: '' };
             return { text: String(entry.bbB.net) };
@@ -12391,7 +11197,7 @@ function scorecardColumns(state) {
     case 'csm':
       return [
         {
-          label: `${names[0]} & ${names[1]}`, dotColor: pHex(0),
+          label: _sideName(state, 0), dotColor: pHex(0),
           getCell: (entry, mode) => {
             if (!entry) return { text: '' };
             if (mode === 'points') {
@@ -12402,7 +11208,7 @@ function scorecardColumns(state) {
           },
         },
         {
-          label: `${names[2]} & ${names[3]}`, dotColor: pHex(2),
+          label: _sideName(state, 1), dotColor: pHex(2),
           getCell: (entry, mode) => {
             if (!entry) return { text: '' };
             if (mode === 'points') {
@@ -12417,7 +11223,7 @@ function scorecardColumns(state) {
     case 'foursomes':
     case 'greensomes':
       return [0, 1].map(pi => ({
-        label: pi === 0 ? `${names[0]} & ${names[1]}` : `${names[2]} & ${names[3]}`,
+        label: pi === 0 ? _sideName(state, 0) : _sideName(state, 1),
         dotColor: pHex(pi === 0 ? 0 : 2),
         getCell: (entry, mode) => {
           if (!entry) return { text: '' };
@@ -12549,7 +11355,7 @@ function buildVerticalScorecard(state, mode) {
       // Pickup: show gold background, no par-relative border
       let inner = cell.text;
       if (cell.pickup && mode === 'strokes') {
-        inner = `<span style="display:inline-block;background:var(--gold);color:#fff;
+        inner = `<span style="display:inline-block;background:var(--lime);color:#fff;
                    border-radius:4px;padding:1px 4px;font-size:0.75em;font-weight:800;
                    line-height:1.3;white-space:nowrap;">${cell.text}</span>`;
       } else if ((mode === 'strokes' || mode === 'detail') && cell.relToPar != null && cell.text !== '') {
@@ -12594,7 +11400,7 @@ function buildVerticalScorecard(state, mode) {
 
     bodyRows += `
       <tr class="${isCurrent ? 'sc-row-current' : ''}">
-        <td><span class="sc-hole-cell">${h + 1}</span>${ldNtpIcon} &nbsp; <span class="sc-meta-cell">(Par ${par[h] ?? '-'} · SI ${si[h] ?? '-'})</span></td>
+        <td><span class="sc-hole-cell">${holeDisp1}</span>${ldNtpIcon}<span class="sc-meta-cell">Par ${par[h] ?? '-'} · SI ${si[h] ?? '-'}</span></td>
         ${cells}
       </tr>`;
 
@@ -12675,10 +11481,9 @@ function buildVerticalScorecard(state, mode) {
 let scState = { mode: 'points', groupIdx: 0, groups: [] };
 
 function renderScorecardOverlay() {
-  document.getElementById('sc-overlay-title').textContent =
-    `${gameState.courseName} -- ${gameState.teeName}`;
+  document.getElementById('sc-overlay-title').textContent = 'Scorecard';
   document.getElementById('sc-overlay-sub').textContent =
-    `${fmtLabel(gameState.format)} · ${gameState.log?.length ?? 0} holes played`;
+    [_gameTitle(gameState), gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
 
   // Build per-group state list (own group's slot replaced with live gameState)
   const allStates = gameState.allGroupStates ?? [gameState];
@@ -12728,7 +11533,7 @@ function renderScorecardOverlay() {
     <div class="sc-pages" id="sc-pages">
       ${groups.map((g, i) => `
         <div class="sc-page" data-idx="${i}">
-          ${groups.length > 1 ? `<div style="text-align:center;padding:0.5rem 0;font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1rem;color:var(--muted2);">Group ${g.groupNumber ?? i+1}</div>` : ''}
+          ${groups.length > 1 ? `<div style="text-align:center;padding:0.5rem 0;font-family:var(--font-ui);font-weight:800;font-size:1rem;color:var(--muted2);">Group ${g.groupNumber ?? i+1}</div>` : ''}
           ${buildVerticalScorecard(g, scState.mode)}
         </div>`).join('')}
     </div>`;
@@ -12880,7 +11685,7 @@ async function saveRoundState() {
   badge?.setAttribute('title', 'Score not saved — tap Confirm again');
   // Non-blocking error toast — alert() blocks the UI which feels broken on mobile
   const errToast = document.createElement('div');
-  errToast.textContent = '⚠️ Score not saved — poor signal. Tap Confirm to retry.';
+  errToast.textContent = 'Score not saved — poor signal. Tap Confirm to retry.';
   errToast.style.cssText = `position:fixed;bottom:90px;left:50%;transform:translateX(-50%);
     background:var(--red,#c0392b);color:#fff;padding:0.75rem 1.25rem;border-radius:20px;
     font-weight:800;font-size:0.85rem;z-index:9999;cursor:pointer;white-space:nowrap;
@@ -13193,7 +11998,7 @@ async function openResendInvitesModal({ roundId, isTournament, tournamentRoundId
                  padding:0.7rem 1rem;border-bottom:1px solid var(--border);background:none;border-left:none;border-right:none;border-top:none;">
           <span class="dot" style="background:${pHex(i % 8)};flex-shrink:0;"></span>
           <div style="flex:1;min-width:0;">
-            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.1rem;">${p.name}</div>
+            <div style="font-family:var(--font-ui);font-weight:800;font-size:1.1rem;">${p.name}</div>
             <div style="font-size:0.8rem;color:var(--muted2);font-weight:700;">Group ${p.groupNumber}</div>
           </div>
           <div style="font-size:0.8rem;font-weight:800;color:${st.color};flex-shrink:0;">${st.text}</div>
@@ -13388,7 +12193,7 @@ async function renderActiveGamesList() {
               : _agSelectMode ? `<div style="width:20px;flex-shrink:0;"></div>` : ''}
             <div style="font-size:1.5rem;flex-shrink:0;">${item.icon}</div>
             <div style="flex:1;min-width:0;">
-              <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.15rem;
+              <div style="font-family:var(--font-ui);font-weight:800;font-size:1.15rem;
                           white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.title}</div>
               <div style="font-size:0.82rem;color:var(--muted2);font-weight:700;">${item.sub}</div>
             </div>
@@ -13595,7 +12400,7 @@ async function renderGameInvitesList() {
             : ''}
           <div style="font-size:1.3rem;flex-shrink:0;">${isSent ? '↗️' : '↘️'}</div>
           <div style="flex:1;min-width:0;">
-            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.05rem;">
+            <div style="font-family:var(--font-ui);font-weight:800;font-size:1.05rem;">
               ${dir} ${who}
             </div>
             <div style="font-size:0.8rem;color:var(--muted2);font-weight:700;">
@@ -13804,122 +12609,40 @@ async function showEndRound() {
     ? gameState.allGroupStates : [gameState];
   const merged      = mergeGroupStates(allStates, gameState);
   const fmt         = merged.format;
-  const summary     = getResultSummary(merged);
+  const res         = _roundResult(merged, allStates);
 
-  document.getElementById('er-format').textContent = fmtLabel(fmt);
-  document.getElementById('er-result').textContent = summary.winner ?? 'Completed';
-  document.getElementById('er-sub').textContent    = `${merged.courseName} · ${merged.teeName} Tees · ${merged.log?.length ?? 0} holes`;
-
-  // ── Round info panel ──────────────────────────────────────────
-  const infoEl = document.getElementById('er-info');
-  if (infoEl) {
-    const dateStr = (() => {
-      const d = setup.gameDate ?? gameState.gameDate;
-      if (!d) return '';
-      try { return new Date(d).toLocaleDateString(undefined, { weekday:'short', day:'numeric', month:'short', year:'numeric' }); }
-      catch { return d; }
-    })();
-    const organiser = (() => {
-      if (currentProfile) {
-        const n = `${currentProfile.first_name ?? ''} ${currentProfile.last_name ?? ''}`.trim();
-        if (n) return n;
-      }
-      return gameState.organiserName ?? '';
-    })();
-    const rows = [
-      ['Course',    `${merged.courseName ?? '–'} · ${merged.teeName ?? ''} Tees`],
-      ['Format',    fmtLabel(merged.format)],
-      dateStr     ? ['Date',      dateStr]     : null,
-      organiser   ? ['Organiser', organiser]   : null,
-    ].filter(Boolean);
-    infoEl.innerHTML = rows.map(([label, val]) =>
-      `<div style="display:flex;justify-content:space-between;align-items:baseline;padding:0.2rem 0;border-bottom:1px solid rgba(0,0,0,0.08);">
-        <span style="font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted,#555);">${label}</span>
-        <span style="font-size:0.85rem;font-weight:600;color:var(--text-dark,#1a1a1a);text-align:right;max-width:65%;">${val}</span>
-      </div>`
-    ).join('');
-    infoEl.style.display = '';
-  }
+  document.getElementById('er-sub').textContent    = [merged.courseName, _gameTitle(merged), _shortDate(gameState.gameDate ?? setup.gameDate)].filter(Boolean).join(' · ');
+  document.getElementById('er-result').innerHTML = `
+      <div class="res-lbl"><small>${res.label}</small><b>${_esc(res.name)}</b></div>
+      ${res.value !== '' ? `<div class="res-val"><b>${res.value}</b><small>${res.unit}</small></div>` : ''}`;
+  document.getElementById('er-podium').innerHTML = _resultRowsHtml(res);
 
   // ── Player handicap panel ─────────────────────────────────────
   const playersEl = document.getElementById('er-players');
   if (playersEl) {
     const names   = merged.names ?? [];
     const phcps   = merged.playingHandicaps ?? [];
-    const mhcps   = merged.matchHandicaps   ?? [];
     const hidxs   = merged.handicapIndexes  ?? [];
-    const isMatchFmt = ['match','betterball','csm','split6','skins','itc','foursomes','greensomes','texas'].includes(merged.format);
-
-    // For match formats: find scratch player (lowest matchHandicap = 0)
-    const scratchIdx = isMatchFmt ? mhcps.indexOf(Math.min(...mhcps)) : -1;
-
     const pIdxs   = merged.playerIndexes  ?? gameState?.playerIndexes  ?? [];
     const aIdxs   = merged.tournAdjIndexes ?? gameState?.tournAdjIndexes ?? [];
     const rndNum  = merged.tournRoundNumber ?? gameState?.tournRoundNumber ?? merged._hubTournRound ?? gameState?._hubTournRound ?? null;
     const showTemp = !!rndNum && rndNum > 1;
     const COLS = showTemp ? '1fr 3rem 3rem 3.4rem' : '1fr 3.4rem 3.8rem';
-    const hs = 'font-size:0.58rem;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;color:#777;text-align:right;line-height:1.2;';
-    const head = `<div style="display:grid;grid-template-columns:${COLS};gap:0 0.3rem;padding:0.4rem 0.75rem;border-bottom:1px solid rgba(0,0,0,0.12);">
-      <div></div><div style="${hs}">Player<br>Index</div>${showTemp ? `<div style="${hs}">Temp<br>Index</div>` : ''}<div style="${hs}">Round ${rndNum ?? 1}<br>Playing</div></div>`;
+    const head = `<div class="hcp-row hcp-head" style="grid-template-columns:${COLS};">
+      <span>Player</span><span>Index</span>${showTemp ? '<span>Temp</span>' : ''}<span>Playing</span></div>`;
     const fmt1 = v => v != null && !isNaN(Number(v)) ? Number(v).toFixed(1) : '–';
 
     const rows = head + names.map((name, i) => {
       const idx    = fmt1(pIdxs[i] ?? hidxs[i]);
       const temp   = fmt1(aIdxs[i] ?? pIdxs[i] ?? hidxs[i]);
       const crsHcp = phcps[i] != null ? phcps[i] : '–';
-      return `<div style="display:grid;grid-template-columns:${COLS};gap:0 0.3rem;align-items:center;padding:0.55rem 0.75rem;border-bottom:1px solid rgba(0,0,0,0.08);">
-        <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;">
-          <span style="width:0.55rem;height:0.55rem;border-radius:50%;background:${pHex(i)};flex-shrink:0;"></span>
-          <span style="font-size:0.9rem;font-weight:700;color:#1a1a1a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}</span>
-        </div>
-        <div style="text-align:right;font-weight:700;color:#1a1a1a;">${idx}</div>
-        ${showTemp ? `<div style="text-align:right;font-weight:700;color:#1a1a1a;">${temp}</div>` : ''}
-        <div style="text-align:right;font-weight:800;color:#8a6a1f;">${crsHcp}</div>
-      </div>`;
+      return `<div class="hcp-row" style="grid-template-columns:${COLS};">
+        <b>${_esc(name)}</b><span>${idx}</span>${showTemp ? `<span>${temp}</span>` : ''}<strong>${crsHcp}</strong></div>`;
     }).join('');
 
-    playersEl.innerHTML = rows
-      ? `<div style="border:1px solid rgba(0,0,0,0.12);border-radius:12px;overflow:hidden;margin-bottom:1rem;">
-           <div style="padding:0.4rem 0.75rem;background:rgba(0,0,0,0.04);font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:#555;">Players &amp; Handicaps</div>
-           ${rows}
-         </div>`
-      : '';
+    playersEl.innerHTML = names.length
+      ? `<div class="section-label">Handicaps${rndNum ? ` · Round ${rndNum}` : ''}</div><div class="card card-flush">${rows}</div>` : '';
   }
-
-  // Podium
-  const podiumEl = document.getElementById('er-podium');
-  podiumEl.innerHTML = '';
-  if (summary.scores?.length) {
-    summary.scores.forEach((s, rank) => {
-      const orig = merged.names.indexOf(s.nm);
-      const col  = pHex(orig >= 0 ? orig : rank);
-      const card = document.createElement('div');
-      card.className = `podium-card rank-${rank + 1}`;
-      card.innerHTML = `
-        <div class="podium-rank">${rank + 1}</div>
-        <div class="podium-info">
-          <div class="podium-name">
-            <span class="dot" style="background:${col};"></span>
-            ${s.nm}
-          </div>
-          <div class="podium-detail">${fmt === 'stroke' ? 'net shots' : 'pts'}</div>
-        </div>
-        <div class="podium-score" style="color:${col};">${s.score}</div>`;
-      podiumEl.appendChild(card);
-    });
-  } else if (summary.winner) {
-    const card = document.createElement('div');
-    card.className = 'result-card win-a';
-    card.innerHTML = `
-      <div class="rc-label">${fmtLabel(fmt)} Result</div>
-      <div class="rc-winner" style="color:var(--gold);">${summary.winner}</div>
-      <div class="rc-score">${summary.summary}</div>`;
-    podiumEl.appendChild(card);
-  }
-
-  // Clear highlights (removed)
-  const highlightsEl = document.getElementById('er-highlights');
-  if (highlightsEl) highlightsEl.innerHTML = '';
 
   // Wire push-scores button on end-round screen
   const pushEndBtn = document.getElementById('btn-push-scores-end');
@@ -13952,29 +12675,14 @@ async function showEndRound() {
 
   const shareBtn = document.getElementById('er-share-btn');
   if (shareBtn) {
-    const shareUrl  = `${location.origin}/view?r=${roundId}`;
-    const titleStr  = `${merged.courseName ?? 'Golf'} · ${fmtLabel(merged.format)}`;
-    shareBtn.onclick = async () => {
-      // Show two options: image or link
-      const choice = await showShareOptions();
-      if (choice === 'image') {
-        await shareScorecardImage(merged, titleStr);
-      } else if (choice === 'link') {
-        if (navigator.share) {
-          try { await navigator.share({ title: titleStr, url: shareUrl }); } catch {}
-        } else {
-          await navigator.clipboard.writeText(shareUrl);
-          shareBtn.textContent = '✅ Link copied!';
-          setTimeout(() => { shareBtn.innerHTML = '🔗 Share Scorecard'; }, 2000);
-        }
-      }
-    };
-    shareBtn.style.display = 'block';
+    shareBtn.onclick = () => shareScorecardImage(merged, `${merged.courseName ?? 'Golf'} · ${fmtLabel(merged.format)}`);
   }
 }
 
 document.getElementById('btn-back-to-game')?.addEventListener('click', () => {
-  showScreen('screen-game'); renderScoreHeader(); renderHolePanel();
+  // Every hole played: go back to the last one, ready to edit
+  gameState.hole = Math.min(gameState.log?.length ?? 0, (gameState.numHoles ?? 18) - 1);
+  showScreen('screen-game'); renderGameTopBar(); renderScoreHeader(); renderHolePanel();
 });
 
 // ================================================================
@@ -14027,8 +12735,8 @@ document.getElementById('btn-export-group-result')?.addEventListener('click', as
   try {
     const code = buildGroupExportCode(gameState);
     await navigator.clipboard.writeText(code);
-    btn.textContent = '✅ Code copied! Paste it on the organiser\'s device.';
-    setTimeout(() => { btn.textContent = '📤 Export group result'; }, 3000);
+    btn.textContent = 'Code copied! Paste it on the organiser\'s device.';
+    setTimeout(() => { btn.textContent = 'Export group result'; }, 3000);
   } catch {
     const code = buildGroupExportCode(gameState);
     prompt('Copy this result code:', code);
@@ -14148,28 +12856,28 @@ document.getElementById('btn-combine-show')?.addEventListener('click', async () 
           <span style="font-size:1.1rem;">${medals[rank] ?? `${rank+1}.`}</span>
           <span style="font-weight:700;">${s.nm}</span>
         </div>
-        <span style="font-weight:800;color:var(--accent,#b8963e);">${s.score} ${scoreLabel}</span>
+        <span style="font-weight:800;color:var(--accent,#067a45);">${s.score} ${scoreLabel}</span>
       </div>`;
     }).join('');
   } else if (summary.winner) {
     html += `<div style="text-align:center;font-weight:800;color:var(--gold);font-size:1.1rem;padding:0.75rem 0;">
-               🏆 ${summary.winner}
+               ${summary.winner}
              </div>`;
   }
 
   // Save + Share buttons
   html += `
     <button id="btn-save-combined"
-      style="width:100%;margin-top:0.75rem;padding:0.65rem;background:var(--accent,#b8963e);
-             color:#fff;border:none;border-radius:10px;font-family:'Plus Jakarta Sans',sans-serif;
+      style="width:100%;margin-top:0.75rem;padding:0.65rem;background:var(--accent,#067a45);
+             color:#fff;border:none;border-radius:10px;font-family:var(--font-ui);
              font-size:0.9rem;font-weight:800;cursor:pointer;">
       💾 Save combined result
     </button>
     <button id="btn-share-combined"
       style="width:100%;margin-top:0.4rem;padding:0.65rem;background:var(--green,#48bb78);
-             color:#fff;border:none;border-radius:10px;font-family:'Plus Jakarta Sans',sans-serif;
+             color:#fff;border:none;border-radius:10px;font-family:var(--font-ui);
              font-size:0.9rem;font-weight:800;cursor:pointer;">
-      📤 Share combined result
+      Share combined result
     </button>`;
 
   lbEl.innerHTML = html;
@@ -14192,7 +12900,7 @@ document.getElementById('btn-combine-show')?.addEventListener('click', async () 
       await idbSave(_combineRoundId, updatedState, false);
       // Update in-memory rounds list so history refreshes correctly
       round.game_state = updatedState;
-      saveBtn.textContent = '✅ Saved!';
+      saveBtn.textContent = 'Saved!';
       setTimeout(() => { saveBtn.disabled = false; saveBtn.textContent = '💾 Save combined result'; }, 2000);
     } catch (err) {
       saveBtn.disabled = false;
@@ -14210,7 +12918,7 @@ document.getElementById('btn-combine-show')?.addEventListener('click', async () 
       try { await navigator.share({ title: 'Combined Leaderboard', text: shareText }); } catch {}
     } else {
       await navigator.clipboard.writeText(shareText);
-      document.getElementById('btn-share-combined').textContent = '✅ Copied!';
+      document.getElementById('btn-share-combined').textContent = 'Copied!';
     }
   });
 });
@@ -14230,7 +12938,7 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
   const statusEl = document.getElementById('game-save-status');
   if (statusEl && statusEl.dataset.state === 'error') {
     const proceed = confirm(
-      '⚠️ Last save failed — some scores may not be safely stored.\n\n' +
+      'Last save failed — some scores may not be safely stored.\n\n' +
       'Completing the round now may lose the most recent hole scores.\n\n' +
       'Tap Cancel to retry the save, or OK to complete anyway.'
     );
@@ -14407,7 +13115,7 @@ function buildTeamScorecard(state, { isFull18, log, par, si, holeOffset, numHole
 
     // Team total row
     const sectionTeam = holes.reduce((s, i) => s + (teamPtsPerHole[i] ?? 0), 0);
-    t += `<tr style="background:rgba(212,168,67,0.08);border-top:2px solid var(--gold);">
+    t += `<tr style="background:rgba(6,122,69,0.08);border-top:2px solid var(--gold);">
       <td style="padding:0.4rem 0.5rem;font-weight:700;color:var(--gold);font-size:0.78rem;">TEAM</td>`;
     holes.forEach(i => {
       const v = teamPtsPerHole[i];
@@ -14467,7 +13175,7 @@ function buildTeamScorecard(state, { isFull18, log, par, si, holeOffset, numHole
       </tr></thead><tbody>`;
 
     // Team total row
-    t += `<tr style="background:rgba(212,168,67,0.08);border-top:2px solid var(--gold);">
+    t += `<tr style="background:rgba(6,122,69,0.08);border-top:2px solid var(--gold);">
       <td style="padding:0.45rem 0.5rem;font-weight:700;color:var(--gold);">TEAM</td>
       ${isFull18 ? `<td style="text-align:center;font-weight:600;padding:0.4rem 0.3rem;">${front9Team}</td><td style="text-align:center;font-weight:600;padding:0.4rem 0.3rem;">${back9Team}</td>` : ''}
       <td style="text-align:center;font-weight:700;color:var(--gold);font-size:1rem;padding:0.4rem 0.5rem;">${teamTotal}</td>
@@ -14639,11 +13347,11 @@ function buildLandscapeScorecard(state, opts = {}) {
 
     // Hole numbers header
     t += `<thead><tr>
-      <td style="padding:0.4rem 0.5rem;font-size:0.7rem;color:var(--muted);min-width:90px;font-weight:600;">${label}</td>`;
+      <td style="padding:0.4rem 0.5rem;font-size:0.7rem;color:var(--muted);min-width:58px;font-weight:600;">${label}</td>`;
     holes.forEach(i => {
-      t += `<td style="text-align:center;padding:0.35rem 0.2rem;font-weight:700;color:var(--muted);font-size:0.7rem;min-width:28px;">${holeOffset + i + 1}</td>`;
+      t += `<td style="text-align:center;padding:0.35rem 0.2rem;font-weight:700;color:var(--muted);font-size:0.7rem;min-width:24px;">${holeOffset + i + 1}</td>`;
     });
-    t += `<td style="text-align:center;padding:0.35rem 0.5rem;font-weight:700;color:var(--muted);font-size:0.7rem;background:var(--surface);">Tot</td>`;
+    t += `<td style="text-align:center;padding:0.35rem 0.35rem;font-weight:700;color:var(--muted);font-size:0.7rem;background:var(--surface);">Tot</td>`;
     t += '</tr>';
 
     // Par row
@@ -14658,7 +13366,7 @@ function buildLandscapeScorecard(state, opts = {}) {
     // Player rows
     sorted.forEach((row, rank) => {
       const isLead = rank === 0 && log.length > 0;
-      const bg = isLead ? 'rgba(212,168,67,0.07)' : '';
+      const bg = isLead ? 'rgba(6,122,69,0.07)' : '';
       const nameCol = pHex(row.pi);
 
       // Gross row
@@ -14724,7 +13432,7 @@ function buildLandscapeScorecard(state, opts = {}) {
 
     sorted.forEach((row, rank) => {
       const isLead = rank === 0 && log.length > 0;
-      const bg = isLead ? 'rgba(212,168,67,0.07)' : '';
+      const bg = isLead ? 'rgba(6,122,69,0.07)' : '';
       const nameCol = pHex(row.pi);
       t += `<tr style="background:${bg};border-top:1px solid var(--border);">
         <td style="padding:0.45rem 0.5rem;font-weight:700;color:${nameCol};font-size:0.82rem;">
@@ -14740,7 +13448,7 @@ function buildLandscapeScorecard(state, opts = {}) {
     // For best2 add a team total row after all players
     if (isBest2) {
       const teamTotal = state.groupTotal ?? 0;
-      t += `<tr style="background:rgba(212,168,67,0.1);border-top:2px solid var(--gold);">
+      t += `<tr style="background:rgba(6,122,69,0.1);border-top:2px solid var(--gold);">
         <td style="padding:0.45rem 0.5rem;font-weight:700;color:var(--gold);font-size:0.82rem;" colspan="${isFull18 ? 3 : 1}">TEAM TOTAL</td>
         ${isFull18 ? '<td></td><td></td>' : ''}
         <td style="text-align:center;padding:0.4rem 0.5rem;font-weight:700;color:var(--gold);font-size:1rem;">${teamTotal}</td>
@@ -14813,21 +13521,21 @@ function showShareOptions() {
     modal.innerHTML = `
       <div style="background:var(--bg);border-radius:16px 16px 0 0;width:100%;max-width:480px;
                   padding:1.25rem 1.25rem 1.5rem;">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:800;
+        <div style="font-family:var(--font-ui);font-size:1.1rem;font-weight:800;
                     color:var(--white);margin-bottom:1rem;letter-spacing:0.03em;">Share Scorecard</div>
         <button id="_share-img-btn" style="width:100%;padding:0.85rem;margin-bottom:0.5rem;
-          font-family:'Plus Jakarta Sans',sans-serif;font-size:1rem;font-weight:800;
+          font-family:var(--font-ui);font-size:1rem;font-weight:800;
           background:var(--green);color:#fff;border:none;border-radius:10px;cursor:pointer;">
-          📸 Share as Image (WhatsApp, Messages…)
+          Share as Image (WhatsApp, Messages…)
         </button>
         <button id="_share-link-btn" style="width:100%;padding:0.85rem;margin-bottom:0.5rem;
-          font-family:'Plus Jakarta Sans',sans-serif;font-size:1rem;font-weight:800;
+          font-family:var(--font-ui);font-size:1rem;font-weight:800;
           background:var(--surface2);color:var(--white);border:1px solid var(--border);
           border-radius:10px;cursor:pointer;">
-          🔗 Share as Link
+          Share as Link
         </button>
         <button id="_share-cancel-btn" style="width:100%;padding:0.65rem;
-          font-family:'Plus Jakarta Sans',sans-serif;font-size:0.9rem;font-weight:700;
+          font-family:var(--font-ui);font-size:0.9rem;font-weight:700;
           background:none;color:var(--muted);border:none;cursor:pointer;">
           Cancel
         </button>
@@ -14935,18 +13643,18 @@ function drawScorecardToCanvas(canvas, state, title) {
 
   // ── Colours ──────────────────────────────────────────────────────
   const C = {
-    bg:      '#f4f1eb',
-    surface: '#edeae2',
-    green:   '#1f4028',
-    gold:    '#b8942a',
-    blue:    '#5ba8d8',
-    muted:   '#6b6560',
+    bg:      '#eef3ef',
+    surface: '#fff',
+    green:   '#07351f',
+    gold:    '#067a45',
+    blue:    '#2563a8',
+    muted:   '#52665a',
     dark:    '#1a1a1a',
-    border:  '#ccc8be',
+    border:  '#cbd8cf',
     red:     '#c0392b',
     white:   '#fff',
   };
-  const playerColors = [C.gold, C.blue, '#7bc47b', '#e07b7b'];
+  const playerColors = P_HEX;
 
   // ── Hero background ───────────────────────────────────────────────
   ctx.fillStyle = C.green;
@@ -14954,11 +13662,11 @@ function drawScorecardToCanvas(canvas, state, title) {
 
   // Course + format title
   ctx.fillStyle = C.white;
-  ctx.font      = 'bold 18px Barlow Condensed, Arial';
+  ctx.font      = 'bold 18px Inter, Arial';
   ctx.fillText(title ?? (state.courseName ?? 'Scorecard'), PAD, 32);
 
   ctx.fillStyle = 'rgba(255,255,255,0.6)';
-  ctx.font      = '12px Barlow Condensed, Arial';
+  ctx.font      = '12px Inter, Arial';
   const metaStr = [
     state.teeName ? state.teeName + ' Tees' : '',
     fmtLabel(fmt),
@@ -14970,7 +13678,7 @@ function drawScorecardToCanvas(canvas, state, title) {
   // Player names in hero
   dispNames.forEach((nm, i) => {
     ctx.fillStyle = playerColors[i] ?? C.gold;
-    ctx.font      = 'bold 14px Barlow Condensed, Arial';
+    ctx.font      = 'bold 14px Inter, Arial';
     ctx.fillText(shortName(nm), PAD + i * 160, 76);
   });
 
@@ -14988,7 +13696,7 @@ function drawScorecardToCanvas(canvas, state, title) {
       ctx.fillStyle = C.surface;
       ctx.fillRect(0, y, totalW, ROW_H);
     } else if (isSubtotal) {
-      ctx.fillStyle = '#e8e5dd';
+      ctx.fillStyle = '#e5f6eb';
       ctx.fillRect(0, y, totalW, ROW_H);
     }
 
@@ -15004,7 +13712,7 @@ function drawScorecardToCanvas(canvas, state, title) {
       const w   = colWidths[ci];
       const txt = String(cell.text ?? '');
       ctx.fillStyle = cell.color ?? C.dark;
-      ctx.font      = `${cell.bold ? 'bold' : 'normal'} ${cell.size ?? 13}px Barlow Condensed, Arial`;
+      ctx.font      = `${cell.bold ? 'bold' : 'normal'} ${cell.size ?? 13}px Inter, Arial`;
       ctx.textAlign = cell.align ?? 'center';
       const tx = cell.align === 'left' ? x + 4 : cell.align === 'right' ? x + w - 4 : x + w / 2;
       ctx.fillText(txt, tx, y + ROW_H * 0.68);
@@ -15142,7 +13850,7 @@ function drawScorecardToCanvas(canvas, state, title) {
   ctx.fillStyle = 'rgba(45,92,58,0.08)';
   ctx.fillRect(0, y, totalW, PAD);
   ctx.fillStyle = C.muted;
-  ctx.font = '10px Barlow Condensed, Arial';
+  ctx.font = '10px Inter, Arial';
   ctx.fillText('Generated by Leaderboard · ldrbd.app', PAD, y + 16);
 }
 
@@ -15261,12 +13969,14 @@ function showProfile() {
 
   const hcpEl = document.getElementById('profile-hcp');
   if (hcpEl) hcpEl.textContent = p.hcp != null ? fmtHandicap(p.hcp) : '--';
+  document.getElementById('profile-meta').textContent = 'Your details, courses and backup';
+  document.getElementById('profile-home-course').textContent =
+    allCourses.find(c => c.id === p.home_course_id)?.name ?? 'No home course yet';
 
   _profileTeeRows = []; // seed fresh from saved data
   populateProfileCourseSelect();
   renderCourseHandicapSection();
   renderLogos();
-  applyTheme(theme); // refresh button highlight state
   showScreen('screen-profile');
 }
 
@@ -15404,14 +14114,14 @@ document.getElementById('prof-all-courses-btn')?.addEventListener('click', () =>
     listEl.innerHTML = allCourses.map(c => `
       <div style="padding:0.65rem 0.75rem;background:var(--surface);
                   border:1px solid var(--border);border-radius:10px;">
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;font-size:1rem;
+        <div style="font-family:var(--font-ui);font-weight:700;font-size:1rem;
                     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.name}</div>
         ${c.tees?.length ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${c.tees.map(t=>t.name).join(' · ')}</div>` : ''}
         <div style="display:flex;gap:0.5rem;margin-top:0.5rem;">
           <button class="btn btn-ghost ac-edit" data-id="${c.id}"
-            style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;">✏️ Edit</button>
+            style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;">Edit</button>
           <button class="btn btn-ghost ac-delete" data-id="${c.id}" data-name="${c.name}"
-            style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;color:var(--red);">🗑 Delete</button>
+            style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;color:var(--red);">Delete</button>
         </div>
       </div>`).join('');
   }
@@ -15521,7 +14231,7 @@ document.getElementById('btn-save-profile')?.addEventListener('click', async () 
     setTimeout(() => { if (syncEl) syncEl.textContent = 'Synced'; }, 2000);
     btn.disabled = false;
     btn.textContent = '✓ PROFILE SAVED';
-    btn.style.background = '#2d6a4f';
+    btn.style.background = '#067a45';
     setTimeout(() => {
       btn.textContent = 'SAVE PROFILE';
       btn.style.background = '';
@@ -15569,7 +14279,7 @@ async function shareBackupFile() {
             <strong style="color:#000;">iCloud Drive</strong> or
             <strong style="color:#000;">Google Drive</strong>
           </div>
-          <button id="_backup-tip-ok" style="background:#d4a843;color:#000;font-weight:700;
+          <button id="_backup-tip-ok" style="background:var(--lime);color:var(--ink);font-weight:700;
             border:none;border-radius:0.5rem;padding:0.65rem 2rem;font-size:0.95rem;cursor:pointer;width:100%;">
             OK, Got It →
           </button>
@@ -15600,7 +14310,7 @@ async function shareBackupFile() {
           Download <strong style="color:#111;">leaderboard-backup.json</strong> to your computer.
           Keep it somewhere safe — you can restore it at any time from this screen.
         </div>
-        <button id="_bk-dl" style="background:#d4a843;color:#000;font-weight:700;
+        <button id="_bk-dl" style="background:var(--lime);color:var(--ink);font-weight:700;
           border:none;border-radius:0.5rem;padding:0.7rem 1.5rem;font-size:0.95rem;
           cursor:pointer;width:100%;margin-bottom:0.6rem;">
           ⬇ Download to Desktop
@@ -15641,7 +14351,7 @@ function _promptBackup(message) {
   modal.id = 'modal-backup-prompt';
   modal.style.cssText = `
     position:fixed;bottom:0;left:0;right:0;z-index:9999;
-    background:var(--surface,#1a2535);border-top:1px solid var(--gold-border,rgba(212,168,67,0.35));
+    background:var(--surface,#f3f7f4);border-top:1px solid var(--gold-border,rgba(6,122,69,0.35));
     padding:1rem 1.25rem 1.5rem;display:flex;flex-direction:column;gap:0.6rem;
     animation:slideUp 0.25s ease;
   `;
@@ -15672,14 +14382,14 @@ function _promptRestore() {
   modal.id = 'modal-restore-prompt';
   modal.style.cssText = `
     position:fixed;bottom:0;left:0;right:0;z-index:9999;
-    background:var(--surface,#1a2535);border-top:1px solid var(--gold-border,rgba(212,168,67,0.35));
+    background:var(--surface,#f3f7f4);border-top:1px solid var(--gold-border,rgba(6,122,69,0.35));
     padding:1rem 1.25rem 1.5rem;display:flex;flex-direction:column;gap:0.6rem;
     animation:slideUp 0.25s ease;
   `;
   modal.innerHTML = `
     <div style="font-size:0.9rem;color:var(--text,#f0f4f8);line-height:1.4;">
       ☁️ <strong>Restore from backup?</strong><br>
-      <span style="font-size:0.82rem;color:var(--muted,#a0aec0);">No courses found. If you have a backup file in iCloud Drive or Google Drive, you can restore it now.</span>
+      <span style="font-size:0.82rem;color:var(--muted,#607168);">No courses found. If you have a backup file in iCloud Drive or Google Drive, you can restore it now.</span>
     </div>
     <div style="display:flex;gap:0.5rem;">
       <button id="rstr-prompt-yes" class="btn btn-green" style="flex:1;">Restore Backup</button>
@@ -15707,7 +14417,7 @@ document.getElementById('btn-backup-export')?.addEventListener('click', async ()
       alert('Export failed: ' + (err.message ?? err));
     }
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '☁️ Backup to Files'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Backup to Files'; }
   }
 });
 
@@ -15841,7 +14551,7 @@ document.getElementById('backup-import-file')?.addEventListener('change', async 
     `Players: ${playerCount}  |  Courses: ${courseCount}  |  Rounds: ${roundCount}
 
 ` +
-    `⚠️ Your current players, courses, rounds and settings will be REPLACED by the contents of this backup.
+    `Your current players, courses, rounds and settings will be REPLACED by the contents of this backup.
 
 ` +
     `This cannot be undone. Continue?` + activeWarning
@@ -15867,13 +14577,11 @@ document.getElementById('backup-import-file')?.addEventListener('change', async 
   } catch (err) {
     alert('Restore failed: ' + (err.message ?? err));
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '⬆️ Import Backup'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Restore from backup'; }
   }
 });
 
 document.getElementById('prof-add-course-btn')?.addEventListener('click', () => { cwiz.returnTo = 'profile'; openCourseWizard(null); });
-document.getElementById('btn-theme-dark') ?.addEventListener('click', () => applyTheme('dark'));
-document.getElementById('btn-theme-light')?.addEventListener('click', () => applyTheme('light'));
 
 // ================================================================
 // FRIENDS
@@ -15897,8 +14605,8 @@ async function loadFriendRequests() {
       const list = document.getElementById('friend-requests-list');
       list.innerHTML = pending.map(r => `
         <div class="fr-card">
-          <div style="font-size:0.88rem;margin-bottom:2px;">${r.name}</div>
-          <div style="font-size:0.62rem;color:var(--muted);margin-bottom:0.5rem;">HCP ${fmtHandicap(r.hcp)} · sent you a friend request</div>
+          <b>${_esc(r.name)}</b>
+          <small>Wants to connect · HCP ${fmtHandicap(r.hcp)}</small>
           <div style="display:flex;gap:0.4rem;">
             <button class="btn btn-primary" style="flex:1;padding:0.4rem;" data-accept="${r.friendshipId}">✓ Accept</button>
             <button class="btn btn-outline" style="flex:1;padding:0.4rem;" data-decline="${r.friendshipId}">✕ Decline</button>
@@ -15927,7 +14635,7 @@ async function loadFriendRequests() {
 async function renderFriendsList() {
   const listEl = document.getElementById('friends-list');
   if (!allFriends.length) {
-    listEl.innerHTML = '<div class="history-empty">No players yet — add one above.</div>';
+    listEl.innerHTML = '<div class="empty-card"><b>No players yet</b><p>Connect with a friend or add a player above.</p></div>';
     return;
   }
   listEl.innerHTML = allFriends.map(f => {
@@ -15938,27 +14646,36 @@ async function renderFriendsList() {
     if (f.playCount > 0) details.push(`${f.playCount} round${f.playCount === 1 ? '' : 's'}`);
     if (f.email && (f.friends_see_email !== false)) details.push(f.email);
     if (f.username) details.unshift(`@${f.username}`);
-    const avatarBg = f.cfProfileId ? 'var(--green)' : '#6c757d';
-    const relinkBtn = (!f.cfProfileId && f.is_guest)
-      ? `<button class="btn btn-ghost friend-relink-btn" style="font-size:1rem;padding:0.4rem 0.6rem;" title="Link live-scoring profile">🔗</button>`
-      : '';
+    const linked    = f.cfProfileId || f.cloudPlayerId;
+    const relinkBtn = (!f.cfProfileId && f.is_guest) ? '<button class="friend-relink-btn" type="button">Link by code</button>' : '';
     return `
       <div class="friend-item" data-fid="${f.friendshipId}" data-gid="${f.is_guest ? (f.profileId || '') : ''}" data-is-guest="${f.is_guest ? '1' : '0'}">
-        <div class="friend-avatar" style="background:${avatarBg};">${init}</div>
-        <div class="friend-info">
-          <div class="friend-name">${_esc(displayName)}</div>
-          <div class="friend-sub" style="line-height:1.5;">${details.join(' · ')}</div>
-        </div>
-        <div style="display:flex;align-items:center;gap:0.5rem;flex-shrink:0;">
+        <button class="friend-main" type="button" aria-expanded="false">
+          <span class="gi-avatar">${_esc(init)}</span>
+          <span class="friend-info">
+            <b class="friend-name">${_esc(displayName)}</b>
+            <small class="friend-sub">${_esc(details.join(' · ') || 'No handicap yet')}${linked ? ' · Connected' : ''}</small>
+          </span>
+          <span class="history-card-chevron">›</span>
+        </button>
+        <div class="friend-actions">
+          <button class="friend-edit-btn" type="button">Edit</button>
+          <button class="friend-share-btn" type="button">Copy link</button>
           ${relinkBtn}
-          <button class="btn btn-ghost friend-share-btn" style="font-size:1rem;padding:0.4rem 0.6rem;" title="Share invite">📤</button>
-          <button class="btn btn-ghost friend-edit-btn" style="font-size:1rem;padding:0.4rem 0.6rem;" title="Edit">✏️</button>
-          <button class="btn btn-ghost friend-del-btn" style="font-size:1rem;padding:0.4rem 0.6rem;border-color:var(--red-border);color:var(--red);" title="Remove">🗑️</button>
+          <button class="friend-del-btn" type="button">Remove</button>
         </div>
       </div>`;
   }).join('');
 
   _applyFriendsTabFilter();
+
+  // Tap a player to show or hide their actions
+  listEl.querySelectorAll('.friend-main').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const open = btn.parentElement.classList.toggle('is-open');
+      btn.setAttribute('aria-expanded', String(open));
+    });
+  });
 
   listEl.querySelectorAll('.friend-share-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
@@ -15970,7 +14687,7 @@ async function renderFriendsList() {
         : allFriends.find(x => x.friendshipId === row.dataset.fid);
       if (!f) return;
 
-      btn.textContent = '⏳';
+      btn.textContent = 'Copying…';
       btn.disabled = true;
       try {
         // Ensure this friend has a CF profile
@@ -15988,12 +14705,12 @@ async function renderFriendsList() {
         }
         const link = `https://ldrbd.app?from=${encodeURIComponent(alias)}`;
         await navigator.clipboard.writeText(link);
-        btn.textContent = '✅';
-        setTimeout(() => { btn.textContent = '📤'; btn.disabled = false; }, 2000);
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Copy link'; btn.disabled = false; }, 2000);
       } catch (err) {
         console.warn('[share-friend]', err.message);
-        btn.textContent = '❌';
-        setTimeout(() => { btn.textContent = '📤'; btn.disabled = false; }, 2000);
+        btn.textContent = 'Not copied';
+        setTimeout(() => { btn.textContent = 'Copy link'; btn.disabled = false; }, 2000);
       }
     });
   });
@@ -16041,7 +14758,7 @@ async function renderFriendsList() {
       const actionsDiv = btn.parentElement;
       actionsDiv.innerHTML = `
         <input id="relink-input-${gid}" maxlength="5" placeholder="THEIR CODE"
-          style="width:6rem;font-family:'Plus Jakarta Sans',sans-serif;font-size:0.85rem;
+          style="width:6rem;font-family:var(--font-ui);font-size:0.85rem;
                  text-transform:uppercase;letter-spacing:0.1em;text-align:center;
                  border:1px solid var(--border);border-radius:8px;padding:0.3rem 0.4rem;
                  background:var(--surface2);color:var(--text);">
@@ -16277,7 +14994,7 @@ document.getElementById('btn-open-invite')?.addEventListener('click', () => {
   const btn = document.getElementById('btn-open-invite');
   navigator.clipboard.writeText(msg).then(() => {
     const orig = btn.innerHTML;
-    btn.innerHTML = '✅ Copied!';
+    btn.innerHTML = 'Copied!';
     btn.disabled = true;
     setTimeout(() => { btn.innerHTML = orig; btn.disabled = false; }, 2000);
   }).catch(() => {
@@ -16292,8 +15009,8 @@ document.getElementById('invite-copy-btn')?.addEventListener('click', () => {
   const msg = buildInviteMessage();
   navigator.clipboard.writeText(msg).then(() => {
     const btn = document.getElementById('invite-copy-btn');
-    btn.textContent = '✅ Copied!';
-    setTimeout(() => { btn.textContent = '📋 Copy Message'; }, 2000);
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = 'Copy Message'; }, 2000);
   }).catch(() => {
     // Fallback: select the textarea
     const tb = document.getElementById('invite-text-box');
@@ -16353,26 +15070,35 @@ async function loadHistory() {
     const rounds   = await roundsLoadHistory(currentUser.id);
     const filtered = historyFilter === 'all' ? rounds : rounds.filter(r => r.game_format === historyFilter);
     countEl.textContent = `${filtered.length} round${filtered.length !== 1 ? 's' : ''}`;
-    if (!filtered.length) { listEl.innerHTML = '<div class="history-empty">No rounds found.</div>'; return; }
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="empty-card">${logoSvg(56, true)}<b>${rounds.length ? 'No rounds of this game' : 'No rounds yet'}</b>
+        <p>${rounds.length ? 'Choose another game above to see your other rounds.' : 'Completed rounds will appear here.'}</p>
+        ${rounds.length ? '' : '<button class="btn btn-primary btn-full" type="button" id="history-start">Start a round</button>'}</div>`;
+      document.getElementById('history-start')?.addEventListener('click', () => showHome());
+      return;
+    }
     listEl.innerHTML = filtered.map(r => {
-      const dateStr = r.played_at ?? r.completed_at ?? r.started_at;
-      const date = dateStr
-        ? new Date(dateStr).toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', year:'numeric' })
-        : '--';
       let state = r.game_state;
       if (typeof state === 'string') { try { state = JSON.parse(state); } catch { state = null; } }
-      const summary  = state ? getResultSummary(state) : null;
-      const numGroups = state?.allGroupStates?.length ?? (state?.combinedGroups ?? 0);
-      const multiGroup = numGroups > 1;
-      const histCode = state?.gameCode ?? null;
+      const groups = state?.allGroupStates?.length ? state.allGroupStates : state ? [state] : [];
+      let outcome = '', mine = '';
+      try {
+        if (state) {
+          const res = _roundResult(mergeGroupStates(groups, state), groups);
+          outcome = res.label === 'Winner' ? `${res.name} won${_isMatchFormat(state) && res.value ? ` ${res.value}` : ''}` : res.label === 'Tied' ? `${res.name} tied` : res.name;
+          mine = _myResult(state);
+        }
+      } catch (e) { console.warn('[history] result', e); }
+      const code = state?.gameCode ? ` · ${_esc(state.gameCode)}` : '';
       return `
         <div class="history-card" data-rid="${r.id}">
-          <div class="history-card-icon">${multiGroup ? '👥' : '⛳'}</div>
+          <div class="history-card-icon">${_courseInitials(r.course_name)}</div>
           <div class="history-card-body">
-            <div class="history-card-date">${date}${histCode ? ` <span style="font-size:0.68rem;font-weight:800;letter-spacing:0.08em;color:var(--gold,#d4a843);background:rgba(212,168,67,0.12);border:1px solid rgba(212,168,67,0.3);border-radius:0.25rem;padding:0.05rem 0.3rem;vertical-align:middle;">🏆 ${histCode}</span>` : ''}</div>
-            <div class="history-card-title">${r.course_name ?? '--'}${multiGroup ? ` <span style="font-size:0.72rem;color:var(--accent,#b8963e);font-weight:700;">${numGroups} groups</span>` : ''}</div>
-            <div class="history-card-winner">${fmtLabel(r.game_format)} · ${r.tee_name ?? ''} Tees${summary?.winner ? ` · 🏆 ${summary.winner}` : ''}</div>
+            <b>${_esc(r.course_name ?? '--')}</b>
+            <small>${_shortDate(state?.gameDate ?? r.played_at ?? r.completed_at ?? r.started_at)} · ${_esc(state ? _gameTitle(state) : fmtLabel(r.game_format))}${code}</small>
+            <small>${_esc(outcome)}</small>
           </div>
+          <div class="history-card-mine">${mine}</div>
           <div class="history-card-chevron">›</div>
         </div>`;
     }).join('');
@@ -16420,11 +15146,9 @@ function showHistoryDetail(rid, rounds) {
   if (typeof state === 'string') {
     try { state = JSON.parse(state); } catch(e) { console.error('[history] parse failed:', e); state = null; }
   }
-  console.log('[history] opening:', r.id, r.game_format, 'state:', typeof state, !!state?.log);
-
-
-  document.getElementById('hd-title').textContent =
-    `${r.course_name ?? '--'} · ${fmtLabel(r.game_format)}`;
+  document.getElementById('hd-title').textContent = r.course_name ?? '--';
+  document.getElementById('hd-meta').textContent  = [state ? _gameTitle(state) : fmtLabel(r.game_format), r.tee_name ? `${r.tee_name} tees` : '',
+    _shortDate(state?.gameDate ?? r.played_at ?? r.completed_at ?? r.started_at), state?.gameCode].filter(Boolean).join(' · ');
 
   // Clear tabs back to default (leaderboard visible)
   document.getElementById('hd-tab-leaderboard').style.display = '';
@@ -16432,8 +15156,6 @@ function showHistoryDetail(rid, rounds) {
   document.querySelectorAll('.hd-tab-btn').forEach((btn, i) => {
     const isFirst = i === 0;
     btn.classList.toggle('active', isFirst);
-    btn.style.borderBottomColor = isFirst ? 'var(--gold)' : 'transparent';
-    btn.style.color             = isFirst ? 'var(--gold)' : 'var(--muted2)';
   });
 
   if (!state) {
@@ -16447,23 +15169,10 @@ function showHistoryDetail(rid, rounds) {
     const allStates = state.allGroupStates?.length ? state.allGroupStates : [state];
     const merged    = mergeGroupStates(allStates, state);
     const fmt       = merged.format;
-    const summary   = getResultSummary(merged);
-
-    // ── Result summary ───────────────────────────────────────────────
-    const histGameCode = state.gameCode ?? null;
+    const res       = _roundResult(merged, allStates);
     document.getElementById('hd-result').innerHTML = `
-      <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.3rem;">
-          <div style="font-size:0.58rem;letter-spacing:0.15em;text-transform:uppercase;color:var(--muted);">
-            ${fmtLabel(r.game_format)} · ${r.tee_name ?? ''} Tees · ${merged.log?.length ?? 0} holes
-          </div>
-          ${histGameCode ? `<span style="font-family:var(--font-ui,'Plus Jakarta Sans',sans-serif);font-size:0.68rem;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#fff;background:rgba(72,187,120,0.25);border:1px solid rgba(72,187,120,0.5);border-radius:0.3rem;padding:0.15rem 0.4rem;">${histGameCode}</span>` : ''}
-        </div>
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.4rem;font-weight:700;color:var(--gold);">
-          ${summary.winner ?? 'Completed'}
-        </div>
-        ${summary.summary ? `<div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">${summary.summary}</div>` : ''}
-      </div>`;
+      <div class="res-lbl"><small>${res.label}</small><b>${_esc(res.name)}</b></div>
+      ${res.value !== '' ? `<div class="res-val"><b>${res.value}</b><small>${res.unit}</small></div>` : ''}`;
 
     // ── LD/NTP side competition results ─────────────────────────────
     const ldData  = buildSideCompResults(allStates, 'ld');
@@ -16477,12 +15186,12 @@ function showHistoryDetail(rid, rounds) {
                             padding:0.55rem 0.85rem;border-bottom:1px solid var(--border);">
           <div style="display:flex;align-items:center;gap:8px;">
             <span style="font-size:1.1rem;">${icon}</span>
-            <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;
+            <span style="font-family:var(--font-ui);font-weight:700;
                          font-size:0.95rem;color:var(--muted2);">Hole ${holeNum}</span>
           </div>
           ${res
             ? `<div style="text-align:right;">
-                <span style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:1.05rem;">${res.playerName}</span>
+                <span style="font-family:var(--font-ui);font-weight:800;font-size:1.05rem;">${res.playerName}</span>
                 <span style="color:${kind === 'ld' ? 'var(--gold)' : 'var(--blue)'};font-weight:800;margin-left:6px;">
                   ${kind === 'ld' ? `${res.yards} yds` : `${res.cm} cm`}
                 </span>
@@ -16495,7 +15204,7 @@ function showHistoryDetail(rid, rounds) {
         <div style="background:var(--surface2);border:1px solid var(--border);
                     border-radius:var(--radius-sm);overflow:hidden;margin-bottom:0.5rem;">
           ${ldData.holes.length ? `
-            <div style="padding:0.5rem 0.85rem;background:rgba(212,168,67,0.08);
+            <div style="padding:0.5rem 0.85rem;background:rgba(6,122,69,0.08);
                         font-size:0.75rem;font-weight:800;letter-spacing:0.08em;
                         text-transform:uppercase;color:var(--gold);">Longest Drive</div>
             ${rowsFor(ldData, 'ld')}` : ''}
@@ -16609,23 +15318,10 @@ function showHistoryDetail(rid, rounds) {
         if (!inModes) return;
         btn.onclick = () => {
           hdScMode = btn.dataset.mode;
-          modeRow.querySelectorAll('.hd-sc-mode-btn').forEach(b => {
-            if (!modes.includes(b.dataset.mode)) return;
-            const active = b.dataset.mode === hdScMode;
-            b.classList.toggle('active', active);
-            b.style.background   = active ? 'var(--gold)'    : 'var(--surface2)';
-            b.style.color        = active ? '#000'            : 'var(--white)';
-            b.style.borderColor  = active ? 'var(--gold)'    : 'var(--border)';
-          });
+          modeRow.querySelectorAll('.hd-sc-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === hdScMode));
           renderHdScorecard();
         };
-        const active = btn.dataset.mode === hdScMode;
-        btn.style.background  = active ? 'var(--gold)'  : 'var(--surface2)';
-        btn.style.color       = active ? '#000'          : 'var(--white)';
-        btn.style.borderColor = active ? 'var(--gold)'  : 'var(--border)';
-        btn.style.border      = '2px solid';
-        btn.style.borderRadius = 'var(--radius-sm)';
-        btn.style.cursor      = 'pointer';
+        btn.classList.toggle('active', btn.dataset.mode === hdScMode);
       });
     } else {
       modeRow.classList.add('hidden');
@@ -16635,22 +15331,13 @@ function showHistoryDetail(rid, rounds) {
       groupsEl.classList.remove('hidden');
       groupsEl.style.display = 'flex';
       groupsEl.innerHTML = groups.map((g, i) => `
-        <button class="hd-grp-btn${i === 0 ? ' active' : ''}" data-idx="${i}"
-          style="padding:0.4rem 0.85rem;font-size:0.88rem;font-weight:800;border-radius:20px;
-                 background:${i === 0 ? 'var(--gold)' : 'var(--surface2)'};
-                 color:${i === 0 ? '#000' : 'var(--white)'};
-                 border:2px solid ${i === 0 ? 'var(--gold)' : 'var(--border)'};cursor:pointer;">
+        <button type="button" class="hd-grp-btn${i === 0 ? ' active' : ''}" data-idx="${i}">
           Group ${g.groupNumber ?? i + 1}
         </button>`).join('');
       groupsEl.querySelectorAll('.hd-grp-btn').forEach(btn => {
         btn.onclick = () => {
           hdScGroup = parseInt(btn.dataset.idx);
-          groupsEl.querySelectorAll('.hd-grp-btn').forEach(b => {
-            const active = parseInt(b.dataset.idx) === hdScGroup;
-            b.style.background  = active ? 'var(--gold)'  : 'var(--surface2)';
-            b.style.color       = active ? '#000'          : 'var(--white)';
-            b.style.borderColor = active ? 'var(--gold)'  : 'var(--border)';
-          });
+          groupsEl.querySelectorAll('.hd-grp-btn').forEach(b => b.classList.toggle('active', parseInt(b.dataset.idx) === hdScGroup));
           renderHdScorecard();
         };
       });
@@ -16668,8 +15355,6 @@ function showHistoryDetail(rid, rounds) {
       document.querySelectorAll('.hd-tab-btn').forEach(b => {
         const active = b === btn;
         b.classList.toggle('active', active);
-        b.style.borderBottomColor = active ? 'var(--gold)' : 'transparent';
-        b.style.color             = active ? 'var(--gold)' : 'var(--muted2)';
       });
       const targetId = btn.dataset.tab;
       ['hd-tab-leaderboard','hd-tab-scorecard'].forEach(id => {
@@ -16681,7 +15366,7 @@ function showHistoryDetail(rid, rounds) {
   // ── Delete button ─────────────────────────────────────────────────
   const delBtn = document.getElementById('btn-delete-round');
   if (delBtn) {
-    delBtn.disabled = false; delBtn.textContent = '🗑 Delete Round';
+    delBtn.disabled = false; delBtn.textContent = 'Delete round';
     delBtn.onclick = async () => {
       if (!confirm('Delete this round permanently? This cannot be undone.')) return;
       await showHistory();
@@ -16708,10 +15393,10 @@ function showHistoryDetail(rid, rounds) {
     const importCode = state?.gameCode ?? null;
     if (importCode) {
       importBtn.style.display = '';
-      importBtn.textContent = `📥 Import All Group Scores · ${importCode}`;
+      importBtn.textContent = `Import all group scores · ${importCode}`;
       importBtn.onclick = async () => {
         importBtn.disabled = true;
-        importBtn.textContent = '⏳ Importing…';
+        importBtn.textContent = 'Importing…';
         try {
           const WORKER = 'https://leaderboardsync.sw-77d.workers.dev';
           const resp = await fetch(`${WORKER}/scores/${importCode}`);
@@ -16724,7 +15409,7 @@ function showHistoryDetail(rid, rounds) {
           if (!fetchedRounds.length) {
             alert('No scores found online for this game code.');
             importBtn.disabled = false;
-            importBtn.textContent = `📥 Import All Group Scores · ${importCode}`;
+            importBtn.textContent = `Import all group scores · ${importCode}`;
             return;
           }
 
@@ -16770,12 +15455,12 @@ function showHistoryDetail(rid, rounds) {
           const freshRounds = await roundsLoadHistory(currentUser?.id ?? null);
           importBtn.disabled = false;
           showHistoryDetail(r.id, freshRounds);
-          alert(`✅ Imported ${newAllGroupStates.length} group(s) from online leaderboard.`);
+          alert(`Imported ${newAllGroupStates.length} group(s) from online leaderboard.`);
         } catch (e) {
           console.error('[import-scores]', e);
           alert('Import failed: ' + (e.message ?? e));
           importBtn.disabled = false;
-          importBtn.textContent = `📥 Import All Group Scores · ${importCode}`;
+          importBtn.textContent = `Import all group scores · ${importCode}`;
         }
       };
     } else {
@@ -16787,17 +15472,18 @@ function showHistoryDetail(rid, rounds) {
   if (hShareBtn) {
     const shareUrl  = `${location.origin}/view?r=${r.id}`;
     const titleStr2 = `${r.course_name ?? 'Golf'} · ${fmtLabel(r.game_format)}`;
+    hShareBtn.style.display = state ? '' : 'none';
     hShareBtn.onclick = async () => {
       const choice = await showShareOptions();
       if (choice === 'image') {
-        await shareScorecardImage(merged, titleStr2);
+        await shareScorecardImage(mergeGroupStates(state.allGroupStates?.length ? state.allGroupStates : [state], state), titleStr2);
       } else if (choice === 'link') {
         if (navigator.share) {
           try { await navigator.share({ title: titleStr2, url: shareUrl }); } catch {}
         } else {
           await navigator.clipboard.writeText(shareUrl);
-          hShareBtn.textContent = '✅ Copied!';
-          setTimeout(() => { hShareBtn.textContent = '🔗 Share'; }, 2000);
+          hShareBtn.textContent = 'Copied';
+          setTimeout(() => { hShareBtn.textContent = 'Share'; }, 2000);
         }
       }
     };
@@ -16844,7 +15530,7 @@ function openCourseWizard(courseId) {
 
   // Ensure save button shows normal label (may have been changed by library-edit flow)
   const saveBtnNormal = document.getElementById('cwiz-save-btn');
-  if (saveBtnNormal) saveBtnNormal.textContent = '✅ SAVE COURSE';
+  if (saveBtnNormal) saveBtnNormal.textContent = 'SAVE COURSE';
   cwiz.libraryEdit = false; cwiz.libraryId = null;
 
   renderCwizTeesList();
@@ -16865,7 +15551,7 @@ function _openCourseWizardFromLibrary(course, libraryId) {
 
   document.getElementById('cwiz-name').value     = cwiz.name;
   document.getElementById('cwiz-location').value = cwiz.location;
-  document.getElementById('cwiz-title').textContent = '✏️ Suggest Edit';
+  document.getElementById('cwiz-title').textContent = 'Suggest Edit';
 
   // Pre-populate tees from library course object
   cwiz.tees = (course.tees ?? []).map(t => ({
@@ -16885,7 +15571,7 @@ function _openCourseWizardFromLibrary(course, libraryId) {
 
   // Relabel save button for the suggest-edit context
   const saveBtn = document.getElementById('cwiz-save-btn');
-  if (saveBtn) saveBtn.textContent = '📤 SUBMIT EDIT';
+  if (saveBtn) saveBtn.textContent = 'SUBMIT EDIT';
 
   renderCwizTeesList();
   document.getElementById('modal-course-wizard').classList.add('open');
@@ -16899,12 +15585,12 @@ function renderCwizTeesList() {
     { name:'White',  color:'#e8e8e8' },
     { name:'Red',    color:'#e53e3e' },
     { name:'Blue',   color:'#4299e1' },
-    { name:'Black',  color:'#2d3748' },
+    { name:'Black',  color:'#cbd8cf' },
     { name:'Gold',   color:'#d4a843' },
     { name:'Green',  color:'#48bb78' },
     { name:'Orange', color:'#ed8936' },
     { name:'Purple', color:'#9f7aea' },
-    { name:'Silver', color:'#a0aec0' },
+    { name:'Silver', color:'#607168' },
   ];
 
   const listEl = document.getElementById('cwiz-tees-list');
@@ -16912,7 +15598,7 @@ function renderCwizTeesList() {
     listEl.innerHTML = '<div style="font-size:0.72rem;color:var(--muted);">Add at least one tee box</div>'; return;
   }
   listEl.innerHTML = cwiz.tees.map((t, i) => `
-    <div class="tee-block" style="margin-bottom:0.85rem;background:var(--surface2,#1a2535);border:1px solid var(--border,rgba(255,255,255,0.12));border-radius:0.6rem;padding:0.6rem 0.7rem;">
+    <div class="tee-block" style="margin-bottom:0.85rem;background:var(--surface2,#f3f7f4);border:1px solid var(--border,rgba(255,255,255,0.12));border-radius:0.6rem;padding:0.6rem 0.7rem;">
       <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;">
         <div style="width:16px;height:16px;border-radius:50%;background:${t.color};flex-shrink:0;border:2px solid rgba(255,255,255,0.3);"></div>
         <input type="text" value="${t.name}" data-name="${i}" placeholder="Tee name (e.g. Yellow, Red…)"
@@ -16982,9 +15668,9 @@ document.getElementById('cwiz-location')?.addEventListener('input', e => { cwiz.
 
 document.getElementById('cwiz-add-tee-btn')?.addEventListener('click', () => {
   // Pick a default colour that hasn't been used yet
-  const defaultColors = ['#f5c518','#e8e8e8','#e53e3e','#4299e1','#2d3748','#d4a843','#a0aec0'];
+  const defaultColors = ['#f5c518','#e8e8e8','#e53e3e','#4299e1','#cbd8cf','#d4a843','#607168'];
   const usedColors    = new Set(cwiz.tees.map(t => t.color));
-  const color         = defaultColors.find(c => !usedColors.has(c)) ?? '#a0aec0';
+  const color         = defaultColors.find(c => !usedColors.has(c)) ?? '#607168';
   cwiz.tees.push({ name: '', color });
   renderCwizTeesList(); updateCwizStartBtn();
   // Focus the new name input
@@ -17077,7 +15763,7 @@ function renderCwizReview() {
     <div style="background:var(--surface2);border:1px solid var(--border);border-radius:5px;padding:3px 2px;text-align:center;cursor:pointer;"
       data-jump="${i}">
       <div style="font-size:0.42rem;color:var(--muted);">H${i+1}</div>
-      <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:0.92rem;font-weight:700;">${cwiz.tees[0]?.name ? (cwiz.holes[i].si[cwiz.tees[0].name] ?? '?') : '?'}</div>
+      <div style="font-family:var(--font-ui);font-size:0.92rem;font-weight:700;">${cwiz.tees[0]?.name ? (cwiz.holes[i].si[cwiz.tees[0].name] ?? '?') : '?'}</div>
       <div style="font-size:0.48rem;color:var(--muted);">P${h.par}</div>
     </div>`).join('');
   document.getElementById('cwiz-review-grid').querySelectorAll('[data-jump]').forEach(el => {
@@ -17122,7 +15808,7 @@ document.getElementById('cwiz-save-btn')?.addEventListener('click', async () => 
       document.getElementById('modal-course-wizard').classList.remove('open');
       cwiz.libraryEdit = false; cwiz.libraryId = null;
       const toast = document.createElement('div');
-      toast.textContent = '✅ Edit submitted for review — thanks!';
+      toast.textContent = 'Edit submitted for review — thanks!';
       toast.style.cssText = 'position:fixed;bottom:2rem;left:50%;transform:translateX(-50%);background:var(--green,#38a169);color:#fff;padding:0.7rem 1.3rem;border-radius:0.6rem;font-size:0.85rem;z-index:9999;pointer-events:none;';
       document.body.appendChild(toast);
       setTimeout(() => toast.remove(), 3500);
@@ -17146,7 +15832,7 @@ document.getElementById('cwiz-save-btn')?.addEventListener('click', async () => 
     // Offer to share to the library
     _promptShareToLibrary(savedId);
   } catch (err) { alert('Could not save course: ' + err.message); }
-  finally { btn.disabled = false; btn.textContent = '✅ SAVE COURSE'; }
+  finally { btn.disabled = false; btn.textContent = 'SAVE COURSE'; }
 });
 
 document.getElementById('cwiz-cancel')?.addEventListener('click', () => {
@@ -17154,7 +15840,7 @@ document.getElementById('cwiz-cancel')?.addEventListener('click', () => {
   // Reset any library-edit state so the button is clean for next open
   cwiz.libraryEdit = false; cwiz.libraryId = null;
   const saveBtn = document.getElementById('cwiz-save-btn');
-  if (saveBtn) saveBtn.textContent = '✅ SAVE COURSE';
+  if (saveBtn) saveBtn.textContent = 'SAVE COURSE';
 });
 
 // ── Share-to-library prompt (shown after saving a user-created course) ──
@@ -17185,7 +15871,7 @@ function _promptShareToLibrary(courseId) {
       allCourses = await coursesLoadAll();
       el.classList.remove('open');
       const toast = document.createElement('div');
-      toast.textContent = '✅ Course submitted for review — thanks!';
+      toast.textContent = 'Course submitted for review — thanks!';
       toast.style.cssText = 'position:fixed;bottom:2rem;left:50%;transform:translateX(-50%);background:var(--green,#38a169);color:#fff;padding:0.7rem 1.3rem;border-radius:0.6rem;font-size:0.85rem;z-index:9999;pointer-events:none;';
       document.body.appendChild(toast);
       setTimeout(() => toast.remove(), 3500);
@@ -17241,20 +15927,20 @@ function _renderExploreResults(courses) {
     const location = [c.location, c.town, c.country].filter(Boolean).join(', ');
     return `<div style="padding:0.65rem 0.75rem;background:var(--surface);
                         border:1px solid var(--border);border-radius:10px;">
-      <div style="font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;font-size:1rem;
+      <div style="font-family:var(--font-ui);font-weight:700;font-size:1rem;
                   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.name}</div>
       ${location ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${location}</div>` : ''}
       ${teeNames ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:1px;">${teeNames}</div>` : ''}
       <div style="display:flex;gap:0.5rem;margin-top:0.5rem;">
         <button class="btn btn-ghost explore-add-btn" data-sid="${c.id}"
           style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;
-                 ${added ? 'opacity:0.5;' : 'background:var(--gold);color:#111;border-color:var(--gold);'}"
+                 ${added ? 'opacity:0.5;' : 'background:var(--lime);color:#111;border-color:var(--gold);'}"
           ${added ? 'disabled' : ''}>
           ${added ? '✓ My Courses' : '＋ My Courses'}
         </button>
         <button class="btn btn-ghost explore-edit-btn" data-sid="${c.id}"
           style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;">
-          ✏️ Suggest Edit
+          Suggest Edit
         </button>
       </div>
     </div>`;
@@ -17319,7 +16005,7 @@ async function handleJoinFlow(token, troundId = null, groupNumber = null) {
       return;
     }
     document.getElementById('join-invite-info').innerHTML = `
-      <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.2rem;font-weight:700;color:var(--gold);margin-bottom:0.3rem;">${invite.inviter_name ?? 'Someone'} invited you</div>
+      <div style="font-family:var(--font-ui);font-size:1.2rem;font-weight:700;color:var(--gold);margin-bottom:0.3rem;">${invite.inviter_name ?? 'Someone'} invited you</div>
       <div style="font-size:0.72rem;color:var(--muted);">${invite.course_name ?? ''} · ${fmtLabel(invite.game_format ?? '')}</div>
       ${troundId ? `<div style="font-size:0.72rem;color:var(--muted);margin-top:0.25rem;">Group ${groupNumber} scorer</div>` : ''}`;
     const user = await authGetUser();
@@ -17442,7 +16128,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223c';
+const APP_BUILD = '20261223d';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -17506,8 +16192,7 @@ function showChallengeBanner(challenge) {
   pendingChallengeId = challenge.id;
   banner.innerHTML = `
     <div style="display:flex;align-items:center;gap:0.75rem;flex:1;">
-      <span style="font-size:1.1rem;">⚠️</span>
-      <span><strong>${challenge.challenger_name}</strong> is challenging Hole ${challenge.hole_number} score</span>
+            <span><strong>${challenge.challenger_name}</strong> is challenging Hole ${challenge.hole_number} score</span>
     </div>
     <div style="display:flex;gap:0.4rem;flex-shrink:0;">
       <button class="btn btn-primary" id="btn-challenge-review"
@@ -17672,7 +16357,6 @@ document.getElementById('btn-hole-edit-confirm')?.addEventListener('click', asyn
     renderGameTopBar();
     renderScoreHeader();
     renderHolePanel();
-    document.getElementById('result-flash').innerHTML = '&nbsp;';
     // Re-render the Scorecard Edit overlay synchronously (no rAF)
     const amendEl = document.getElementById('amend-overlay');
     if (amendEl && amendEl.style.display !== 'none') {
@@ -17800,7 +16484,6 @@ document.getElementById('btn-hole-edit-diff-confirm')?.addEventListener('click',
   renderGameTopBar();
   renderScoreHeader();
   renderHolePanel();
-  document.getElementById('result-flash').innerHTML = '&nbsp;';
 
   // If the amend scorecard overlay is open, re-render it synchronously
   const amendOverlay = document.getElementById('amend-overlay');
@@ -18060,7 +16743,7 @@ function _renderHubCard(t, past = false) {
   const fmt   = TOURN_FORMAT_LABELS[t.format] ?? t.format ?? '—';
   const round = t.currentRound ?? 1;
   const total = t.totalRounds ?? '?';
-  const badge = t.isOrganiser ? '<span style="font-size:0.7rem;font-weight:800;background:rgba(212,168,67,0.18);color:var(--gold);border:1px solid var(--gold-border);border-radius:4px;padding:0.1em 0.4em;vertical-align:middle;margin-left:0.4rem;">ORG</span>' : '';
+  const badge = t.isOrganiser ? '<span style="font-size:0.7rem;font-weight:800;background:rgba(6,122,69,0.18);color:var(--gold);border:1px solid var(--gold-border);border-radius:4px;padding:0.1em 0.4em;vertical-align:middle;margin-left:0.4rem;">ORG</span>' : '';
   const statusLabel = past
     ? `<span style="color:var(--text-muted);font-size:0.78rem;">Completed</span>`
     : `<span style="color:var(--gold);font-size:0.78rem;font-weight:700;">Round ${round} of ${total}</span>`;
@@ -18170,10 +16853,10 @@ function _wizGoStep(step) {
     const indEl = document.getElementById('wiz-fmt-selected');
     if (indEl && _wiz.format) {
       const _TOURN_FMT_LABELS_LOCAL = {
-        stableford:'⭐ Stableford', strokeplay:'✏️ Stroke Play',
-        betterball:'🤝 Better Ball', csm:'➕ Combined',
-        foursomes:'🔄 Foursomes', greensomes:'🌿 Greensomes',
-        scramble:'🎯 Scramble (Pair)', best2:'🏅 Best 2', groupscramble:'🎯 Group Scramble',
+        stableford:'⭐ Stableford', strokeplay:'Stroke Play',
+        betterball:'Better Ball', csm:'Combined',
+        foursomes:'Foursomes', greensomes:'🌿 Greensomes',
+        scramble:'Scramble (Pair)', best2:'🏅 Best 2', groupscramble:'Group Scramble',
       };
       indEl.textContent = 'Selected: ' + (_TOURN_FMT_LABELS_LOCAL[_wiz.format] ?? _wiz.format);
       indEl.style.display = '';
@@ -18219,14 +16902,14 @@ const PAIR_HCP_FORMATS = new Set(['betterball','csm']);
 // Format display labels
 const _TOURN_FMT_LABELS = {
   stableford:   '⭐ Stableford',
-  strokeplay:   '✏️ Stroke Play',
-  betterball:   '🤝 Better Ball',
-  csm:          '➕ Combined',
-  foursomes:    '🔄 Foursomes',
+  strokeplay:   'Stroke Play',
+  betterball:   'Better Ball',
+  csm:          'Combined',
+  foursomes:    'Foursomes',
   greensomes:   '🌿 Greensomes',
-  scramble:     '🎯 Scramble (Pair)',
+  scramble:     'Scramble (Pair)',
   best2:        '🏅 Best 2',
-  groupscramble:'🎯 Group Scramble',
+  groupscramble:'Group Scramble',
 };
 
 function _wizUpdateHeroFormat() {
@@ -18560,7 +17243,7 @@ function _wizRenderPlayerList() {
     let teamHtml = `<div style="background:var(--surface2);border:1px solid var(--border);
         border-radius:var(--radius-sm);padding:0.6rem 0.75rem;margin-bottom:0.5rem;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem;">
-        <span style="font-weight:800;font-size:0.95rem;color:var(--gold);">🎯 Group Scramble Team</span>
+        <span style="font-weight:800;font-size:0.95rem;color:var(--gold);">Group Scramble Team</span>
         <span style="font-size:0.85rem;font-weight:700;color:var(--muted2);">Team HCP ${teamHcp}</span>
       </div>
       <div class="pp-grid">`;
@@ -18652,7 +17335,7 @@ function _openFriendPickerForWizard() {
             data-fp-hcp="${hcp}"
             style="cursor:pointer;position:relative;">
             <input type="checkbox" class="wiz-fp-cb" style="position:absolute;top:6px;right:6px;
-              width:1.1rem;height:1.1rem;accent-color:var(--gold,#d4a843);flex-shrink:0;" />
+              width:1.1rem;height:1.1rem;accent-color:var(--gold);flex-shrink:0;" />
             <div class="pp-name" style="font-size:14px;padding-right:1.4rem;">${_esc(name)}</div>
             <div class="pp-bottom" style="margin-top:auto;">
               <div class="pp-stat">
@@ -18736,25 +17419,25 @@ function _ensurePlayerCardStyles() {
       transition:transform 0.12s ease,box-shadow 0.12s ease,border-color 0.15s ease,opacity 0.15s ease; }
     .pp-card.pp-drag { cursor:grab; touch-action:none; }
     .pp-card.pp-drag:active { cursor:grabbing; }
-    .pp-card.pp-paired { border-color:var(--gold,#d4a017); box-shadow:0 0 10px rgba(212,160,23,0.25); }
+    .pp-card.pp-paired { border-color:var(--gold); box-shadow:0 0 10px rgba(6,122,69,0.25); }
     .pp-pair-row .pp-card:first-child { border-radius:12px 0 0 12px; border-right:none; }
     .pp-pair-row .pp-card:last-child  { border-radius:0 12px 12px 0; border-left:none; }
-    .pp-card.pp-drop-target { border-color:var(--gold,#d4a017)!important;
-      box-shadow:0 0 0 2px var(--gold,#d4a017),0 0 16px rgba(212,160,23,0.45)!important;
+    .pp-card.pp-drop-target { border-color:var(--gold)!important;
+      box-shadow:0 0 0 2px var(--gold),0 0 16px rgba(6,122,69,0.45)!important;
       animation:pp-pulse 0.85s ease-in-out infinite alternate; }
-    @keyframes pp-pulse { from{box-shadow:0 0 0 1.5px var(--gold,#d4a017),0 0 8px rgba(212,160,23,0.3)} to{box-shadow:0 0 0 2.5px var(--gold,#d4a017),0 0 20px rgba(212,160,23,0.55)} }
+    @keyframes pp-pulse { from{box-shadow:0 0 0 1.5px var(--gold),0 0 8px rgba(6,122,69,0.3)} to{box-shadow:0 0 0 2.5px var(--gold),0 0 20px rgba(6,122,69,0.55)} }
     .pp-pair-divider { position:relative;width:0;display:flex;align-items:center;justify-content:center;z-index:2; }
     .pp-chain { position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-      width:18px;height:18px;background:var(--gold,#d4a017);border-radius:50%;
+      width:18px;height:18px;background:var(--gold);border-radius:50%;
       display:flex;align-items:center;justify-content:center;font-size:9px;color:#111;
-      box-shadow:0 0 6px rgba(212,160,23,0.5);pointer-events:none; }
+      box-shadow:0 0 6px rgba(6,122,69,0.5);pointer-events:none; }
     .pp-name { font-size:15px;font-weight:900;line-height:1.2;overflow:hidden;
       display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical; }
     .pp-bottom { display:flex;align-items:flex-end;justify-content:space-between;gap:4px; }
     .pp-stat { display:flex;flex-direction:column;gap:1px; }
     .pp-stat-right { text-align:right; }
     .pp-stat-label { font-size:8.5px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-muted);line-height:1; }
-    .pp-stat-value { font-size:15px;font-weight:900;color:var(--gold,#d4a017);font-variant-numeric:tabular-nums;line-height:1; }
+    .pp-stat-value { font-size:15px;font-weight:900;color:var(--gold);font-variant-numeric:tabular-nums;line-height:1; }
     .pp-partner { font-size:10px;font-weight:700;color:var(--text-muted);line-height:1; }
     .pp-partner.pp-partner-active { color:var(--gold-light,#f0bb3a); }
     @keyframes pp-snap-left  { 0%{transform:translateX(0) scale(1)} 35%{transform:translateX(-8px) scale(1.05)} 65%{transform:translateX(2px) scale(0.98)} 100%{transform:translateX(0) scale(1)} }
@@ -18898,7 +17581,7 @@ class PairPicker {
       width:${rect.width}px;height:${rect.height}px;
       pointer-events:none;z-index:9999;opacity:0.92;
       transform:scale(1.07);
-      box-shadow:0 8px 24px rgba(0,0,0,0.55),0 0 0 2px var(--gold),0 0 14px rgba(212,160,23,0.4);
+      box-shadow:0 8px 24px rgba(0,0,0,0.55),0 0 0 2px var(--gold),0 0 14px rgba(6,122,69,0.4);
       border-color:var(--gold);transition:none;`;
     document.body.appendChild(ghost);
 
@@ -19028,7 +17711,7 @@ function _wizBuildPairingStep() {
   const odd = players.length % 2 !== 0;
   if (warnEl) {
     warnEl.style.display = odd ? '' : 'none';
-    warnEl.textContent   = odd ? '⚠️ Odd number of players — one player will remain solo.' : '';
+    warnEl.textContent   = odd ? 'Odd number of players — one player will remain solo.' : '';
   }
 
   // Build display player list with both HCP index and course HCP
@@ -19350,7 +18033,7 @@ async function showTournamentDetail(code) {
     // Remove / leave tournament
     const removeBtn = document.getElementById('btn-td-remove-tournament');
     if (removeBtn) {
-      removeBtn.textContent = isOrganiser ? '🗑 Delete Tournament' : '🗑 Remove from My List';
+      removeBtn.textContent = isOrganiser ? 'Delete Tournament' : 'Remove from My List';
       removeBtn.onclick = async () => {
         const msg = isOrganiser
           ? `Delete "${t.name ?? code}" for everyone? This cannot be undone.`
@@ -19464,7 +18147,7 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
           let gsHtml = `<div style="background:var(--surface2);border:1px solid var(--border);
               border-radius:var(--radius-sm);padding:0.6rem 0.75rem;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem;">
-              <span style="font-weight:800;font-size:0.95rem;color:var(--gold);">🎯 Group Scramble Team</span>
+              <span style="font-weight:800;font-size:0.95rem;color:var(--gold);">Group Scramble Team</span>
               <span style="font-size:0.85rem;font-weight:700;color:var(--muted2);">Team HCP ${teamHcp}</span>
             </div>
             <div class="pp-grid">`;
@@ -19792,7 +18475,7 @@ async function showTournamentOrganiserAdmin(code) {
                                   border-color:var(--gold-border);color:var(--gold);">
                      Finalise
                    </button>`
-                : (r.status === 'finalised' ? '<span style="color:var(--green);font-size:0.85rem;font-weight:700;">✅ Done</span>' : '')}
+                : (r.status === 'finalised' ? '<span style="color:var(--green);font-size:0.85rem;font-weight:700;">Done</span>' : '')}
             </div>
           </div>`;
       }).join('') || '<div style="font-size:0.85rem;color:var(--text-muted);">No rounds yet.</div>';
@@ -20016,7 +18699,7 @@ async function showTournamentHubLeaderboard(code, roundNum) {
 
     } catch (fetchErr) {
       console.error('[lb] load error:', fetchErr);
-      if (statusEl) { statusEl.textContent = '⚠ Could not load scores — check connection and refresh.'; }
+      if (statusEl) { statusEl.textContent = 'Could not load scores — check connection and refresh.'; }
     }
   }
 
@@ -20166,7 +18849,7 @@ function _renderHubLbTable(tableEl, data, adjustments, roundNum, totalRounds) {
     : '';
 
   tableEl.innerHTML = `
-    <table style="width:100%;border-collapse:collapse;font-family:'Plus Jakarta Sans',sans-serif;">
+    <table style="width:100%;border-collapse:collapse;font-family:var(--font-ui);">
       <thead>
         <tr style="background:var(--surface2,rgba(0,0,0,0.06));border-bottom:2px solid var(--border,rgba(0,0,0,0.1));">
           <th style="${_thStyle()}">#</th>
