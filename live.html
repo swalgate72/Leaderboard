@@ -886,7 +886,7 @@ function render() {
     stableford: 'Stableford', stroke: 'Stroke Play', match: 'Match Play',
     betterball: 'Better Ball', split6: 'Split 6', skins: 'Skins',
     itc: 'In The Chair', foursomes: 'Foursomes', greensomes: 'Greensomes',
-    texas: 'Texas Scramble', csm: 'Combined Stableford/Match',
+    texas: 'Texas Scramble', csm: 'Combined Score',
   };
   const fmtLabel = [FORMAT_LABELS[fmtType] ?? (fmtType.charAt(0).toUpperCase() + fmtType.slice(1)), fmtTee && `${fmtTee} tees`].filter(Boolean).join(' · ');
   qs('#hdr-format').textContent = fmtLabel;
