@@ -14,8 +14,8 @@
 import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
   usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed,
-  combinedScoreUsesNet, best2Counting, split6Totals, pairTotalsMode, isScramblePairTotals,
-} from '../scoring.js?v=20261223h';
+  combinedScoreUsesNet, best2Counting, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole,
+} from '../scoring.js?v=20261223i';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = a => a.reduce((t, v) => t + (v ?? 0), 0);
@@ -164,6 +164,17 @@ const VIEWS = {
       cols: playerCols(gs, first, split6Totals(gs)), right: null,
       cell: (e, pi) => ({ v: e.holePts[pi], text: `${e.holePts[pi]}${e.pickups?.[pi] ? '<sup>P</sup>' : ''}`, win: outright(e.holePts, false) === pi }),
       legend: 'Share of 6 points. Shaded = largest share.',
+    };
+  },
+
+  // Points won, with the Wolf on the right
+  wolf(gs, { first }) {
+    const tag = shortInitials(gs.names), now = wolfOnHole(gs, gs.log?.length ?? 0);
+    return {
+      cols: playerCols(gs, first, gs.totals),
+      right: { label: 'Wolf', cell: e => (e.open ? `${tag[e.wolf]} ?` : `${tag[e.wolf]}${e.lone ? ' alone' : ''}`) },
+      cell: (e, pi) => ({ v: e.holePts[pi], pickup: false, text: `${e.holePts[pi]}${e.pickups?.[pi] ? '<sup>P</sup>' : ''}`, win: e.holePts[pi] > 0 }),
+      legend: `Points. Shaded = won the hole. Alone = Lone Wolf.${now ? ` Next Wolf: ${first(now.wolf)}.` : ''}`,
     };
   },
 
@@ -354,6 +365,19 @@ export function holeDetail(gs, h, names) {
         name: names.first(i), on: false, value: String(e.nets[i]),
         sub: `${work(e.grosses[i], e.extras[i], null, e.pickups?.[i])}${e.birdies[i] ? '. Birdie or better' : ''}`,
       }))];
+    });
+  }
+
+  // Wolf: in tee order, with what each player was on the hole
+  if (fmt === 'wolf') {
+    const on = wolfOnHole(gs, h), order = on?.order ?? gs.names.map((_, i) => i);
+    return order.map(i => {
+      const role = i === on?.wolf ? (e?.lone ? 'Lone Wolf' : 'Wolf') : e?.partner === i ? 'Wolf Pack' : '';
+      const extra = shotsOnHole(gs, i, h);
+      return {
+        name: names.first(i) + (role ? `, ${role}` : ''), on: !!e && e.holePts[i] > 0, value: e ? pts(e.holePts[i]) : '',
+        sub: e ? work(e.grosses[i], extra, null, e.pickups?.[i]) : extra ? `Gets ${shots(extra)}` : 'No shots here',
+      };
     });
   }
 
