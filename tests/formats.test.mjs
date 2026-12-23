@@ -12,11 +12,11 @@ const titles = (n, tab) => F.gamesFor(n).filter(g => g.tab === tab).map(g => g.t
 assert.deepEqual(titles(1, 'solo'), ['Stableford', 'Stroke Play']);
 assert.deepEqual([titles(1, 'pairs'), titles(1, 'teams')], [[], []]);
 assert.deepEqual(titles(2, 'solo'), ['Match Play', 'Stableford', 'Stroke Play', 'Skins', 'In the Chair']);
-assert.deepEqual(titles(3, 'solo'), ['Split 6', 'Stableford', 'Stroke Play', 'Skins', 'In the Chair']);
+assert.deepEqual(titles(3, 'solo'), ['Wolf', 'Split 6', 'Stableford', 'Stroke Play', 'Skins', 'In the Chair']);
 assert.deepEqual(titles(3, 'teams'), ['Scramble', 'Shamble', 'Best 2']);
 assert.deepEqual(titles(4, 'pairs'), ['Better Ball', 'Daytona', 'Shamble 2 vs 2', 'Combined Score', 'Scramble 2 vs 2', 'Foursomes', 'Greensomes']);
 // Games that are still to be built must not be listed
-assert.ok(!F.GAMES.some(g => /wolf|rowan/i.test(g.id + g.title)));
+assert.ok(!F.GAMES.some(g => /rowan/i.test(g.id + g.title)));
 
 // Every game has a full rules page, a suggested allowance setup can show, and no page is left over
 for (const g of F.GAMES) {
@@ -36,7 +36,7 @@ for (const g of F.GAMES) for (const size of g.sizes) for (const mode of g.modes 
   let gs = S.buildInitialState({ format: g.format, names: names.slice(0, size), handicapIndexes: hcps, si, par, numHoles: 18, holeOffset: 0, courseName: '', teeName: '', ...plan.options, ...plan.state });
   Object.assign(gs, plan.state);
   const oneBall = plan.h.team, two = plan.pairs && oneBall;
-  for (let h = 0; h < 18; h++) gs = S.processHole(gs, two ? [par[h], par[h] + 1] : oneBall ? [par[h], 0] : hcps.map((_, i) => par[h] + i % 2));
+  for (let h = 0; h < 18; h++) gs = S.processHole(gs, two ? [par[h], par[h] + 1] : oneBall ? [par[h], 0] : [...hcps.map((_, i) => par[h] + i % 2), ...(g.id === 'wolf' ? [S.LONE_WOLF] : [])]);
   assert.equal(gs.log.length, 18, `${g.id} ${size}`);
   shown.forEach((u, k) => {
     const got = gs.log.map(e => (oneBall && !two ? e.teamExtra : e.extras?.[k] ?? S.indivStrokesOnHole(gs.playingHandicaps[k], e.si)) ?? 0);

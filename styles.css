@@ -4239,3 +4239,48 @@ button.su-row { cursor: pointer; }
   .home-count { min-height: 106px; padding: 11px 14px 10px; }
   .home-count svg { height: 36px; }
 }
+
+/* ── Wolf ─────────────────────────────────────────────────────────
+   Amber is the Wolf's colour, on the scoring screen and in setup. */
+:root { --wolf: #f2a63b; --wolf-line: #dc8f1f; --wolf-tint: #ffefd6; --wolf-ink: #4a2a00; }
+.wolf-badge { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--wolf); color: var(--wolf-ink); }
+.wolf-logo { display: block; width: 70%; height: 70%; }
+.wolf-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wolf-name .gi-name { min-width: 0; white-space: nowrap; }
+.is-wolf .wolf-name, .wolf-name:has(.wolf-tag) { flex-wrap: wrap; gap: 2px 5px; }
+.wolf-name:has(.wolf-tag) .gi-name { font-size: 15.5px; }
+.wolf-name em { flex: none; font-size: 15px; font-style: normal; font-weight: 800; color: #7a4300; }
+.wolf-tag { flex: none; padding: 3px 6px; border: 1px solid var(--wolf-line); border-radius: 999px; background: var(--wolf-tint); color: var(--wolf-ink); font-size: 10px; font-weight: 800; white-space: nowrap; }
+.wolf-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; margin: -3px 4px 7px; font-size: 12px; font-weight: 800; color: var(--text-muted); }
+.wolf-top button { margin: -10px -4px; padding: 13px 4px; border: 0; background: none; color: #075c39; font: 800 14px/1.2 var(--font-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.gi-card.is-wolf { border: 2px solid var(--wolf-line); background: var(--wolf-tint); }
+.is-wolf .gi-arr { background: var(--wolf); color: var(--wolf-ink); }
+.is-wolf .gi-shots:not(.is-none) { background: var(--wolf-ink); }
+.is-wolf .gi-shots.is-none, .is-wolf .gi-hcp { color: var(--wolf-ink); }
+.wolf-pick { flex: none; min-height: 50px; padding: 8px 14px; border: 0; border-radius: 15px; background: var(--wolf); color: var(--wolf-ink); font: 800 15px/1.1 var(--font-ui); white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+.wolf-alone { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 52px; margin-top: 11px; border: 0; border-radius: 15px; background: var(--wolf-ink); color: #fff; font: 800 16px/1 var(--font-ui); cursor: pointer; touch-action: manipulation; }
+.wolf-alone .wolf-logo { width: 24px; height: 24px; color: var(--wolf); }
+.wolf-note { margin-bottom: 9px; padding: 10px 13px; border: 1px solid var(--border); border-radius: 16px; background: #fff; }
+.wolf-note.is-amber { border-color: var(--wolf-line); background: var(--wolf-tint); color: var(--wolf-ink); }
+.wolf-note b { display: block; font-size: 15px; font-weight: 800; line-height: 1.25; }
+.wolf-note span { display: block; margin-top: 2px; font-size: 13px; line-height: 1.35; }
+.su-wolf { display: flex; align-items: center; gap: 8px; min-height: 66px; margin-top: 9px; padding: 9px 11px; border: 1px solid var(--border2); border-radius: 17px; background: #fff; }
+.su-wolf.is-first, .su-wolf-first { border: 2px solid var(--wolf-line); background: var(--wolf-tint); }
+.su-wolf > em { flex: none; width: 26px; font-size: 21px; font-style: normal; font-weight: 900; text-align: center; }
+.su-wolf button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #b5cdbd; border-radius: 13px; background: #fff; color: var(--text); cursor: pointer; }
+.su-wolf button:disabled { opacity: .35; cursor: default; }
+.su-wolf button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.su-wolf .wolf-badge, .su-wolf-first .wolf-badge { width: 44px; height: 44px; border-radius: 12px; }
+.is-first small, .su-wolf-first small { color: var(--wolf-ink); }
+.su-wolf-first { margin-bottom: 10px; padding: 12px 13px; border-radius: 18px; }
+.su-wolf-first > div:first-child { display: flex; align-items: center; gap: 11px; }
+.su-wolf-first > div:last-child { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 11px; }
+.su-wolf-first .su-pill { max-width: none; min-height: 50px; border-color: var(--wolf-line); color: var(--wolf-ink); font-size: 15px; }
+.su-amber { width: 100%; min-height: 50px; padding: 8px 12px; border: 0; border-radius: 15px; background: var(--wolf); color: var(--wolf-ink); font: 800 15px/1.1 var(--font-ui); cursor: pointer; }
+.su-wolf + .su-amber { margin-top: 11px; }
+.su-pill.su-wide { width: 100%; max-width: none; min-height: 50px; margin-top: 11px; font-size: 15px; }
+@media (max-height: 740px) {
+  .wolf-note { margin-bottom: 7px; padding: 7px 12px; }
+  .wolf-pick { min-height: 46px; }
+  .wolf-alone { min-height: 46px; margin-top: 8px; }
+}

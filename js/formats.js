@@ -19,6 +19,7 @@ export const ALLOWANCES = [85, 90, 95, 100];
 // allowance suggested handicap allowance, %
 export const GAMES = [
   { id: 'match',      title: 'Match Play',      tab: 'solo',  sizes: [2],          format: 'match',      allowance: 100, line: 'Win more holes than your opponent', win: 'Most holes' },
+  { id: 'wolf',       title: 'Wolf',            tab: 'solo',  sizes: [3, 4],       format: 'wolf',       allowance: 90,  line: 'Pick a partner or go alone', win: 'Most points' },
   { id: 'split6',     title: 'Split 6',         tab: 'solo',  sizes: [3],          format: 'split6',     allowance: 100, line: 'Six points shared out on every hole', win: 'Most points' },
   { id: 'stableford', title: 'Stableford',      tab: 'solo',  sizes: [1, 2, 3, 4], format: 'stableford', allowance: 95,  line: 'Points on every hole', win: 'Most points' },
   { id: 'stroke',     title: 'Stroke Play',     tab: 'solo',  sizes: [1, 2, 3, 4], format: 'stroke',     allowance: 95,  line: 'Every shot counts', win: 'Lowest score' },
@@ -71,9 +72,14 @@ export const DAYTONA_CAP = 9;
 export const RELIEF = { club1: '1 club', club2: '2 clubs', card: 'Scorecard' };
 const RELIEF_LINE = { club1: 'drop within 1 club-length', club2: 'drop within 2 club-lengths', card: 'drop within a scorecard’s length' };
 
-// Daytona and Shamble choices in words, from setup's flow or from choicesOf(round).
+// Games that can compare gross scores, with no handicap shots
+export const canBeGross = game => ['daytona', 'wolf'].includes(game?.id);
+
+// Daytona, Shamble and Wolf choices in words, from setup's flow or from choicesOf(round).
 export function gameChoices(game, o) {
   if (game?.id === 'daytona') return [o.gross ? 'gross scores' : 'net scores', `birdie flip ${o.flip === false ? 'off' : 'on'}`, o.cap ? `maximum score ${DAYTONA_CAP}` : 'no maximum score'];
+  // Only four players have a catch-up Wolf: with three, everyone is Wolf equally often
+  if (game?.id === 'wolf') return [o.gross ? 'gross scores' : 'net scores', o.size === 3 || o.catchUp == null ? '' : `catch-up Wolf ${o.catchUp ? 'on' : 'off'}`].filter(Boolean);
   if (isShamble(game)) return [
     isPairsGame(game) ? (o.count === 2 ? 'both scores count' : 'best 1 counts') : 'best 2 count',
     o.minDrives ? `at least ${o.minDrives} drive${o.minDrives === 1 ? '' : 's'} each` : 'no minimum drives',
@@ -81,7 +87,7 @@ export function gameChoices(game, o) {
   ].filter(Boolean);
   return [];
 }
-export const choicesOf = gs => ({ gross: gs.daytonaGross, flip: gs.daytonaFlip, cap: gs.daytonaCap, count: gs.shambleCount, minDrives: gs.minDrives, relief: gs.relief });
+export const choicesOf = gs => ({ gross: gs.daytonaGross ?? gs.wolfGross, catchUp: gs.wolfCatchUp, flip: gs.daytonaFlip, cap: gs.daytonaCap, count: gs.shambleCount, minDrives: gs.minDrives, relief: gs.relief });
 
 // ── Rules pages ──────────────────────────────────────────────────
 // chips: at a glance. Sections: aim, how, scoring, handicaps, example, choices, note.
@@ -140,6 +146,17 @@ export const RULES = {
     example: 'Maya wins hole 3 and takes the chair. She wins hole 4 outright and scores her first point. She ties for lowest on hole 5, so the chair is empty again.',
     choices: ['Handicap allowance, 90% suggested', 'Course handicap or index'],
     note: 'The scoring screen always shows who is in the chair, or that it is empty.',
+  },
+  wolf: {
+    lead: 'Pick a partner on the tee, or take everyone on alone.',
+    chips: ['3 or 4 players', 'Own ball', 'Most points wins'],
+    aim: 'Every hole makes new sides. One player is the Wolf, who chooses a partner for the hole or plays alone against the rest.',
+    how: ['The Wolf changes on every hole, in the order set before you start.', 'The others tee off first and the Wolf tees off last. The scoring screen lists players in that order.', 'The Wolf picks a partner: tap Wolf Pack on that player.', 'Or the Wolf plays alone against everyone else: tap Lone Wolf.', 'Everyone then plays their own ball. The best net score on each side counts.'],
+    scoring: ['Wolf and partner win: 1 point each.', 'Lone Wolf wins: 2 points.', 'The other side wins: 1 point to each of its players.', 'A tied hole scores no points.', 'Catch-up Wolf, four players only: whoever has fewest points is Wolf on holes 17 and 18, or on the last hole of 9. If players tie for fewest, the usual order stands.'],
+    handicaps: 'Net scores are compared. The player with the lowest handicap plays off zero and the others get the difference. Shots are shown before you tee off, because a shot can change who the Wolf picks. You can choose gross scores instead, with no shots.',
+    example: 'The Wolf picks Alex. Their best net score is 4 and the other side’s best is 5, so the Wolf and Alex score 1 point each. Had the Wolf won alone, it would be 2 points.',
+    choices: ['Wolf order: random, or chosen by you', 'Catch-up Wolf on or off, for four players', 'Net or gross scores', 'Handicap allowance, 90% suggested'],
+    note: 'Some groups make the Wolf decide on each player before the next one tees off. The app lets you choose at any time, so agree that before you start.',
   },
   split6: {
     lead: 'Six points are shared out on every hole.',

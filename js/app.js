@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223h';
+window.APP_BUILD = '20261223i';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -67,10 +67,11 @@ import {
   combinedScoreUsesNet, best2Counting, split6Totals,
   pairTotalsMode, isScramblePairTotals,
   isOwnBallPairs, isShamblePairs, isBestTwoTeam, usesFullHandicap, drivesUsed,
-} from '../scoring.js?v=20261223h';
-import { boardModel, boardHtml, holeDetail } from './board.js?v=20261223h';
-import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223h';
-import { createSetup, openRules, settingsLine } from './setup.js?v=20261223h';
+  wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF,
+} from '../scoring.js?v=20261223i';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223i';
+import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223i';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223i';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -2508,7 +2509,7 @@ function holeRange(holes) {
   return                         { offset: 0,  count: 18 };
 }
 
-const _LOCAL_FORMAT_LABELS = { groupscramble: 'Group Scramble', daytona: 'Daytona', shamble: 'Shamble' };
+const _LOCAL_FORMAT_LABELS = { groupscramble: 'Group Scramble', daytona: 'Daytona', shamble: 'Shamble', wolf: 'Wolf' };
 function fmtLabel(fmt) { return FORMAT_LABELS[fmt] ?? _LOCAL_FORMAT_LABELS[fmt] ?? fmt; }
 
 // Small inline cowboy hat icon for Texas Scramble labels (text-height, inline)
@@ -7526,6 +7527,13 @@ function _holeOutcome(gs, entry) {
     if (entry.newChair != null)      return `${_firstName(gs, entry.newChair)} takes the chair`;
     return 'Tied, so the chair is empty';
   }
+  if (fmt === 'wolf') {
+    if (entry.open) return `${_firstName(gs, entry.wolf)} is now the Wolf, choose again`;
+    if (!entry.result) return 'Hole tied, no points';
+    if (entry.lone && entry.result > 0) return 'Lone Wolf wins, 2 pts';
+    const won = entry.sides[entry.result > 0 ? 0 : 1];
+    return `${_sideNames(gs, won)} ${won.length > 1 ? 'win, 1 pt each' : 'wins, 1 pt'}`;
+  }
   if (fmt === 'best2') return `${entry.holeB2 ?? 0} team pts on this hole`;
   if (isBestTwoTeam(gs)) return `Team scores ${entry.holeB2}, total ${entry.groupTotalAfter}`;
   if (fmt === 'daytona') return entry.result ? `${_sideName(gs, entry.result > 0 ? 0 : 1)} win ${_pl(entry.holePtsA + entry.holePtsB, 'pt')}` : `Level on ${entry.sideScores[0]}, no points`;
@@ -7594,11 +7602,11 @@ function _roundResult(gs, groups = []) {
   }
 
   const low    = fmt === 'stroke';
-  const totals = _playerTotals(gs);
+  const totals = _playerTotals(gs), wolves = fmt === 'wolf' ? wolfRecord(gs) : null;
   return _rankResult((gs.names ?? []).map((name, i) => {
     let gross = 0, shots = 0, picked = false;
     log.forEach(e => { gross += e.grosses?.[i] ?? 0; shots += e.extras?.[i] ?? 0; if (e.pickups?.[i]) picked = true; });
-    return { name, score: totals[i], pi: i, sub: picked ? 'Picked up on a hole' : low ? `Gross ${gross}` : `Gross ${gross} · Net ${gross - shots}` };
+    return { name, score: totals[i], pi: i, sub: wolves ? _wolfRecordTxt(wolves[i]) : picked ? 'Picked up on a hole' : low ? `Gross ${gross}` : `Gross ${gross} · Net ${gross - shots}` };
   }), low, fmt === 'skins' ? 'skins' : low ? 'net' : 'pts');
 }
 
@@ -7701,6 +7709,100 @@ function _paintOwnGames(gs, { state, entry: e }, ahead) {
   }));
 }
 
+// ── Wolf ─────────────────────────────────────────────────────────
+// The Wolf's choice for the hole being scored is saved with the round (wolfPick), so it
+// survives the phone locking on the way down the fairway. On a played hole it is only
+// kept here until the change is saved.
+let _wolfEdit = null;   // { round, h, partner }
+let _wolfHeld = null;   // { round, h, scores } entered before Change choice was tapped
+const _sideNames = (gs, side) => _listNames(side.map(i => _firstName(gs, i)));
+const _wolfRecordTxt = r => [`Wolf on ${_pl(r.holes, 'hole')}`, r.alone ? `won ${r.aloneWon} of ${r.alone} alone` : '', r.pack ? `${r.alone ? '' : 'won '}${r.packWon} of ${r.pack} with a partner` : ''].filter(Boolean).join(', ');
+
+// The partner chosen on the hole on screen: a player, LONE_WOLF, or null when still to choose
+function _wolfPartner(gs) {
+  const h = gs.hole, was = gs.log?.[h], pick = gs.wolfPick;
+  if (was) return _wolfEdit?.h === h && _wolfEdit.round === roundId ? _wolfEdit.partner : was.partner;
+  return pick?.h === h && pick.wolf === wolfOnHole(gs, h)?.wolf ? pick.partner : null;
+}
+const _wolfChoosing = () => gameState?.format === 'wolf' && gameState.hole < (gameState.numHoles ?? 18) && _wolfPartner(gameState) == null;
+
+// What a Wolf hole's scores are followed by: the partner, and the Wolf who chose them
+const _wolfChoice = gs => (gs.format === 'wolf' ? [_wolfPartner(gs), wolfOnHole(gs, gs.hole).wolf] : []);
+
+function _pickWolf(partner) {
+  const gs = gameState, h = gs.hole;
+  if (partner == null && _giTouched) {
+    _wolfHeld = { round: roundId, h, scores: gs.names.map((_, i) => { const el = document.getElementById(`cv${i}`); return [Number(el.dataset.value), el.dataset.pickup === '1']; }) };
+  }
+  if (gs.log?.[h]) _wolfEdit = { round: roundId, h, partner };
+  else {
+    gs.wolfPick = partner == null ? null : { h, wolf: wolfOnHole(gs, h).wolf, partner };
+    const snap = _buildStateToSave();
+    if (snap) idbSaveSeq(roundId, snap, _nextSeq()).catch(e => console.warn('[wolf] choice not saved yet', e));
+  }
+  renderHolePanel();
+}
+
+// Everyone in tee order with the Wolf last: first the choice, then the scores.
+function _renderWolfHole(el, h, par) {
+  const gs = gameState, on = wolfOnHole(gs, h), choosing = _wolfChoosing(), partner = _wolfPartner(gs);
+  const n = h + 1 + (gs.holeOffset ?? 0), name = i => _esc(_firstName(gs, i)), ord = ['1st', '2nd', '3rd'];
+  if (choosing && on.by !== 'rotation') {
+    const [title, text] = on.by === 'tied' ? [`${name(on.wolf)} is the Wolf`, 'Players tie for fewest points, so the usual order stands.']
+      : [`${name(on.wolf)} is the catch-up Wolf`, `Fewest points going into hole ${n}. ${on.next === on.wolf ? 'They were next anyway.' : `${name(on.next)} was next.`}`];
+    el.insertAdjacentHTML('beforeend', `<div class="wolf-note is-amber"><b>${title}</b><span>${text}</span></div>`);
+  }
+  if (!choosing || on.by === 'rotation') el.insertAdjacentHTML('beforeend', `<div class="wolf-top"><span>${!choosing && on.by === 'catch-up' ? 'Catch-up Wolf, tees off last' : 'Order on the tee'}</span>${choosing ? '<span>Wolf goes last</span>' : '<button type="button" id="wolf-change">Change choice</button>'}</div>`);
+  on.order.forEach((pi, k) => {
+    if (!choosing) { el.appendChild(makePlayerInputRow(pi, h, par)); return; }
+    const isWolf = pi === on.wolf;
+    el.insertAdjacentHTML('beforeend', `<div class="gi-card${isWolf ? ' is-wolf' : ''}">
+      <div class="gi-main"><div class="gi-id">${_wolfNameHtml(pi, on.wolf, null)}
+        <div class="gi-line">${_runningScore(_playerTotals(gs)[pi], 'pts')}${_shotBadge(_shotsOnHole(pi, h))}<span class="gi-hcp">Tees ${isWolf ? 'last' : ord[k]}</span></div></div>
+        ${isWolf ? '' : `<button type="button" class="wolf-pick" data-wolf-pick="${pi}" aria-label="Wolf Pack with ${name(pi)}">Wolf Pack</button>`}</div>
+      ${isWolf ? `<button type="button" class="wolf-alone" data-wolf-pick="${LONE_WOLF}">${WOLF_LOGO}Lone Wolf</button>` : ''}</div>`);
+  });
+  if (!choosing) el.insertAdjacentHTML('beforeend', `<div class="wolf-note${partner === LONE_WOLF ? ' is-amber' : ''}" id="wolf-sides"></div>`);
+  el.querySelectorAll('[data-wolf-pick]').forEach(b => b.addEventListener('click', () => _pickWolf(Number(b.dataset.wolfPick))));
+  el.querySelector('#wolf-change')?.addEventListener('click', () => _pickWolf(null));
+}
+
+function _wolfNameHtml(pi, wolf, partner) {
+  return `<div class="wolf-name">${pi === wolf ? `<span class="wolf-badge">${WOLF_LOGO}</span>` : ''}<span class="gi-name">${_esc(_firstName(gameState, pi))}</span>${pi === wolf ? '<em>Wolf</em>' : partner === pi ? '<span class="wolf-tag">Wolf Pack</span>' : ''}</div>`;
+}
+
+function _paintWolf(gs, { state, entry: e }, ahead) {
+  gs.names.forEach((_, i) => {
+    const b = document.querySelector(`.gi-card[data-pi="${i}"] .gi-score b`);
+    if (b) b.textContent = _playerTotals(ahead ? state : gs)[i];
+  });
+  const el = document.getElementById('wolf-sides');
+  if (!el || e.open) return;
+  const rest = e.sides[1].length, words = { 2: 'two', 3: 'three' };
+  el.innerHTML = e.lone
+    ? `<b>${_esc(_sideNames(gs, e.sides[0]))} ${e.best[0]}, best of the other ${words[rest]} ${e.best[1]}</b><span>Lone Wolf against the other ${words[rest]}</span>`
+    : `<b>${_esc(_sideNames(gs, e.sides[0]))} ${e.best[0]}, ${_esc(_sideNames(gs, e.sides[1]))} ${e.best[1]}</b><span>Best ${gs.wolfGross ? 'gross' : 'net'} score on each side counts</span>`;
+}
+
+// Say what an edit changes beyond the scores: the sides on the hole, and who is Wolf later on.
+function _confirmWolfEdit(h, grosses) {
+  const gs = gameState, out = _applyEdit(gs, h, grosses), was = gs.log[h], now = out.log[h], num = k => k + 1 + (gs.holeOffset ?? 0);
+  const say = e => (e.lone ? `${_firstName(gs, e.wolf)} alone` : _sideNames(gs, e.sides[0]));
+  const lines = [];
+  if (!was.open && was.partner !== now.partner) lines.push(`Hole ${num(h)} changes from ${say(was)} to ${say(now)}.`);
+  for (let k = h + 1; k <= gs.log.length; k++) {
+    const a = wolfOnHole(gs, k)?.wolf, b = wolfOnHole(out, k)?.wolf;
+    if (a == null || b == null || a === b) continue;
+    lines.push(`${_firstName(gs, b)} becomes the Wolf on hole ${num(k)} instead of ${_firstName(gs, a)}${out.log[k]?.open ? ', so you will choose again there' : ''}.`);
+  }
+  if (!lines.length) return Promise.resolve(true);
+  return new Promise(done => setupFlow.sheet({
+    title: `Change hole ${num(h)}?`, text: `${lines.join(' ')} The points are worked out again.`,
+    buttons: [{ label: 'Save change', main: true, run: () => done(true) }, { label: 'Go back', quiet: true, run: () => done(false) }],
+    cancel: () => done(false),
+  }));
+}
+
 let _giTouched = false;
 function _previewHole() {
   const gs = gameState, h = gs.hole;
@@ -7708,7 +7810,7 @@ function _previewHole() {
   let grosses;
   if (_isPairScored(gs))        grosses = [val('cv-pair-A'), val('cv-pair-B')];
   else if (_isTeamScramble(gs)) grosses = [val('cv-team'), 0];
-  else                          grosses = [...gs.names.map((_, i) => val(`cv${i}`)), ..._chosenDrives(gs)];
+  else                          grosses = [...gs.names.map((_, i) => val(`cv${i}`)), ..._chosenDrives(gs), ..._wolfChoice(gs)];
   if (grosses.some(g => !Number.isFinite(g))) return null;
   try {
     const swap = gs.format === 'groupscramble';
@@ -7725,12 +7827,19 @@ function _refreshHoleSummary() {
   const titleEl = document.getElementById('hole-summary-title');
   const subEl   = document.getElementById('hole-summary-sub');
   if (!titleEl || !gameState) return;
+  if (_wolfChoosing()) {
+    titleEl.textContent = `${_firstName(gameState, wolfOnHole(gameState, gameState.hole).wolf)}, who is in your pack?`;
+    subEl.textContent   = 'Pick one player, or go alone';
+    return;
+  }
   const now = _standing(gameState);
   const pv  = _previewHole();
 
   if (pv) {
     const e = pv.entry, fmt = gameState.format;
-    if (fmt === 'daytona' || fmt === 'shamble') {
+    if (fmt === 'wolf') {
+      _paintWolf(gameState, pv, _giTouched || gameState.hole < (gameState.log?.length ?? 0));
+    } else if (fmt === 'daytona' || fmt === 'shamble') {
       _paintOwnGames(gameState, pv, _giTouched || gameState.hole < (gameState.log?.length ?? 0));
     } else if (fmt === 'betterball' || fmt === 'csm') {
       const nets = e.nets ?? [];
@@ -7773,6 +7882,10 @@ function _refreshHoleSummary() {
 
 // The line under the hole's outcome where the game has something better to say than the standing
 function _ownGameSub({ state, entry: e }) {
+  if (state.format === 'wolf') {
+    const next = wolfOnHole(state, state.log.length);
+    return next ? `Hole ${state.log.length + 1 + (state.holeOffset ?? 0)}: ${_firstName(state, next.wolf)} is the Wolf` : _standing(state).title;
+  }
   if (state.format === 'daytona') return e.result ? [...e.sideScores].sort((a, b) => b - a).map(n => String(n).padStart(2, '0')).join(' minus ') : null;
   if (!isBestTwoTeam(state) || state.format !== 'shamble') return null;
   const owed = state.minDrives ? drivesUsed(state).map((n, i) => [i, state.minDrives - n]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]) : [];
@@ -7796,11 +7909,13 @@ function renderGameTopBar() {
 // The setup choice that matters most while scoring
 function _gameNote(gs) {
   if (gs.format === 'daytona') return `Birdie flip ${gs.daytonaFlip === false ? 'off' : 'on'}`;
+  if (gs.format === 'wolf') return gs.wolfGross ? 'Gross scores' : '';
   if (gs.format !== 'shamble') return '';
   return isShamblePairs(gs) ? (gs.shambleCount === 2 ? 'Both count' : 'Best 1 counts') : gs.names.length > 2 ? 'Best 2 count' : 'Both count';
 }
 
 function _gameTitle(gs) {
+  if (gs.format === 'wolf') return `Wolf, ${gs.names?.length} players`;
   if (gs.format === 'shamble') return isShamblePairs(gs) ? 'Shamble 2 vs 2' : 'Shamble';
   const mode = { match: 'Match Play', stableford: 'Stableford', stroke: 'Stroke Play' };
   if (gs.format === 'texas') return `Scramble${_is2v2Scramble(gs) ? ' 2 vs 2' : ''} · ${mode[gs.texasScoringFmt ?? 'stableford']}`;
@@ -7901,6 +8016,8 @@ function renderHolePanel() {
   if (recordBtn) {
     const isPast = h < (gameState.log?.length ?? 0);
     recordBtn.textContent = isPast ? 'Save change' : (h === total - 1 ? 'Finish round' : 'Next hole →');
+    recordBtn.disabled = _wolfChoosing();
+    if (recordBtn.disabled) recordBtn.textContent = 'Scores';
   }
 
   if (!userIsScorer) {
@@ -8077,6 +8194,8 @@ function renderHolePanel() {
       if (fmt === 'daytona') card.insertAdjacentHTML('beforeend', '<div class="pair-number"></div>');
       inputsEl.appendChild(card);
     });
+  } else if (fmt === 'wolf') {
+    _renderWolfHole(inputsEl, h, par);
   } else {
     if (fmt === 'shamble') inputsEl.insertAdjacentHTML('beforeend', `<div class="team-drive">${shambleDrive(0)}</div>`);
     gameState.names.forEach((_, pi) => {
@@ -8089,13 +8208,17 @@ function renderHolePanel() {
     _refreshHoleSummary();
   }));
 
-  if (!roomy) {
+  if (!roomy && !_wolfChoosing()) {
     const hint = document.createElement('div');
     hint.className = 'gi-hint';
     hint.textContent = _isTeamScramble(gameState) ? 'Tap the score to pick a number.' : 'Tap a score to pick a number or pick up.';
     inputsEl.appendChild(hint);
   }
   _giTouched = false;
+  if (_wolfHeld && !_wolfChoosing()) {   // put back what was entered before the choice was changed
+    if (_wolfHeld.round === roundId && _wolfHeld.h === h) _wolfHeld.scores.forEach(([v, up], i) => setScoreValue(i, h, par, v, up));
+    _wolfHeld = null;
+  }
   _refreshHoleSummary();
 
   // ── Longest Drive / Nearest the Pin marking card ──────────────────
@@ -8559,10 +8682,11 @@ function makePlayerInputRow(pi, h, par) {
   const unit  = fmt === 'skins' ? (total === 1 ? 'skin' : 'skins') : fmt === 'stroke' ? 'net' : 'pts';
   const hcp   = isIndiv ? gameState.playingHandicaps[pi] : gameState.matchHandicaps[pi];
   const hasTotal = !isPair && fmt !== 'match' && (fmt !== 'shamble' || roomy);
+  const wolf = fmt === 'wolf' ? wolfOnHole(gameState, h).wolf : null;
   const live = fmt === 'shamble'; // the points beside the shots follow the score
 
   const row = document.createElement('div');
-  row.className = `gi-row gi-card${inChair ? ' in-chair' : ''}${roomy ? ' gi-big' : ''}`;
+  row.className = `gi-row gi-card${inChair ? ' in-chair' : ''}${roomy ? ' gi-big' : ''}${wolf === pi ? ' is-wolf' : ''}`;
   row.dataset.pi    = String(pi);
   row.dataset.extra = String(extra);
   row.dataset.par   = String(par);
@@ -8584,7 +8708,7 @@ function makePlayerInputRow(pi, h, par) {
     <button type="button" class="gi-pickup-btn${isPickup ? ' is-on' : ''}">${isPickup ? 'Undo pick up' : 'Pick up'}</button>` : `
     <div class="gi-main">
       <div class="gi-id">
-        <div class="gi-name">${_esc(isPair ? _firstName(gameState, pi) : shortName(gameState.names[pi]))}</div>
+        ${wolf != null ? _wolfNameHtml(pi, wolf, _wolfPartner(gameState)) : `<div class="gi-name">${_esc(isPair ? _firstName(gameState, pi) : shortName(gameState.names[pi]))}</div>`}
         <div class="gi-line">${hasTotal ? _runningScore(total, unit) : ''}${_shotBadge(extra)}${live ? `<span class="gi-hcp" data-sub="${pi}" hidden></span>` : ''}${tags}</div>
       </div>
       ${stepper}
@@ -9475,11 +9599,12 @@ document.getElementById('btn-record-hole')?.addEventListener('click', async () =
     // Instant — writes to IndexedDB first, Supabase syncs in background every 30s
     await recordHole();
   } finally {
-    if (btn) btn.disabled = false;
+    if (btn) btn.disabled = _wolfChoosing();
   }
 });
 
 async function recordHole() {
+  if (_wolfChoosing()) return;
   const fmt = gameState.format;
   const h   = gameState.hole;
   const par = gameState.par[h];
@@ -9533,7 +9658,8 @@ async function recordHole() {
       alert('Please select whose drive was used for this hole.');
       return;
     }
-    grosses.push(...drives);
+    grosses.push(...drives, ..._wolfChoice(gameState));
+    if (fmt === 'wolf' && h < gameState.log.length && !(await _confirmWolfEdit(h, grosses))) return;
   }
 
   // Collect pickup flags from DOM before processHole overwrites the panel
@@ -9572,6 +9698,10 @@ async function recordHole() {
     gameState.allGroupStates[0] = gameState;
   }
 
+  _wolfEdit = null;
+  if (!isEditingPast) delete gameState.wolfPick;
+  const openHole = openWolfHole(gameState); // an edit gave this hole a new Wolf: choose there next
+
   // ── Edit via the Holes button (not amend mode) ──
   // editHole() has already rebuilt every total from the log, so the match score / holes won
   // are current. Put the scorer back on the next unplayed hole (or the last hole if all are played).
@@ -9583,12 +9713,14 @@ async function recordHole() {
     }
     if (prevGroupStates) { gameState.allGroupStates = prevGroupStates; gameState.allGroupStates[0] = gameState; }
     // Round already complete: save the edit and go straight back to the summary
-    if (gameState.log.length >= (gameState.numHoles ?? 18)) {
+    if (openHole < 0 && gameState.log.length >= (gameState.numHoles ?? 18)) {
       await _persistNow();
       showEndRound();
       return;
     }
   }
+
+  if (openHole >= 0) gameState.hole = openHole;
 
   // ── AMEND MODE: advance through remaining played holes or exit ──
   if (_amendMode) {
@@ -10741,8 +10873,8 @@ function _buildPlayerHolesHtml(gs, ent) {
     extraHdr = 'Hole';
   } else {
     title = names[pi] ?? 'Player';
-    showPts = ['stableford','best2','split6','csm','shamble'].includes(fmt);
-    extraHdr = { itc:'Chair', skins:'Skin', match:'Hole', betterball:'Hole', csm:'Hole', best2:'Counts', shamble:'Counts' }[fmt] ?? null;
+    showPts = ['stableford','best2','split6','csm','shamble','wolf'].includes(fmt);
+    extraHdr = { wolf:'Side', itc:'Chair', skins:'Skin', match:'Hole', betterball:'Hole', csm:'Hole', best2:'Counts', shamble:'Counts' }[fmt] ?? null;
   }
 
   const sgn = mySide === 0 ? 1 : -1;
@@ -10789,6 +10921,8 @@ function _buildPlayerHolesHtml(gs, ent) {
         if (r * sgn > 0) won++; else if (r * sgn < 0) lost++; else halved++;
       } else if (fmt === 'best2') {
         extra_ = best2Counting(e.holePts).includes(pi) ? '✓' : '';
+      } else if (fmt === 'wolf') {
+        extra_ = e.wolf === pi ? (e.lone ? 'Lone Wolf' : 'Wolf') : e.partner === pi ? 'Pack' : '';
       } else if (fmt === 'shamble') {
         extra_ = [e.counted.includes(pi) ? '✓' : '', e.drives.includes(pi) ? 'Drive' : ''].filter(Boolean).join(' ');
       }
@@ -10805,6 +10939,7 @@ function _buildPlayerHolesHtml(gs, ent) {
   const th = t => `<th>${t}</th>`;
   const summary = [];
   if (fmt === 'itc' && !isSide) summary.push(`<b>${chairHoles}</b> holes in the chair`, `<b>${gs.pts?.[pi] ?? 0}</b> pts`);
+  if (fmt === 'wolf') summary.push(_wolfRecordTxt(wolfRecord(gs)[pi]));
   if (fmt === 'skins' && !isSide) summary.push(`<b>${skinsWon}</b> skins won`);
   if (['match','betterball','csm'].includes(fmt) || (isSide && !isTexasTeam)) {
     summary.push(`Won <b>${won}</b> · Halved <b>${halved}</b> · Lost <b>${lost}</b>`);
@@ -11029,7 +11164,7 @@ function scorecardModesFor(fmt, gs = null) {
   if (['daytona','shamble'].includes(fmt)) return ['points','players'];
   if (['betterball','csm','best2'].includes(fmt)) return ['points','strokes','detail','players'];
   if (fmt === 'texas' && gs && _is2v2Scramble(gs)) return ['strokes','detail'];
-  if (['stableford','split6','texas'].includes(fmt)) return ['points','strokes','detail'];
+  if (['stableford','split6','texas','wolf'].includes(fmt)) return ['points','strokes','detail'];
   // match, foursomes, greensomes: add players tab to see individual shots
   if (['match','foursomes','greensomes'].includes(fmt)) return ['strokes','detail','players'];
   return ['strokes','detail'];
@@ -11063,7 +11198,7 @@ function scorecardColumns(state) {
         const net    = gross - shots;
         const pts    = entry.holePts?.[pi] ?? entry.sbPts?.[pi];
         const fmt2   = state.format;
-        const hasPts = ['stableford','split6','best2'].includes(fmt2) && pts != null;
+        const hasPts = ['stableford','split6','best2','wolf'].includes(fmt2) && pts != null;
         return { text: String(gross), relToPar, detail: { shots, net, pts: hasPts ? pts : null } };
       }
       return { text: String(gross), relToPar };
@@ -12470,6 +12605,12 @@ async function doAbandon(shouldDelete) {
 // END ROUND SCREEN
 // ================================================================
 async function showEndRound() {
+  const openHole = openWolfHole(gameState);
+  if (openHole >= 0) { // the result isn't known until the Wolf there has chosen
+    gameState.hole = openHole;
+    showScreen('screen-game'); renderScoreHeader(); renderHolePanel();
+    return;
+  }
   // Snapshot setup fields into tournament state so next round can restore them
   try {
     const ts = _tournState();
@@ -13492,7 +13633,7 @@ function drawScorecardToCanvas(canvas, state, title) {
   const offset  = state.holeOffset ?? 0;
   const isPairs = _isPairScored(state);
   const isMatch = _isMatchFormat(state);
-  const isStableford = fmt === 'stableford';
+  const isStableford = fmt === 'stableford' || fmt === 'wolf'; // a points column for each player
   const isStroke     = fmt === 'stroke';
 
   const dispNames = isPairs
@@ -13520,8 +13661,8 @@ function drawScorecardToCanvas(canvas, state, title) {
     if (isStroke)     colWidths.push(COL_PTS);
   });
   // Last column: the match score, or what each pair or team made of the hole
-  const lastCol = isMatch ? 'Match' : fmt === 'daytona' ? 'Numbers' : fmt === 'shamble' ? 'Team pts' : '';
-  const teamHole = i => { const e = state.log[i]; return e.sideScores?.join('–') ?? String(e.holeB2 ?? ''); };
+  const lastCol = isMatch ? 'Match' : fmt === 'daytona' ? 'Numbers' : fmt === 'shamble' ? 'Team pts' : fmt === 'wolf' ? 'Wolf' : '';
+  const teamHole = i => { const e = state.log[i]; if (fmt === 'wolf') return `${shortInitials(names)[e.wolf]}${e.lone ? ' alone' : ''}`; return e.sideScores?.join('–') ?? String(e.holeB2 ?? ''); };
   if (lastCol) colWidths.push(COL_MATCH);
 
   const totalW = colWidths.reduce((a, b) => a + b, 0) + PAD * 2;
@@ -16029,7 +16170,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223h';
+const APP_BUILD = '20261223i';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
