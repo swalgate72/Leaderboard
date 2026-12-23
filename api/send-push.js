@@ -32,8 +32,8 @@ export default async function handler(req, res) {
       JSON.stringify({
         title: payload?.title ?? 'Leaderboard',
         body:  payload?.body  ?? 'You have a new game invite!',
-        icon:  '/icons/icon-192.png',
-        badge: '/icons/icon-192.png',
+        icon:  '/icon-192.png?v=2',
+        badge: '/icon-192.png?v=2',
         data:  payload?.data  ?? {},
         tag:   payload?.tag   ?? 'game-invite',
       })

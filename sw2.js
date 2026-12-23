@@ -33,7 +33,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261223i';
+const CACHE_NAME = 'leaderboard-v20261223j';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -69,14 +69,14 @@ const PASSTHROUGH_PREFIXES = [
 const ESSENTIAL_URLS = [
   '/',
   '/index.html',
-  '/styles.css?v=20261223i',
+  '/styles.css?v=20261223j',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261223i',
-  '/js/board.js?v=20261223i',
-  '/js/formats.js?v=20261223i',
-  '/js/setup.js?v=20261223i',
+  '/js/app.js?v=20261223j',
+  '/js/board.js?v=20261223j',
+  '/js/formats.js?v=20261223j',
+  '/js/setup.js?v=20261223j',
   '/js/cloud.js?v=20261223b',
-  '/scoring.js?v=20261223i',
+  '/scoring.js?v=20261223j',
   '/game.js?v=20260704l',
   '/db.js?v=20261128a',
   '/provider.js?v=20261223b',
@@ -88,9 +88,12 @@ const ESSENTIAL_URLS = [
 const OPTIONAL_URLS = [
   '/js/qr.js',
   '/manifest.json',
-  '/icon-192.png',
-  '/icon-512.png',
-  '/apple-touch-icon.png',
+  '/icon.svg',
+  '/icon-32.png',
+  '/icon-192.png?v=2',
+  '/icon-512.png?v=2',
+  '/icon-maskable-512.png',
+  '/apple-touch-icon.png?v=2',
 ];
 
 async function precache() {
@@ -243,8 +246,8 @@ self.addEventListener('push', event => {
   const title   = data.title ?? 'Leaderboard';
   const options = {
     body:    data.body  ?? 'You have a new notification.',
-    icon:    data.icon  ?? '/icon-192.png',
-    badge:   data.badge ?? '/icon-192.png',
+    icon:    data.icon  ?? '/icon-192.png?v=2',
+    badge:   data.badge ?? '/icon-192.png?v=2',
     tag:     data.tag   ?? 'leaderboard',
     data:    data.data  ?? {},
     vibrate: [200, 100, 200],
