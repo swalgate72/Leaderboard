@@ -77,4 +77,84 @@ const byPoints = play({ ...csm, teamScoringMode: 'stableford' }, pairHoles);
 assert.equal(S.combinedScoreUsesNet(byPoints), false);
 same(asOld(byPoints), play({ ...csm, teamScoringMode: 'stableford' }, pairHoles, engine), 'Stableford choice still compares points');
 same(pairHoles.reduce((s, h) => S.processHole(s, h), asOld(play(csm, []))), play(csm, pairHoles, engine), 'old combined rounds unchanged');
+
+// ── Options from the new setup ───────────────────────────────────
+const edited = (o, hs, i, to) => {
+  const before = play(o, hs), next = hs.map((h, k) => (k === i ? to : h));
+  same(S.editHole(before, i, hs[i]), before, `unchanged edit: ${JSON.stringify(o)}`);
+  same(S.editHole(before, i, to), play(o, next), `edit = replay: ${JSON.stringify(o)}`);
+};
+const pairPlay = [[4, 6, 5, 5], [2, 5, 3, 3], [5, 8, 6, 4]]; // pars 4, 3, 5
+const totals = (format, teamScoringMode) => ({ ...level, format, teamScoringMode, pairTotals: true });
+
+// Better Ball: Stableford adds the better points, Stroke Play the lower net
+let r = play(totals('betterball', 'stableford'), pairPlay);
+same(r.teamPts, [2 + 3 + 2, 1 + 2 + 3]);
+same(r.log.map(e => e.result), [1, 1, -1]);
+r = play(totals('betterball', 'stroke'), pairPlay);
+same(r.teamNets, [4 + 2 + 5, 5 + 3 + 4]);
+assert.equal(S.pairTotalsMode(r), 'stroke');
+
+// Combined Score: both partners' points, or both nets
+same(play(totals('csm', 'stableford'), pairPlay).teamPts, [(2 + 0) + (3 + 0) + (2 + 0), (1 + 1) + (2 + 2) + (1 + 3)]);
+same(play(totals('csm', 'stroke'), pairPlay).teamNets, [10 + 7 + 13, 10 + 6 + 10]);
+for (const f of ['betterball', 'csm']) for (const m of ['stableford', 'stroke']) edited(totals(f, m), pairPlay, 1, [6, 6, 2, 3]);
+
+// Rounds without the flag, and match play, are untouched
+assert.equal(S.pairTotalsMode({ format: 'csm', teamScoringMode: 'stableford' }), null);
+same(asOld(play({ ...level, format: 'betterball', teamScoringMode: 'stableford' }, pairPlay)), play({ ...level, format: 'betterball', teamScoringMode: 'stableford' }, pairPlay, engine));
+same(play({ ...level, format: 'betterball', teamScoringMode: 'match', pairTotals: true }, pairPlay).matchScore, 1);
+
+// 2 vs 2 Scramble on totals: two teams, each with its own handicap. grosses[2], [3] = drives
+for (const mode of ['stableford', 'stroke']) {
+  const o = { format: 'texas', texasScoringFmt: mode, scramblePairs: true, matchHandicaps: [1, 5] };
+  const hs = [[4, 5, 0, 3], [3, 3, 1, 2], [5, 5, 0, 2]]; // SI 1, 14, 5
+  const s = play(o, hs);
+  if (mode === 'stableford') same(s.teamPts, [3 + 2 + 2, 2 + 2 + 3]); else same(s.teamNets, [3 + 3 + 5, 4 + 3 + 4]);
+  assert.equal(s.format, 'texas');
+  same(s.matchHandicaps, [1, 5]);
+  same(s.log[0].grosses, hs[0], 'drives are kept');
+  edited(o, hs, 0, [6, 4, 1, 2]);
+}
+
+// Skins: carry-over off, and the last hole
+const skins = o => ({ ...level, format: 'skins', numHoles: 3, ...o });
+const tieTieWin = [[4, 4, 5, 5], [3, 3, 3, 4], [4, 5, 5, 5]], lastTied = [[3, 4, 4, 4], [3, 3, 4, 4], [4, 4, 5, 5]];
+same(play(skins({}), tieTieWin).skins, [3, 0, 0, 0]);
+same(play(skins({ skinsCarry: false }), tieTieWin).skins, [1, 0, 0, 0]);
+same(play(skins({}), lastTied).skins, [1, 0, 0, 0], 'nobody wins what is left, unless it is shared');
+r = play(skins({ skinsLast: 'split' }), lastTied);
+same(r.skins, [2, 1, 0, 0]);
+same(r.log[2].sharedBy, [0, 1]);
+edited(skins({ skinsLast: 'split' }), lastTied, 2, [4, 5, 5, 5]);
+edited(skins({ skinsCarry: false }), tieTieWin, 0, [3, 4, 4, 4]);
+
+// ── Handicaps for a new round ────────────────────────────────────
+const H = S.roundHandicaps;
+const from = [20.2, 13.4, 9.6, 22.8];
+let hc = H({ format: 'betterball', mode: 'match', from, pct: 85 });
+same(hc.playing, [17, 11, 8, 19], 'allowance is taken before rounding');
+same(hc.units.map(u => u.shots), [9, 3, 0, 11]);
+same(H({ format: 'betterball', mode: 'stableford', from, pct: 85 }).units.map(u => u.shots), [17, 11, 8, 19], 'full handicap on totals');
+same(H({ format: 'stableford', from: [18.7], pct: 95 }).units, [{ players: [0], hcp: 18, shots: 18 }]);
+hc = H({ format: 'foursomes', mode: 'match', from, pct: 100 });
+same(hc.units, [{ players: [0, 1], hcp: 17, shots: 0 }, { players: [2, 3], hcp: 17, shots: 0 }]);
+same(H({ format: 'greensomes', mode: 'stroke', from: [10, 20, 5, 10], pct: 90 }).units.map(u => u.shots), [13, 6]);
+assert.equal(S.scrambleTeamHandicap([10, 20], 'weighted'), 7);
+assert.equal(S.scrambleTeamHandicap([10, 20, 30], 'weighted'), 10);
+assert.equal(S.scrambleTeamHandicap([10, 20, 30, 40], 'weighted'), 15);
+assert.equal(S.scrambleTeamHandicap([10, 21]), 16);
+assert.equal(S.scrambleTeamHandicap([20], 'average', 85), 17);
+
+// What setup shows is what the round is scored with
+const siAll = [1, 14, 5, 16, 9, 12, 3, 18, 7];
+for (const [format, mode, twoTeams] of [['foursomes', 'match'], ['foursomes', 'stableford'], ['greensomes', 'match'], ['greensomes', 'stroke'], ['texas', 'match', true], ['texas', 'stableford', true], ['betterball', 'match'], ['betterball', 'stroke'], ['csm', 'stableford'], ['skins'], ['best2'], ['stableford']]) {
+  for (const pct of [85, 100]) {
+    const h = H({ format, mode, from, pct, twoTeams });
+    const s = play({ format, teamScoringMode: mode, texasScoringFmt: mode, pairTotals: true, scramblePairs: twoTeams, ...S.handicapState(h, { format, twoTeams }) }, [[5, 5, 5, 5]]);
+    const got = s.log[0].extras ?? s.log[0].holePts.map(p => p - 1); // best2 keeps points only
+    same(got, h.units.map(u => S.strokesOnHole(u.shots, siAll[0])), `${format} ${mode} ${pct}%`);
+  }
+}
+
 console.log('scoring tests passed');
