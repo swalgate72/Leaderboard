@@ -534,14 +534,16 @@ export function createSetup(app) {
   function wolfPage() {
     const f = flow(), { offset, count } = app.holeRange(setup.holes), last = catchUpHoles();
     if (f.randomOrder && f.drawnFor !== whoPlays()) { drawOrder(); save(); }
-    const holes = wolfHoles(f.size, count, offset, catchUpOn()), end = setup.players.length - 1;
+    const holes = wolfHoles(f.size, count, offset, catchUpOn());
+    // Shown in tee order for the first hole, like the scoring screen: the first Wolf is at the bottom
+    const tee = setup.players.map((_, i) => (i + 1) % setup.players.length), end = tee.length - 1;
     return {
       back: back('players'),
       body: `${seg('order', [['random', 'Random order'], ['chosen', 'Choose order']], f.randomOrder ? 'random' : 'chosen')}
-        <p class="su-lead su-gap">${f.randomOrder ? 'We have drawn an order. Shuffle until you start the round.' : `Move players up or down. Player 1 is Wolf on hole ${offset + 1}.`}</p>
-        ${setup.players.map((p, i) => `<div class="su-wolf${i ? '' : ' is-first'}"><em>${i + 1}</em><span class="su-id"><b>${esc(p.name)}</b><small>Wolf on ${holes[i].join(', ')}</small></span>
-          ${f.randomOrder ? (i ? '' : `<span class="wolf-badge">${WOLF_LOGO}</span>`) : `<button type="button" data-up="${i}" aria-label="Move ${esc(first(i))} up"${i ? '' : ' disabled'}>${lineIcon('6 15 12 9 18 15')}</button>
-          <button type="button" data-up="${i + 1}" aria-label="Move ${esc(first(i))} down"${i < end ? '' : ' disabled'}>${lineIcon('6 9 12 15 18 9')}</button>`}</div>`).join('')}
+        <p class="su-lead su-gap">${f.randomOrder ? `This is the tee order on hole ${offset + 1}, with the Wolf last. Shuffle until you start the round.` : `Move players up or down. The bottom player is Wolf on hole ${offset + 1}.`}</p>
+        ${tee.map((i, at) => `<div class="su-wolf${i ? '' : ' is-first'}"><em>${at + 1}</em><span class="su-id"><b>${esc(setup.players[i].name)}</b><small>Wolf on ${holes[i].join(', ')}</small></span>
+          ${f.randomOrder ? (i ? '' : `<span class="wolf-badge">${WOLF_LOGO}</span>`) : `<button type="button" data-up="${at}" aria-label="Move ${esc(first(i))} up"${at ? '' : ' disabled'}>${lineIcon('6 15 12 9 18 15')}</button>
+          <button type="button" data-up="${at + 1}" aria-label="Move ${esc(first(i))} down"${at < end ? '' : ' disabled'}>${lineIcon('6 9 12 15 18 9')}</button>`}</div>`).join('')}
         ${f.randomOrder ? '<button type="button" class="su-amber" data-shuffle>Shuffle again</button>' : ''}
         ${catchUpOn() ? `<p class="su-lead su-gap">Hole${last.length > 1 ? 's' : ''} ${last.join(' and ')} go${last.length > 1 ? '' : 'es'} to the player with fewest points. You can turn that off in options.</p>` : ''}
         <button type="button" class="su-pill su-wide" data-players>Change players</button>`,
@@ -549,7 +551,7 @@ export function createSetup(app) {
       next: () => next('course'),
       wire: el => {
         wireSeg(el, { order: v => { if (v === 'random') { if (!f.randomOrder) drawOrder(); } else f.randomOrder = false; redraw(); } });
-        on(el, '[data-up]', b => { const i = Number(b.dataset.up); swap(i - 1, i); redraw(); });
+        on(el, '[data-up]', b => { const at = Number(b.dataset.up); swap(tee[at - 1], tee[at]); redraw(); });
         on(el, '[data-shuffle]', () => { drawOrder(true); redraw(); });
         on(el, '[data-players]', () => go('players'));
       },
