@@ -71,3 +71,18 @@ link again by themselves and upload their data as a new first backup. Nothing on
 
 Then merge the PR. A week later, once everything works, delete the old `leaderboard` database
 (it only holds the first test players and your own first link).
+
+---
+
+# Tournaments (build 20261223p)
+
+Uses the `GAMES` key-value storage that is already bound. There is no new binding, secret, table or migration,
+and nothing here touches the database. Do this before merging, or publishing and joining a tournament will say
+"Tournaments are not ready on the server yet".
+
+1. **Update the Worker code.** Workers & Pages → `leaderboardsync` → Edit code. Replace everything with
+   `cloudflare-worker.js` from this branch → Deploy. It already contains the Phase 3 code, and all earlier routes are unchanged.
+2. **Check it.** Open `https://leaderboardsync.sw-77d.workers.dev/t/ZZZZZZ`. It should say
+   `"code":"not_found"`. If there is no `code` in the answer, the old Worker is still running.
+
+Tournaments are deleted automatically 400 days after their last change.

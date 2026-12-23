@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261223o">
+  <link rel="stylesheet" href="styles.css?v=20261223p">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -70,6 +70,7 @@
 <!-- New round: the game list, then the setup steps. Filled in by js/setup.js -->
 <div id="screen-games" class="screen"></div>
 <div id="screen-setup" class="screen"></div>
+<div id="screen-tourn" class="screen"></div>
 <div id="setup-sheet" class="su-shade"></div>
 <div id="rules-page" class="rules-page" role="dialog" aria-modal="true"></div>
 
@@ -900,6 +901,7 @@
   <div class="app-body">
     <div id="er-podium"></div>
     <div id="er-playoff"></div>
+    <div id="er-tourn"></div>
 
     <div class="section-label">Scorecard</div>
     <div class="card card-flush"><div id="er-scorecard"></div></div>
@@ -1408,6 +1410,7 @@
           <option value="greensomes">Greensomes</option>
         </select>
       </div>
+      <div id="history-tournaments"></div>
       <div id="history-count" class="section-label"></div>
 
       <div id="history-list"></div>
@@ -1685,7 +1688,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261223o"></script>
+<script type="module" src="js/app.js?v=20261223p"></script>
 
 
 <!-- ══════════════════════════════════════════

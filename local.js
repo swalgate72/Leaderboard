@@ -15,7 +15,7 @@
 
 import { players as playersStore, courses as coursesStore,
          rounds as roundsStore, settings as settingsStore,
-         competitions as competitionsStore } from './db.js?v=20261104d';
+         competitions as competitionsStore, tournaments as tournamentsStore } from './db.js?v=20261104d';
 
 // ── Local owner ID ───────────────────────────────────────────────
 // A stable UUID generated once on first run and persisted in settings.
@@ -816,13 +816,14 @@ export async function competitionDelete(id) {
 const BACKUP_SCHEMA_VERSION = 1;
 
 export async function exportBackup() {
-  const [owner, allPlayers, allCourses, allRounds, allSettings, allCompetitions] = await Promise.all([
+  const [owner, allPlayers, allCourses, allRounds, allSettings, allCompetitions, allTournaments] = await Promise.all([
     settingsStore.get('owner'),
     playersStore.getAll(),
     coursesStore.getAll(),
     roundsStore.getAll(),
     settingsStore.getAll(),
     competitionsStore.getAll(),
+    tournamentsStore.getAll().catch(() => []),
   ]);
 
   const payload = {
@@ -834,6 +835,7 @@ export async function exportBackup() {
     courses:      allCourses,
     rounds:       allRounds,
     competitions: allCompetitions,
+    tournaments:  allTournaments,
     settings:     allSettings.filter(s => s.key !== 'owner'), // owner stored separately
   };
 
@@ -893,6 +895,7 @@ export async function importBackup(jsonString) {
     roundsStore.clear(),
     settingsStore.clear(),
     competitionsStore.clear(),
+    backup.tournaments ? tournamentsStore.clear() : Promise.resolve(),   // older backups have none, so leave what is here
   ]);
 
   await Promise.all([
@@ -901,6 +904,7 @@ export async function importBackup(jsonString) {
     backup.rounds?.length       ? roundsStore.putMany(backup.rounds)             : Promise.resolve(),
     backup.settings?.length     ? settingsStore.putMany(backup.settings)         : Promise.resolve(),
     backup.competitions?.length ? competitionsStore.putMany(backup.competitions) : Promise.resolve(),
+    backup.tournaments?.length  ? tournamentsStore.putMany(backup.tournaments)   : Promise.resolve(),
   ]);
 
   // Restore owner separately

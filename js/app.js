@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223o';
+window.APP_BUILD = '20261223p';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,7 +52,7 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261223b';
+} from '../provider.js?v=20261223p';
 
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
@@ -69,10 +69,13 @@ import {
   isOwnBallPairs, isShamblePairs, isBestTwoTeam, usesFullHandicap, drivesUsed,
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
-} from '../scoring.js?v=20261223n';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223n';
-import { gameById, gameOfRound, gameChoices, choicesOf } from './formats.js?v=20261223n';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223n';
+  holeNo, holeIndex, fromHole, toCardOrder,
+} from '../scoring.js?v=20261223p';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223p';
+import { gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261223p';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223p';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261223p';
+import { scanQr } from './scan.js?v=20261223p';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -2726,6 +2729,7 @@ async function _syncTick() {
 // local.js (IndexedDB) when MULTI_USER = false.
 async function _persistNow() {
   if (!roundId || !gameState) return;
+  _tournSaved();
   const state = _buildStateToSave();
   if (!state) return;
   const rec = { roundId, state };
@@ -3153,6 +3157,15 @@ async function boot() {
     history.replaceState(null, '', clean);
   }
 
+  // /t/CODE or ?t=CODE — a tournament link; kept until a profile exists. The organiser key comes after the #.
+  const linkTourn = tournamentFromLocation();
+  if (linkTourn) {
+    keepPending(linkTourn);
+    params.delete('t');
+    const qs = params.toString();
+    history.replaceState(null, '', '/' + (qs ? '?' + qs : ''));
+  }
+
   const joinToken   = params.get('join');
   const tournViewId = params.get('tournament');
   const troundParam = params.get('tround');
@@ -3459,6 +3472,7 @@ async function onSignedIn(user) {
       const restored = await tryRestoreSetupState();
       if (!restored) await showHome();
     }
+    await tourneyFlow.start();   // a tournament link that was opened, and scores still to send
   } catch (err) {
     console.error('onSignedIn error', err);
     await showHome();
@@ -3957,6 +3971,22 @@ function exactCourseHandicap(p, teeIdx) {
   return tee?.courseRating && tee?.slopeRating ? idx * tee.slopeRating / 113 + (tee.courseRating - _hcpcPar(tee)) : idx;
 }
 
+// The tee last played on a course, as its place in the list
+function _lastTee(course) {
+  let name = null;
+  try { name = localStorage.getItem(`lb-last-tee-${course?.id}`); } catch {}
+  return Math.max(0, (course?.tees ?? []).findIndex(t => t.name === name));
+}
+// Keep a guest for next time. The round doesn't wait for this.
+async function _keepGuest(name, hcp) {
+  if (allFriends.some(f => f.name?.trim().toLowerCase() === name.toLowerCase())) return;
+  const [first, ...rest] = name.split(' ');
+  try {
+    await guestProfileCreate(currentUser?.id ?? null, { first_name: first, last_name: rest.join(' '), hcp, home_course_id: null, home_course_handicaps: {} });
+    allFriends = await friendsLoad(currentUser?.id ?? null);
+  } catch (e) { console.warn('[setup] guest not kept for next time', e); }
+}
+
 const setupFlow = createSetup({
   setup,
   courses: () => allCourses, friends: () => allFriends, profile: () => currentProfile, user: () => currentUser,
@@ -3966,29 +3996,132 @@ const setupFlow = createSetup({
   save:  screen => { saveSetupState(screen); saveSetupDraft(); },
   clear: () => { clearSetupState(); clearSetupDraft(); },
   draft: readSetupDraft,
-  lastTee: course => {
-    let name = null;
-    try { name = localStorage.getItem(`lb-last-tee-${course?.id}`); } catch {}
-    return Math.max(0, (course?.tees ?? []).findIndex(t => t.name === name));
-  },
-  // Keep a guest for next time. The round doesn't wait for this.
-  saveGuest: async (name, hcp) => {
-    if (allFriends.some(f => f.name?.trim().toLowerCase() === name.toLowerCase())) return;
-    const [first, ...rest] = name.split(' ');
-    try {
-      await guestProfileCreate(currentUser?.id ?? null, { first_name: first, last_name: rest.join(' '), hcp, home_course_id: null, home_course_handicaps: {} });
-      allFriends = await friendsLoad(currentUser?.id ?? null);
-    } catch (e) { console.warn('[setup] guest not kept for next time', e); }
-  },
+  lastTee: _lastTee, saveGuest: _keepGuest,
   inviteFriend: onAdded => { _onFriendAdded = onAdded; openFriendInviteModal(); },
   addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
   start: plan => teeOff(plan),
 });
 
+// ================================================================
+// TOURNAMENTS — js/tournament.js runs the pages; this is what it needs from the app
+// ================================================================
+const tourneyFlow = createTournaments({
+  courses: () => allCourses, friends: () => allFriends,
+  me: () => (currentProfile && _myDisplayName() ? { name: _myDisplayName(), hcp: Number(currentProfile.hcp) || 0 } : null),
+  homeCourse: () => allCourses.find(c => c.id === currentProfile?.home_course_id) ?? null,
+  lastTee: _lastTee, saveGuest: _keepGuest,
+  fmtIndex: _hcpcFmtIndex, parseIndex: _hcpcParseIndex, nameMatches: _friendNameMatches,
+  addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
+  showScreen, goHome: () => showHome(),
+  showNav: on => { document.getElementById('bottom-nav').style.display = on ? 'flex' : 'none'; if (on) setActiveBottomNav(null); },
+  sheet: setupFlow.sheet, closeSheet: setupFlow.closeSheet,
+  store: idbTournaments, workerUrl: SYNC_WORKER_URL, siteUrl: 'https://ldrbd.app/',
+  qr: async url => (await getQRMod()).toSVG(url, { errorCorrectionLevel: 'M', margin: 1, width: 190, color: { dark: '#06281b', light: '#ffffff' } }),
+  scan: scanQr, toast: _toast,
+  round: () => gameState, startRound: _startTournamentRound, openRound: _openTournamentRound, endRound: _endTournamentRound,
+  toScoring: () => { showScreen('screen-game'); renderGameTopBar(); renderScoreHeader(); renderHolePanel(); },
+  older: {
+    open: (code, joinFirst) => {
+      if (!joinFirst) { showTournamentDetail(code); return; }
+      showTournamentJoin();
+      document.getElementById('join-tournament-code').value = code;
+      document.getElementById('btn-join-lookup').click();
+    },
+    find: code => _tournWorkerFetch(`/tournament/${code}`).then(() => true, () => false),
+  },
+});
+// New scores arrived or were sent: refresh whatever this round is showing
+tourneyFlow.onPaint(() => {
+  if (!gameState?.tourn) return;
+  if (document.getElementById('screen-game').classList.contains('active')) renderScoreHeader();
+  if (document.getElementById('screen-end-round').classList.contains('active')) _renderTournEnd();
+});
+
+function _toast(text) {
+  document.getElementById('app-toast')?.remove();
+  const t = Object.assign(document.createElement('div'), { id: 'app-toast', className: 'app-toast', textContent: text });
+  t.setAttribute('role', 'status');
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+// Score one group of a tournament with the ordinary scoring screens. Returns the round's id.
+async function _startTournamentRound({ flow, plan, from, players, meId, course, holes, shift, state, tourn }) {
+  const was = { ...setup }, scramble = isScramble(plan.game);   // a casual setup in progress is put back afterwards
+  const first = i => { const f = players[i].name.split(' ')[0]; return players.some((p, k) => k !== i && p.name.split(' ')[0] === f) ? shortName(players[i].name) : f; };
+  Object.assign(setup, {
+    flow, scoring: plan.game.format, teamScoringMode: flow.mode ?? 'match', category: null,
+    texasScoringFmt: scramble ? flow.mode : 'stableford', texasMode: flow.method, texasTeamSize: plan.pairs ? 2 : players.length,
+    texasDrivesTotal: scramble ? flow.drives : null, texasDrivesPar3: scramble ? flow.drives3 : null,
+    courseId: course.id ?? null, teeIdx: 0, holes, gameDate: null, weather: '', gsHcpMode: null, groupName: null,
+    numPlayers: players.length, numGroups: 1, playersPerGroup: null,
+    players: players.map((p, i) => ({
+      name: p.name, hcpIndex: p.adj ?? p.hcp, courseHandicap: Math.round(from[i]), gameHandicap: Math.round(from[i]), hcpSource: flow.basis,
+      profileId: p.id === meId ? currentUser?.id ?? null : null, groupNumber: 1, isScorer: i === 0, isGuest: p.id !== meId,
+    })),
+    pairs: plan.pairs ? [0, 1].map(s => ({ name: `${first(s * 2)} and ${first(s * 2 + 1)}`, playerIndices: [s * 2, s * 2 + 1], groupNumber: 1 })) : [],
+  });
+  try {
+    const id = await teeOff({ ...plan, tournament: { course: { id: course.id, name: course.name, tees: [course.tee] }, shift, state, tourn } });
+    if (!id) throw new Error('Could not start the round. Try again.');
+    tourneyFlow.saved(gameState).catch(e => console.warn('[tournament]', e));
+    return id;
+  } finally {
+    Object.keys(setup).forEach(k => { delete setup[k]; });
+    Object.assign(setup, was);
+  }
+}
+// Taking over from another phone: play the holes it sent through the scoring again
+function _replayCard(gs, card, ids) {
+  let out = gs;
+  card.log.forEach(({ g, p, pp }, h) => {
+    out = processHole(out, g);
+    if (p) out.log[h].pickups = p;
+    if (pp) out.log[h].pairPickups = pp;
+  });
+  const marks = (list, unit) => Object.fromEntries(Object.entries(list).filter(([, m]) => ids.includes(m?.id)).map(([h, m]) => { const i = ids.indexOf(m.id); return [h, { playerIdx: i, playerName: gs.names[i], [unit]: Number(m[unit]) || 0 }]; }));
+  return { ...out, ldResults: marks(card.ld, 'yards'), ntpResults: marks(card.ntp, 'cm') };
+}
+// False when the round is no longer on this phone
+async function _openTournamentRound(id, { fix = false } = {}) {
+  if (gameState && roundId === id) { enterGameScreen(); return true; }
+  const held = await roundLoadById(id).catch(() => null) ?? await idbLoad(id).catch(() => null);
+  if (!held) return false;
+  if (fix) await roundReactivate(id);
+  await resumeRound(id);
+  return true;
+}
+// The organiser closed the round before it was finished here: file it as it stands, so it is not offered as
+// a round to continue. False while it is on screen; it is tried again the next time scores are fetched.
+function _endTournamentRound(id) {
+  if (gameState && roundId === id) return false;
+  (async () => {
+    const round = await roundLoadById(id), saved = (await idbLoad(id).catch(() => null))?.state;
+    if (!round || round.status === 'completed') return;
+    const state = (saved?.log?.length ?? 0) > (round.game_state?.log?.length ?? 0) ? saved : round.game_state;
+    if (state?.log?.length) await roundComplete(id, state); else await roundDelete(id);
+    await idbClear(id).catch(() => {});
+    if (localStorage.getItem('lb-active-round') === id) { localStorage.removeItem('lb-active-round'); localStorage.removeItem('lb-game-state-cache'); }
+  })().catch(err => console.warn('[tournament] round not filed', err));
+  return true;
+}
+// The end of a tournament round: check the card, then send it
+function _renderTournEnd() {
+  const el = document.getElementById('er-tourn'), f = gameState?.tourn && tourneyFlow.finishing(gameState);
+  el.innerHTML = '';
+  if (!f) return;
+  const places = gameState.names.map((_, i) => f.place(i)), solo = !['pairs', 'teams'].includes(gameOfRound(gameState)?.tab);
+  const rows = solo ? gameState.names.map((_, i) => [_firstName(gameState, i), places[i]]) : isBestTwoTeam(gameState) || _isTeamScramble(gameState) ? [['Your team', places[0]]] : [0, 1].map(s => [_sideName(gameState, s), places[s * 2]]);
+  el.innerHTML = `${f.lost ? `<div class="su-note is-red"><b>These scores can’t be sent</b><span>${_esc(f.err)}</span></div>` : ''}
+    ${rows.some(r => r[1]) ? `<div class="section-label">In the tournament so far</div><div class="su-card">${rows.map(([n, p]) => `<div class="su-row"><span class="su-id"><b>${_esc(n)}</b></span><b>${p || '–'}</b></div>`).join('')}</div>` : ''}
+    ${f.prizes.length ? `<div class="section-label">Prizes marked</div><div class="su-card">${f.prizes.map(p => `<div class="su-row"><span class="su-id"><b>${_esc(p.who)}</b><small>${_esc(p.text)}</small></span></div>`).join('')}</div>` : ''}`;
+}
+
 // The rules page for a round, with the choices it was started with
 function openRoundRules(gs) {
   const game = gameOfRound(gs);
   if (!game) return;
+  if (gs.tourn) { openRules(game, settingsLine({ ...gs.tourn.settings, holes: '', game })); return; }
   const holes = (gs.numHoles ?? 18) === 18 ? '18 holes' : gs.holeOffset ? 'Back 9' : 'Front 9';
   const mode  = !game.modes ? null : gs.format === 'groupscramble' ? 'stableford' : _teamModeOf(gs);
   openRules(game, settingsLine({ game, holes, mode, ...(gs.casual ? { pct: gs.allowancePct, basis: gs.hcpBasis, method: gs.texasMode, carry: gs.skinsCarry, last: gs.skinsLast, ...choicesOf(gs) } : {}) }));
@@ -7454,7 +7587,8 @@ async function teeOff(plan = null) {
   const reviewCoursePicker = document.getElementById('review-course-picker');
   if (!plan && reviewCoursePicker?.value) setup.courseId = reviewCoursePicker.value;
 
-  const course = allCourses.find(c => c.id === setup.courseId);
+  // A tournament round is scored from the card saved with the tournament, the same on every phone
+  const course = plan?.tournament?.course ?? allCourses.find(c => c.id === setup.courseId);
   if (!course) {
     alert('Please select a course before teeing off.');
     return;
@@ -7466,8 +7600,9 @@ async function teeOff(plan = null) {
     return;
   }
   const { offset, count } = holeRange(setup.holes);
-  const siSlice  = tee.si.slice(offset, offset + count);
-  const parSlice = tee.par.slice(offset, offset + count);
+  const shift    = plan?.tournament?.shift ?? 0;   // a group can start on any hole
+  const siSlice  = fromHole(tee.si.slice(offset, offset + count), shift);
+  const parSlice = fromHole(tee.par.slice(offset, offset + count), shift);
   const fmt      = setup.scoring;
   const isPairs  = ['betterball','csm','foursomes','greensomes'].includes(fmt)
     || (fmt === 'texas' && (setup.texasScoringFmt ?? 'stableford') === 'match');
@@ -7483,7 +7618,7 @@ async function teeOff(plan = null) {
   }
 
   // Remember last used tee for this course
-  try { localStorage.setItem(`lb-last-tee-${setup.courseId}`, tee.name); } catch {}
+  if (!plan?.tournament) { try { localStorage.setItem(`lb-last-tee-${setup.courseId}`, tee.name); } catch {} }
 
   // Use gameHandicap (set by HCP picker) if available, then Course HCP, then Index
   const hcpArr = setup.players.map(p =>
@@ -7532,7 +7667,7 @@ async function teeOff(plan = null) {
       : gHcpObj.map(h => h.matchHandicap);
 
 
-    const gs = buildInitialState({
+    let gs = buildInitialState({
       format:          fmt,
       names:           gNames,
       handicapIndexes: gHcpArr,
@@ -7608,6 +7743,11 @@ async function teeOff(plan = null) {
       Object.assign(gs, plan.state, { casual: true, hcpBasis: setup.flow.basis });
       if (fmt === 'texas') delete gs.teamName;
       if (plan.pairs) delete gs.teamHcp;
+    }
+    if (plan?.tournament) {
+      const T = plan.tournament;
+      Object.assign(gs, { tourn: T.tourn, longestDriveHoles: T.tourn.settings.ld, nearestPinHoles: T.tourn.settings.ntp, ...(shift ? { holeShift: shift } : {}) });
+      if (T.state) gs = _replayCard(gs, T.state, T.tourn.ids);
     }
     groupStates.push(gs);
   }
@@ -7751,7 +7891,9 @@ async function teeOff(plan = null) {
     }
 
     enterGameScreen();
+    return roundId;
   } catch (err) {
+    if (plan?.tournament) throw err;   // shown on the tournament's own page
     alert('Could not start round: ' + (err.message ?? err));
   } finally {
     btn.disabled = false; btn.textContent = 'TEE OFF →';
@@ -8678,8 +8820,9 @@ function _ownGameSub({ state, entry: e }) {
 }
 
 function renderGameTopBar() {
-  document.getElementById('game-course-name').textContent = _gameTitle(gameState);
-  document.getElementById('game-sub').textContent = [_gameNote(gameState), gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
+  const T = gameState.tourn;
+  document.getElementById('game-course-name').textContent = T ? T.name : _gameTitle(gameState);
+  document.getElementById('game-sub').textContent = T ? [T.rounds > 1 ? `Round ${T.round}` : '', `Group ${T.group.slice(1)}`, _gameTitle(gameState), _gameNote(gameState)].filter(Boolean).join(' · ') : [_gameNote(gameState), gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
 
   // Show game code pill if we have one
   const codePill = document.getElementById('game-code-pill');
@@ -8737,6 +8880,14 @@ function renderScoreHeader() {
     const st = _standing(gs);
     title = st.title; sub = st.sub;
   }
+  const overall = tourneyFlow.forRound(gs);
+  el.classList.toggle('is-tourn', !!overall);
+  if (overall) {
+    el.innerHTML = `<button type="button" id="game-overall"><span><b>${_esc(overall.title)}</b><small>${_esc(overall.sub)}</small></span><em class="${overall.bad ? 'is-bad' : overall.wait ? 'is-wait' : ''}">${_esc(overall.sent)}</em></button>`;
+    el.style.display = '';
+    document.getElementById('game-overall').addEventListener('click', () => tourneyFlow.boardFor(gs.tourn.code));
+    return;
+  }
   el.innerHTML = title ? `<b>${_esc(title)}</b><small>${_esc(sub)}</small>` : '';
   el.style.display = title ? '' : 'none';
 }
@@ -8752,7 +8903,7 @@ function renderHolePanel() {
 
   const si     = gameState.si[h];
   const par    = gameState.par[h];
-  const dispH  = h + 1 + (gameState.holeOffset ?? 0);
+  const dispH  = holeNo(gameState, h);
   const fmt    = gameState.format;
 
   document.getElementById('game-hole-num').textContent = dispH;
@@ -9522,7 +9673,7 @@ function _openPicker({ name, h, par, extra, current, pickupLabel, onPick }) {
   _spScrolling = false; // always reset before opening picker
   document.getElementById('sp-player-name').textContent = name;
   document.getElementById('sp-context').textContent =
-    `Hole ${h + 1 + (gameState.holeOffset ?? 0)} · Par ${par} · ${extra > 0 ? _pl(extra, 'shot') : 'No shot'}`;
+    `Hole ${holeNo(gameState, h)} · Par ${par} · ${extra > 0 ? _pl(extra, 'shot') : 'No shot'}`;
 
   // Par 3: 1-9   Par 4: 1-10   Par 5: 2-11
   const min = par >= 5 ? 2 : 1, max = par <= 3 ? 9 : par === 4 ? 10 : 11;
@@ -9733,7 +9884,6 @@ function _renderAmendScorecard() {
   const par    = gameState.par  ?? [];
   const si     = gameState.si   ?? [];
   const names  = gameState.names ?? [];
-  const offset = gameState.holeOffset ?? 0;
   const numHoles = gameState.numHoles ?? 18;
   const byHole   = {};
   log.forEach(e => { byHole[e.hIdx] = e; });
@@ -9939,7 +10089,7 @@ function _renderAmendScorecard() {
   let bodyRows = '';
   for (let h = 0; h < numHoles; h++) {
     const entry   = byHole[h];
-    const holeNum = h + offset + 1;
+    const holeNum = holeNo(gameState, h);
     const parH    = par[h] ?? 4;
     const siH     = si[h]  ?? h + 1;
     const played  = !!entry;
@@ -10310,7 +10460,7 @@ function _openAmendScorePicker(hIdx, colIdx) {
     // For pair/texas formats, fall through to the existing openHoleEdit modal
     // (these need to enter both players' scores or the team score+driver)
     _holeEditFromScorecard = true;  // tell btn-hole-edit-confirm to skip diff modal
-    openHoleEdit(hIdx + (gameState.holeOffset ?? 0) + 1);
+    openHoleEdit(holeNo(gameState, hIdx));
     return;
   }
 
@@ -10361,7 +10511,7 @@ function startAmendFromHole(holeIdx) {
   const banner = document.createElement('div');
   banner.id = 'amend-banner';
   Object.assign(banner.style, {background:'#b45309',color:'#fff',padding:'0.5rem 1rem',fontFamily:'Inter,sans-serif',fontSize:'0.9rem',fontWeight:'800',letterSpacing:'0.04em',textAlign:'center'});
-  banner.textContent = `AMEND MODE — Hole ${(gameState.holeOffset??0)+holeIdx+1} of ${gameState.log.length} · Confirm each hole to recalculate`;
+  banner.textContent = `AMEND MODE — Hole ${holeNo(gameState, holeIdx)} of ${gameState.log.length} · Confirm each hole to recalculate`;
   document.getElementById('screen-game')?.prepend(banner);
 
   renderScoreHeader();
@@ -10518,10 +10668,9 @@ async function recordHole() {
     const lastPlayed = (gameState.log?.length ?? 0) - 1;
     if (nextHole <= lastPlayed) {
       gameState.hole = nextHole;
-      const offset = gameState.holeOffset ?? 0;
       const banner = document.getElementById('amend-banner');
       if (banner) banner.textContent =
-        `AMEND MODE — Hole ${offset+nextHole+1} of ${gameState.log.length} · Confirm each hole to recalculate`;
+        `AMEND MODE — Hole ${holeNo(gameState, nextHole)} of ${gameState.log.length} · Confirm each hole to recalculate`;
       const snap = _buildStateToSave();
       if (snap) idbSaveSeq(roundId, snap, _nextSeq()).catch(() => {});
       renderScoreHeader(); renderHolePanel();
@@ -10562,6 +10711,7 @@ async function recordHole() {
   if (_lbGetCode()) {
     pushScoresToCloud({ textContent: '', style: {}, disabled: false }).catch(() => {});
   }
+  _tournSaved();
 
   if (_matchLead(gameState) != null) {
     const played = gameState.log.length;
@@ -10599,7 +10749,7 @@ document.getElementById('btn-game-abandon')?.addEventListener('click', async () 
   await doAbandon(false);
 });
 
-document.getElementById('btn-game-leaderboard')?.addEventListener('click', () => showLeaderboard());
+document.getElementById('btn-game-leaderboard')?.addEventListener('click', () => (gameState?.tourn ? tourneyFlow.boardFor(gameState.tourn.code) : showLeaderboard()));
 document.getElementById('leaderboard-back')   ?.addEventListener('click', () => showScreen('screen-game'));
 document.getElementById('btn-lb-score')       ?.addEventListener('click', () => showScreen('screen-game'));
 document.getElementById('btn-lb-card')        ?.addEventListener('click', () => { showScreen('screen-game'); document.getElementById('btn-game-scorecard')?.click(); });
@@ -10829,7 +10979,7 @@ function closeHoleDetail() {
 }
 
 function openHoleDetail(gs, h, live) {
-  const e = gs.log?.[h], n = h + 1 + (gs.holeOffset ?? 0);
+  const e = gs.log?.[h], n = holeNo(gs, h);
   document.getElementById('hole-detail-title').textContent = `Hole ${n}`;
   document.getElementById('hole-detail-sub').textContent = [`Par ${gs.par[h]}, stroke index ${gs.si[h]}`, e?.edited ? 'edited after it was scored' : ''].filter(Boolean).join(', ');
   const rows = holeDetail(gs, h, _boardNames(gs));
@@ -11538,13 +11688,12 @@ function openHoleNav() {
   if (!panel || !grid || !gameState) return;
 
   const total   = gameState.numHoles ?? 18;
-  const offset  = gameState.holeOffset ?? 0;
   const played  = gameState.log?.length ?? 0;
   const current = gameState.hole;
   const par     = gameState.par ?? [];
 
   grid.innerHTML = Array.from({ length: total }, (_, i) => {
-    const hNum   = offset + i + 1;
+    const hNum   = holeNo(gameState, i);
     const isDone = i < played;
     const isCur  = i === current;
     const parH   = par[i] ?? '–';
@@ -11648,7 +11797,6 @@ function _buildPlayerHolesHtml(gs, ent) {
   const log   = gs.log ?? [];
   const names = gs.names ?? [];
   const total = gs.numHoles ?? 18;
-  const off   = gs.holeOffset ?? 0;
   const isTexasTeam = fmt === 'texas' && !_is2v2Scramble(gs);
   const onTotals = _pairsOnTotals(gs);
   const isSide = ent.side != null;
@@ -11676,7 +11824,7 @@ function _buildPlayerHolesHtml(gs, ent) {
   let rows = '';
   for (let h = 0; h < total; h++) {
     const e = log[h];
-    const hn = off + h + 1;
+    const hn = holeNo(gs, h);
     const par = gs.par?.[h] ?? e?.par, si = gs.si?.[h] ?? e?.si;
     if (!e) {
       rows += `<tr style="opacity:.35"><td class="ph-h">${hn}</td><td>${par ?? ''}</td><td>${si ?? ''}</td><td>–</td><td>–</td>${showPts?'<td>–</td>':''}${extraHdr?'<td></td>':''}</tr>`;
@@ -11758,7 +11906,7 @@ function _buildPlayerHolesHtml(gs, ent) {
 
 // Pair view for betterball / combined score: both players' gross + net per hole
 function _buildPairPlayersHtml(gs, s) {
-  const log = gs.log ?? [], names = gs.names ?? [], total = gs.numHoles ?? 18, off = gs.holeOffset ?? 0;
+  const log = gs.log ?? [], names = gs.names ?? [], total = gs.numHoles ?? 18;
   const isCsm = gs.format === 'csm', totals = pairTotalsMode(gs), daytona = gs.format === 'daytona';
   const i0 = s * 2, i1 = s * 2 + 1;
   const title = [names[i0], names[i1]].filter(Boolean).map(shortName).join(' & ');
@@ -11766,7 +11914,7 @@ function _buildPairPlayersHtml(gs, s) {
   let won = 0, lost = 0, halved = 0, tP = 0, tB = 0, rows = '';
   const chip = (net, par) => `<span style="display:inline-block;min-width:1.5rem;padding:.1rem .3rem;border-radius:7px;background:${scoreColorForRelToPar(net - par, 99)};color:#fff;font-weight:800;">${net}</span>`;
   for (let h = 0; h < total; h++) {
-    const e = log[h], hn = off + h + 1, par = gs.par?.[h] ?? e?.par, si = gs.si?.[h] ?? e?.si;
+    const e = log[h], hn = holeNo(gs, h), par = gs.par?.[h] ?? e?.par, si = gs.si?.[h] ?? e?.si;
     if (!e) { rows += `<tr style="opacity:.35"><td class="ph-h">${hn}</td><td>${par ?? ''}</td><td>${si ?? ''}</td><td>–</td><td>–</td><td>–</td><td></td></tr>`; continue; }
     const g = [e.grosses?.[i0], e.grosses?.[i1]];
     const x = [e.extras?.[i0] ?? 0, e.extras?.[i1] ?? 0];
@@ -11928,7 +12076,7 @@ function _buildGameSummaryHtml(gs) {
       }).join('');
       const played = i < (gs.log?.length ?? 0);
       return `<tr style="border-top:1px solid var(--border);${played ? 'opacity:0.6;' : ''}">
-        <td style="padding:0.25rem 0.35rem;font-weight:800;">${offset + i + 1}</td>
+        <td style="padding:0.25rem 0.35rem;font-weight:800;">${holeNo(gs, i)}</td>
         <td style="text-align:center;color:var(--muted2);">${par[i] ?? ''}</td>
         <td style="text-align:center;color:var(--muted2);">${si[i] ?? ''}</td>${cells}</tr>`;
     }).join('');
@@ -12239,7 +12387,7 @@ function buildVerticalScorecard(state, mode) {
       return `<td class="sc-score-cell${mode === 'detail' ? ' sc-detail-cell' : ''}">${inner}${detailHtml}${sub}</td>`;
     }).join('');
 
-    const holeDisp1 = h + 1 + (state.holeOffset ?? 0);
+    const holeDisp1 = holeNo(state, h);
     const isLdRow  = (state.longestDriveHoles ?? []).includes(holeDisp1);
     const isNtpRow = (state.nearestPinHoles   ?? []).includes(holeDisp1);
     const ldNtpIcon = isLdRow ? ' 🏌️' : isNtpRow ? ' 🎯' : '';
@@ -12447,8 +12595,14 @@ document.getElementById('mw-end-match')?.addEventListener('click', () => {
 // ----------------------------------------------------------------
 // SAVE / REALTIME
 // ----------------------------------------------------------------
+// A tournament round goes to the leaderboard every time it is saved here
+function _tournSaved() {
+  if (gameState?.tourn) tourneyFlow.saved(gameState).catch(e => console.warn('[tournament] send', e));
+}
+
 async function saveRoundState() {
   if (!roundId || !gameState) return;
+  _tournSaved();
   const badge = document.getElementById('game-sync-badge');
   badge?.classList.remove('hidden');
 
@@ -12709,10 +12863,10 @@ function _renderHomeContinue(rounds, draft, invites) {
   let title = '', sub = '';
   _homeContinue = null; _homeCancel = null;
   if (latest) {
-    const gs = latest.game_state ?? {}, off = gs.holeOffset ?? 0, total = gs.numHoles ?? 18;
-    const hole = Math.min((gs.hole ?? gs.log?.length ?? 0) + 1, total) + off;
+    const gs = latest.game_state ?? {}, total = gs.numHoles ?? 18;
+    const hole = holeNo(gs, Math.min(gs.hole ?? gs.log?.length ?? 0, total - 1));
     title = 'Continue round';
-    sub = [(gameOfRound(gs)?.title ?? fmtLabel(gs.format)), latest.course_name ?? gs.courseName, `hole ${hole}`].filter(Boolean).join(', ');
+    sub = [gs.tourn?.name ?? (gameOfRound(gs)?.title ?? fmtLabel(gs.format)), latest.course_name ?? gs.courseName, `hole ${hole}`].filter(Boolean).join(', ');
     if (n === 1) {
       _homeContinue = () => resumeRound(latest.id);
       _homeCancel   = () => _askCancelRound(latest);
@@ -12891,7 +13045,7 @@ function _askCancelRound(r) {
   const what = [(gameOfRound(gs)?.title ?? fmtLabel(gs.format)), r.course_name ?? gs.courseName].filter(Boolean).join(' at ');
   _askCancel({
     title: 'Cancel this round?',
-    text: `${what}, ${played ? `${_pl(played, 'hole')} played` : 'no holes played'}. The round and its scores will be deleted. This can’t be undone.`,
+    text: `${what}, ${played ? `${_pl(played, 'hole')} played` : 'no holes played'}. The round and its scores will be deleted${gs.tourn && !tourneyFlow.forRound(gs)?.bad ? `, and taken off the ${gs.tourn.name} leaderboard` : ''}. This can’t be undone.`,
     yes: 'Cancel round',
     onYes: () => _deleteSavedRound(r.id),
   });
@@ -12903,6 +13057,8 @@ function _askCancelSetup() {
 
 // Delete a saved round and its recovery copy, so it can't come back as a recovered round.
 async function _deleteSavedRound(id) {
+  const held = (await roundLoadById(id).catch(() => null))?.game_state ?? (await idbLoad(id).catch(() => null))?.state;
+  if (held?.tourn) await tourneyFlow.dropped(held);
   await roundDelete(id);
   await idbClear(id).catch(() => {});
   try {
@@ -13437,13 +13593,16 @@ async function showEndRound() {
   // Merge all group states for full-round results
   const allStates   = gameState.allGroupStates?.length > 1
     ? gameState.allGroupStates : [gameState];
-  const merged      = mergeGroupStates(allStates, gameState);
-  const fmt         = merged.format;
+  const merged      = toCardOrder(mergeGroupStates(allStates, gameState));
+  const fmt         = merged.format, T = gameState.tourn;
+  document.getElementById('er-title').textContent = T ? 'Check the card' : 'Round summary';
+  if (T) document.getElementById('btn-confirm-end').textContent = `Send group ${T.group.slice(1)} scores`;
+  _renderTournEnd();
   const res         = _roundResult(merged, allStates);
 
-  document.getElementById('er-sub').textContent    = [merged.courseName, _gameTitle(merged), _shortDate(gameState.gameDate ?? setup.gameDate)].filter(Boolean).join(' · ');
+  document.getElementById('er-sub').textContent    = [T?.name ?? merged.courseName, _gameTitle(merged), _shortDate(gameState.gameDate ?? setup.gameDate)].filter(Boolean).join(' · ');
   document.getElementById('er-result').innerHTML = `
-      <div class="res-lbl"><small>${res.label}${res.how ? ` ${res.how}` : ''}</small><b>${_esc(res.name)}</b></div>
+      <div class="res-lbl"><small>${T ? (res.label === 'Tied' ? 'Level in the group' : gameOfRound(merged)?.tab === 'teams' ? 'Team total' : 'Best in the group') : res.label}${res.how ? ` ${res.how}` : ''}</small><b>${_esc(res.name)}</b></div>
       ${res.value !== '' ? `<div class="res-val"><b>${res.value}</b><small>${res.unit}</small></div>` : ''}`;
   document.getElementById('er-podium').innerHTML = _resultRowsHtml(res);
   _renderPlayoffCard();
@@ -13796,6 +13955,8 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
   try {
     try { stopSyncLoop(); } catch (e) { console.warn('[save] stopSyncLoop failed', e); }
     if (!roundId) throw new Error('No active round ID — cannot save.');
+    const tourn = gameState.tourn ?? null;
+    if (tourn) gameState = toCardOrder(gameState);   // from here on it reads like any other card
     // Build allGroupStates with clean individual group states
     const rawGroups = gameState.allGroupStates?.length > 1
       ? gameState.allGroupStates.map(s => {
@@ -13829,6 +13990,10 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
     try { localStorage.removeItem('lb-active-round'); } catch {}
     try { localStorage.removeItem('lb-game-state-cache'); } catch {}
     roundId = null;
+    if (tourn) {
+      btn.textContent = 'Sending scores…';
+      await tourneyFlow.send(gameState);
+    }
     // Capture hub tournament context before clearing gameState
     const _hubCode  = gameState?._hubTournamentCode ?? setup?._hubTournamentCode ?? null;
     const _hubRound = gameState?._hubTournRound     ?? setup?._hubTournRound     ?? 1;
@@ -13862,7 +14027,10 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
     // timeout firing mid-navigation and showing a spurious alert.
     clearTimeout(saveTimeout);
     btn.textContent = 'Opening leaderboard…';
-    if (_hubCode) {
+    if (tourn) {
+      await tourneyFlow.open(tourn.code);
+      backupSoon();
+    } else if (_hubCode) {
       // Hub tournament: go to tournament leaderboard instead of home
       try {
         showTournamentHubLeaderboard(_hubCode, _hubRound).catch(e => console.error('[hub-end] leaderboard failed:', e));
@@ -13939,7 +14107,7 @@ function buildTeamScorecard(state, { isFull18, log, par, si, holeOffset, numHole
     t += `<thead><tr>
       <td style="padding:0.35rem 0.5rem;font-size:0.68rem;color:var(--muted);font-weight:600;min-width:100px;">${label}</td>`;
     holes.forEach(i => {
-      t += `<td style="text-align:center;padding:0.3rem 0.2rem;color:var(--muted);font-weight:700;font-size:0.68rem;min-width:26px;">${holeOffset + i + 1}</td>`;
+      t += `<td style="text-align:center;padding:0.3rem 0.2rem;color:var(--muted);font-weight:700;font-size:0.68rem;min-width:26px;">${holeNo(state, i)}</td>`;
     });
     t += `<td style="text-align:center;padding:0.3rem 0.4rem;color:var(--muted);font-weight:700;font-size:0.68rem;background:var(--surface);">Tot</td>
     </tr>`;
@@ -14116,6 +14284,7 @@ function mergeGroupStates(states, currentState) {
 }
 
 function buildLandscapeScorecard(state, opts = {}) {
+  state = toCardOrder(state);
   const fmt        = state.format;
   const names      = state.names;
   const log        = state.log ?? [];
@@ -14190,7 +14359,7 @@ function buildLandscapeScorecard(state, opts = {}) {
     t += `<thead><tr>
       <td style="padding:0.4rem 0.5rem;font-size:0.7rem;color:var(--muted);min-width:58px;font-weight:600;">${label}</td>`;
     holes.forEach(i => {
-      t += `<td style="text-align:center;padding:0.35rem 0.2rem;font-weight:700;color:var(--muted);font-size:0.7rem;min-width:24px;">${holeOffset + i + 1}</td>`;
+      t += `<td style="text-align:center;padding:0.35rem 0.2rem;font-weight:700;color:var(--muted);font-size:0.7rem;min-width:24px;">${holeNo(state, i)}</td>`;
     });
     t += `<td style="text-align:center;padding:0.35rem 0.35rem;font-weight:700;color:var(--muted);font-size:0.7rem;background:var(--surface);">Tot</td>`;
     t += '</tr>';
@@ -14431,6 +14600,7 @@ async function shareScorecardImage(state, title) {
 }
 
 function drawScorecardToCanvas(canvas, state, title) {
+  state = toCardOrder(state);
   const rows    = buildScorecardRows(state);
   const fmt     = state.format;
   const names   = state.names ?? [];
@@ -14728,10 +14898,9 @@ function buildScorecardHTML(state, opts = {}) {
   if (showEdit || showChallenge) html += '<th style="font-size:0.62rem;width:28px;"></th>';
   html += '</tr></thead><tbody>';
 
-  const holeOffset = state.holeOffset ?? 0;
   let runMatch = 0;
   rows.forEach((row, ri) => {
-    const holeNum = holeOffset + ri + 1;
+    const holeNum = holeNo(state, ri);
     html += `<tr><td style="color:var(--muted);font-size:0.72rem;">${row.holeDisplay}</td><td style="font-size:0.72rem;">${row.par}</td><td style="font-size:0.72rem;color:var(--muted);">${row.si}</td>`;
     row.players.forEach((p, pi) => {
       const won = p.won || p.isBest;
@@ -15307,6 +15476,7 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
       if (createForm) createForm.style.display = 'none';
       // Refresh home hero with the new name
       await showHome();
+      tourneyFlow.start().catch(() => {});
       // Create the cloud identity and show any invite link that brought them here
       _cloudStartup().catch(() => {});
     } catch (err) {
@@ -15874,10 +16044,20 @@ async function showHistory() {
   await loadHistory();
 }
 
+async function _renderHistoryTournaments() {
+  const el = document.getElementById('history-tournaments'), list = historyFilter === 'all' ? await tourneyFlow.finished() : [];
+  el.innerHTML = !list.length ? '' : `<div class="section-label">Tournaments</div>${list.sort((a, b) => b.at - a.at).map(t => `
+    <button type="button" class="history-card" data-code="${_esc(t.code)}"><span class="history-card-icon">${_esc(toInitials(t.name).slice(0, 2))}</span>
+      <span class="history-card-body"><b>${_esc(t.name)}</b><small>${_esc(t.meta)}</small><small>${t.won ? `${_esc(t.won)} won` : 'No result'}</small></span>
+      <span class="history-card-mine">${t.mine}</span><span class="history-card-chevron">›</span></button>`).join('')}`;
+  el.querySelectorAll('[data-code]').forEach(b => b.addEventListener('click', () => tourneyFlow.open(b.dataset.code)));
+}
+
 async function loadHistory() {
   const listEl  = document.getElementById('history-list');
   const countEl = document.getElementById('history-count');
   listEl.innerHTML = '<div class="history-empty">Loading…</div>';
+  _renderHistoryTournaments().catch(e => console.warn('[history] tournaments', e));
   try {
     const rounds   = await roundsLoadHistory(currentUser.id);
     const filtered = historyFilter === 'all' ? rounds : rounds.filter(r => r.game_format === historyFilter);
@@ -15899,6 +16079,7 @@ async function loadHistory() {
           const res = _roundResult(mergeGroupStates(groups, state), groups);
           outcome = res.label === 'Winner' ? `${res.name} won${res.how ? ` ${res.how}` : ''}${_isMatchFormat(state) && res.value ? ` ${res.value}` : ''}` : res.label === 'Tied' ? `${res.name} tied` : res.label === 'Draw' && res.name !== 'All square' ? `${res.name} drew` : res.name;
           mine = _myResult(state);
+          if (state.tourn) outcome = `${state.tourn.name}, round ${state.tourn.round}, group ${state.tourn.group.slice(1)}`;
         }
       } catch (e) { console.warn('[history] result', e); }
       const code = state?.gameCode ? ` · ${_esc(state.gameCode)}` : '';
@@ -16944,7 +17125,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223o';
+const APP_BUILD = '20261223p';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -17076,8 +17257,7 @@ function _holeEditReadGrosses(entry) {
 }
 
 function openHoleEdit(holeNumber) {
-  const holeOffset = gameState.holeOffset ?? 0;
-  const holeIdx    = holeNumber - holeOffset - 1; // 0-based index in log
+  const holeIdx    = holeIndex(gameState, holeNumber); // 0-based index in log
   const log        = gameState.log ?? [];
 
   if (holeIdx < 0 || holeIdx >= log.length) {
@@ -17475,7 +17655,7 @@ function _getOrganiserSecret(code) {
 /** Persist all tournaments from IDB into the lightweight hub cache */
 async function _flushTournamentCache() {
   try {
-    const all = await idbTournaments.getAll();
+    const all = (await idbTournaments.getAll()).filter(t => t.v !== 2);
     const slim = all.map(t => ({
       code: t.code, name: t.name, status: t.status,
       format: t.format, totalRounds: t.totalRounds, currentRound: t.currentRound,
@@ -17501,11 +17681,9 @@ const TOURN_HCP_LABELS = {
 
 // ── Hub screen ───────────────────────────────────────────────────
 
+// Tournaments made before build 20261223p still open on the screens below. New ones are in js/tournament.js.
 async function showTournamentHub() {
-  showScreen('screen-tournament-hub');
-  // nav-tournament is hidden (moved to home screen tile); clear active state from all nav buttons
-  setActiveBottomNav(null);
-  await renderTournamentHub();
+  await tourneyFlow.hub();
 }
 
 async function renderTournamentHub() {
@@ -17518,7 +17696,7 @@ async function renderTournamentHub() {
 
   try {
     // Merge IDB + cache: IDB is authoritative, cache fills gaps if IDB hasn't loaded yet
-    let tourneys = await idbTournaments.getAll().catch(() => []);
+    let tourneys = (await idbTournaments.getAll().catch(() => [])).filter(t => t.v !== 2);
     if (!tourneys.length) tourneys = _readTournamentCache();
 
     const now = Date.now();

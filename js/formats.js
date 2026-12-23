@@ -293,3 +293,16 @@ export const RULES = {
     note: 'The scoring screen marks the scores that count on each hole.',
   },
 };
+
+// Not a game: the page behind "How tournaments work"
+export const TOURNAMENT_RULES = {
+  lead: 'Several groups, one leaderboard.',
+  chips: ['One or more rounds', 'Each phone scores one group', 'Live leaderboard'],
+  aim: 'Everyone plays the same format and is compared on one leaderboard, however many groups there are.',
+  how: ['The organiser picks the format, courses and groups, then shares a code or link.', 'One person in each group scores for up to four players.', 'Scores go to the leaderboard after every hole. With no signal they are kept on the phone and sent later.', 'When a group finishes, the scorer checks the card and sends it.', 'The organiser closes the round once every group is in.'],
+  scoring: ['Scores from every round are added together.', 'Stroke Play is shown as net score to par, so groups on different holes can be compared.', 'If a round is closed early, missing holes score no points. In Stroke Play they score a net double bogey.', 'Countback: the best last round wins, then its last 9, 6, 3 and 1 holes. The organiser can choose to share the place instead.'],
+  handicaps: 'The organiser sets the allowance for everyone. Handicaps can stay the same, be changed by hand between rounds, or move automatically by a third of the gap between a player’s points and the average.',
+  example: 'Alex and Iwan both finish on 73 points. Alex scored 37 in the last round and Iwan 35, so Alex wins on countback.',
+  choices: ['Format, allowance and groups of two, three or four', 'Same course or different courses', 'Longest drive and nearest the pin holes', 'Second organiser'],
+  note: 'A player does not need the app to take part. Whoever scores for the group can enter their scores.',
+};

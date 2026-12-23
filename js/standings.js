@@ -10,8 +10,8 @@
 //   scores   { [round]: { [groupId]: card } }    card = what a scoring phone sends, see groupCard()
 // ================================================================
 
-import { GAMES, gameById, isPairsGame, isScramble, isShamble, MODE_LABELS } from './formats.js?v=20261223n';
-import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20261223n';
+import { GAMES, gameById, isPairsGame, isScramble, isShamble, MODE_LABELS } from './formats.js?v=20261223p';
+import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20261223p';
 
 const sum = a => a.reduce((n, v) => n + (v ?? 0), 0);
 export const MAX_ON_PHONE = 4;

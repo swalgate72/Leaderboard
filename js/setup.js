@@ -10,19 +10,19 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261223n';
-import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles } from '../scoring.js?v=20261223n';
+} from './formats.js?v=20261223p';
+import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles } from '../scoring.js?v=20261223p';
 
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const WORDS = ['no', 'one', 'two', 'three', 'four'];
 const GROUP_NAMES = { 1: 'solo round', 2: 'twoball', 3: 'threeball', 4: 'fourball' };
-const initials = name => String(name ?? '').split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '–';
-const list = names => (names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+export const initials = name => String(name ?? '').split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '–';
+export const list = names => (names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 const lineIcon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="${d}"/></svg>`;
 // The Wolf's head: the face takes the text colour, the eyes and nose show what is behind it
 export const WOLF_LOGO = '<svg class="wolf-logo" viewBox="0 0 32 32" role="img" aria-label="Wolf"><path fill="currentColor" fill-rule="evenodd" d="M4 2l7 7 5-1 5 1 7-7v14l-5 7-7 8-7-8-5-7zM8.5 14.5l5 2.2-3.6 1.6zM23.5 14.5l-5 2.2 3.6 1.6zM13.2 23.5h5.6L16 27z"/></svg>';
-const chevron = '<svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>';
+export const chevron = '<svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>';
 
 // ── Pure parts, tested in tests/formats.test.mjs ─────────────────
 
@@ -87,7 +87,7 @@ export function cardProblem(tee, offset, count) {
 
 // ── The rules page ───────────────────────────────────────────────
 export function rulesHtml(game, settings) {
-  const r = RULES[game.id];
+  const r = game.rules ?? RULES[game.id];
   const sec  = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   const para = t => `<p>${esc(t)}</p>`;
   const bullets = (a, tag = 'ul') => `<${tag}>${a.map(t => `<li>${esc(t)}</li>`).join('')}</${tag}>`;
