@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261223d">
+  <link rel="stylesheet" href="styles.css?v=20261223e">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -919,16 +919,23 @@
      LEADERBOARD SCREEN
      ══════════════════════════════════════════ -->
 <div id="screen-leaderboard" class="screen">
-  <div style="padding:0 0 2rem;max-width:520px;margin:0 auto;">
+  <div class="lb-wrap">
 
     <!-- Hero header -->
     <div class="lb-hero">
       <div class="home-hero-top">
         <button class="head-back" id="leaderboard-back" type="button" aria-label="Back">‹</button>
       </div>
+      <span class="live-pill" id="leaderboard-pill"></span>
       <div class="home-hero-title" id="leaderboard-title">Leaderboard</div>
       <div class="home-hero-club" id="leaderboard-meta" style="margin-top:0.25rem;"></div>
     </div>
+    <!-- One-line state of play, hole-by-hole board only -->
+    <div class="lb-now on-dark">
+      <div><b id="lb-now-title"></b><span id="lb-now-sub"></span></div>
+      <button type="button" id="btn-lb-share">Share</button>
+    </div>
+    <div class="lb-scroll">
     <!-- Pair names row — shown for match formats only, hidden otherwise -->
     <div class="lb-hero-names" id="leaderboard-names-row" style="display:none;">
       <div class="lb-hero-name-a" id="lb-name-a"></div>
@@ -960,16 +967,36 @@
       </button>
     </div>
 
-    <div style="padding:0 1rem;">
+    <div class="lb-content">
       <div id="leaderboard-ld-ntp"></div>
       <div id="lb-tourn-title" style="display:none;padding:0.6rem 0.75rem 0.1rem;
         font-family:var(--font-ui);font-size:0.7rem;font-weight:800;
         letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);"></div>
       <div id="leaderboard-table"></div>
     </div>
-
+    </div><!-- /lb-scroll -->
+    <nav class="round-nav" aria-label="Round">
+      <button class="round-nav-btn" id="btn-lb-score" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V3l12 5-12 5"/></svg>Score</button>
+      <button class="round-nav-btn active" type="button" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>Leaderboard</button>
+      <button class="round-nav-btn" id="btn-lb-card" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M9.5 4v16"/></svg>Card</button>
+      <button class="round-nav-btn" id="btn-lb-details" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.1"/></svg>Details</button>
+    </nav>
   </div>
 
+</div>
+
+<!-- One hole in detail, opened from the hole-by-hole board (live or history) -->
+<div id="hole-detail-backdrop" style="display:none;"></div>
+<div id="hole-detail" class="sheet" role="dialog" aria-labelledby="hole-detail-title" style="display:none;">
+  <div class="sheet-head">
+    <div><b id="hole-detail-title"></b><small id="hole-detail-sub"></small></div>
+    <button id="hole-detail-close" class="sheet-close" type="button" aria-label="Close">✕</button>
+  </div>
+  <div id="hole-detail-body"></div>
 </div>
 
 <!-- ══════════════════════════════════════════
@@ -1790,7 +1817,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261223d"></script>
+<script type="module" src="js/app.js?v=20261223e"></script>
 
 
 <!-- ══════════════════════════════════════════

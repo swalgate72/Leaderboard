@@ -1,0 +1,320 @@
+// ================================================================
+// LEADERBOARD — js/board.js
+// The hole-by-hole leaderboard: one board, one small view per game.
+// Pure functions: a round's state in, a model or HTML out. No DOM, no storage.
+//
+// To add a game, add an entry to VIEWS. A view returns:
+//   cols   [{ label, total, key }]   one per player or pair; key is { player } or { side }
+//   right  null | { label, cell(entry, i) → text }   the last column
+//   cell   (entry, colIdx, i) → { v, text?, win?, drop?, pickup? }
+//   legend one short sentence
+// Rules for shading: only an outright winner of the hole, or exactly the scores that count.
+// ================================================================
+
+import {
+  strokesOnHole, indivStrokesOnHole, stablefordPoints,
+  combinedScoreUsesNet, best2Counting, split6Totals,
+} from '../scoring.js?v=20261223e';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sum = a => a.reduce((t, v) => t + (v ?? 0), 0);
+
+export const signed = n => (n === 0 ? 'E' : n > 0 ? `+${n}` : `−${Math.abs(n)}`);
+const upDown = n => (n === 0 ? 'AS' : n > 0 ? `${n} UP` : `${-n} DN`);
+
+// Index of the single best value, or -1 when it is shared.
+function outright(values, low) {
+  const best = low ? Math.min(...values) : Math.max(...values);
+  const at = values.flatMap((v, i) => (v === best ? [i] : []));
+  return at.length === 1 ? at[0] : -1;
+}
+
+// One letter each, two when first letters clash, then a number if they still do.
+export function shortInitials(names) {
+  const parts = names.map(n => String(n ?? '?').trim().split(/\s+/));
+  const one = parts.map(p => (p[0][0] ?? '?').toUpperCase());
+  const two = parts.map((p, i) => one[i] + (p.length > 1 ? p[p.length - 1][0].toUpperCase() : (p[0][1] ?? '')));
+  const out = one.map((c, i) => (one.filter(x => x === c).length > 1 ? two[i] : c));
+  return out.map((c, i) => (out.filter(x => x === c).length > 1 ? `${c[0]}${i + 1}` : c));
+}
+
+// Long names are cut to fit, but keep the surname letter that tells two players apart.
+const fit = label => (label.length > 9 ? label.replace(/^(.{5}).*?( \S)?$/, (_, a, b) => (b ? `${a}…${b}` : label)) : label);
+
+const usesFullHandicap = fmt => ['stableford', 'stroke', 'best2'].includes(fmt);
+
+export function shotsOnHole(gs, pi, h) {
+  const si = gs.si?.[h];
+  return usesFullHandicap(gs.format)
+    ? indivStrokesOnHole(gs.playingHandicaps?.[pi] ?? 0, si)
+    : strokesOnHole(gs.matchHandicaps?.[pi] ?? 0, si);
+}
+
+const is2v2Scramble  = gs => gs.format === 'texas' && gs.texasScoringFmt === 'match';
+const isOneBallPairs = gs => ['foursomes', 'greensomes'].includes(gs.format) || is2v2Scramble(gs);
+const pairMode       = gs => (is2v2Scramble(gs) ? 'match' : gs.teamScoringMode ?? 'match');
+
+const net       = (e, pi) => e.nets?.[pi] ?? (e.grosses[pi] - (e.extras?.[pi] ?? 0));
+const bothUp    = (e, side) => !!(e.pickups?.[side * 2] && e.pickups?.[side * 2 + 1]);
+const parSoFar  = gs => sum((gs.log ?? []).map((e, i) => e.par ?? gs.par?.[i]));
+
+// ── Shared pieces ────────────────────────────────────────────────
+// Columns for individual games, leader first. Equal scores keep the order of play.
+function playerCols(gs, first, totals, { low = false, show = String } = {}) {
+  return gs.names
+    .map((_, i) => ({ label: first(i), total: show(totals?.[i] ?? 0), key: { player: i }, sort: totals?.[i] ?? 0 }))
+    .sort((a, b) => (low ? a.sort - b.sort : b.sort - a.sort) || a.key.player - b.key.player);
+}
+
+// Two sides in a match: up/down in the header, running state on the right.
+function matchView(gs, labels, keys, cell, what) {
+  const ms = gs.matchScore ?? 0;
+  return {
+    cols: labels.map((label, i) => ({ label, total: upDown(i ? -ms : ms), key: keys[i] })),
+    right: { label: 'State', cell: e => upDown(e.matchAfter ?? 0) },
+    cell: (e, c) => ({ ...cell(e, c), win: (c ? -1 : 1) * (e.result ?? 0) > 0 }),
+    legend: `${what}. Shaded = won the hole. State is for ${labels[0]}.`,
+  };
+}
+
+// Two sides on totals: running gap on the right, seen from the first side.
+function gapView(gs, labels, keys, cell, { low, totals, legend }) {
+  const gaps = [];
+  let run = 0;
+  (gs.log ?? []).forEach(e => { run += (cell(e, 0).v - cell(e, 1).v) * (low ? -1 : 1); gaps.push(run); });
+  return {
+    cols: labels.map((label, i) => ({ label, total: totals[i], key: keys[i] })),
+    right: { label: 'Gap', cell: (_, i) => (gaps[i] === 0 ? 'Level' : signed(gaps[i])) },
+    cell: (e, c) => ({ ...cell(e, c), win: outright([cell(e, 0).v, cell(e, 1).v], low) === c }),
+    legend: `${legend} Shaded = best on the hole. Gap is for ${labels[0]}.`,
+  };
+}
+
+// Winner / chair names when they are all short, otherwise initials.
+function tags(gs, first) {
+  const names = gs.names.map((_, i) => first(i));
+  return names.every(n => n.length <= 6) ? names : shortInitials(gs.names);
+}
+
+// ── One view per game ────────────────────────────────────────────
+const VIEWS = {
+  stableford(gs, { first }) {
+    return {
+      cols: playerCols(gs, first, gs.totals), right: null,
+      cell: (e, pi) => ({ v: e.holePts[pi], pickup: e.pickups?.[pi], win: gs.names.length > 1 && outright(e.holePts, false) === pi }),
+      legend: gs.names.length > 1 ? 'Points. Shaded = best on the hole.' : 'Points on each hole.',
+    };
+  },
+
+  stroke(gs, { first }) {
+    const par = parSoFar(gs);
+    return {
+      cols: playerCols(gs, first, gs.totals, { low: true, show: t => signed(t - par) }), right: null,
+      cell: (e, pi) => ({ v: net(e, pi), pickup: e.pickups?.[pi], win: gs.names.length > 1 && outright(gs.names.map((_, i) => net(e, i)), true) === pi }),
+      legend: `Net scores, totals to par.${gs.names.length > 1 ? ' Shaded = best on the hole.' : ''}`,
+    };
+  },
+
+  match(gs, { first }) {
+    return matchView(gs, [first(0), first(1)], [{ player: 0 }, { player: 1 }],
+      (e, pi) => ({ v: net(e, pi), pickup: e.pickups?.[pi] }), 'Net scores');
+  },
+
+  skins(gs, { first }) {
+    const tag = tags(gs, first);
+    const won = e => e.winner != null && e.winner >= 0;
+    return {
+      cols: playerCols(gs, first, gs.skins),
+      right: { label: 'Skin', cell: e => (won(e) ? `${tag[e.winner]}${e.potWon > 1 ? ` ×${e.potWon}` : ''}` : 'Carry') },
+      cell: (e, pi) => ({ v: net(e, pi), pickup: e.pickups?.[pi], win: won(e) && e.winner === pi }),
+      legend: 'Net scores. Shaded = won the skin.',
+    };
+  },
+
+  itc(gs, { first }) {
+    const tag = tags(gs, first);
+    return {
+      cols: playerCols(gs, first, gs.pts),
+      right: { label: 'Chair', cell: e => (e.newChair == null ? '–' : `${tag[e.newChair]}${e.pointScoredBy != null ? ' +1' : ''}`) },
+      cell: (e, pi) => ({ v: net(e, pi), pickup: e.pickups?.[pi], win: e.winner === pi }),
+      legend: 'Net scores. Shaded = won the hole. +1 = kept the chair.',
+    };
+  },
+
+  split6(gs, { first }) {
+    return {
+      cols: playerCols(gs, first, split6Totals(gs)), right: null,
+      cell: (e, pi) => ({ v: e.holePts[pi], text: `${e.holePts[pi]}${e.pickups?.[pi] ? '<sup>P</sup>' : ''}`, win: outright(e.holePts, false) === pi }),
+      legend: 'Share of 6 points. Shaded = largest share.',
+    };
+  },
+
+  betterball(gs, { side }) {
+    return matchView(gs, [side(0), side(1)], [{ side: 0 }, { side: 1 }],
+      (e, s) => ({ v: (s ? e.bbB : e.bbA)?.net, pickup: bothUp(e, s) }), 'Counting net');
+  },
+
+  csm(gs, { side }) {
+    return matchView(gs, [side(0), side(1)], [{ side: 0 }, { side: 1 }],
+      (e, s) => ({ v: s ? e.totalB : e.totalA, pickup: bothUp(e, s) }), combinedScoreUsesNet(gs) ? 'Combined net' : 'Combined points');
+  },
+
+  pairs(gs, { side }) {
+    const labels = [side(0), side(1)], keys = [{ side: 0 }, { side: 1 }], mode = pairMode(gs);
+    const nets = (e, s) => ({ v: e.nets[s], pickup: e.pairPickups?.[s] });
+    if (mode === 'match') return matchView(gs, labels, keys, nets, is2v2Scramble(gs) ? 'Team net' : 'Pair net');
+    if (mode === 'stroke') {
+      const par = parSoFar(gs);
+      return gapView(gs, labels, keys, nets, { low: true, totals: [0, 1].map(s => signed((gs.teamNets?.[s] ?? 0) - par)), legend: 'Pair net, totals to par.' });
+    }
+    return gapView(gs, labels, keys, (e, s) => ({ v: (s ? e.holePtsB : e.holePtsA) ?? 0, pickup: e.pairPickups?.[s] }),
+      { low: false, totals: [0, 1].map(s => String(gs.teamPts?.[s] ?? 0)), legend: 'Pair points.' });
+  },
+
+  best2(gs, { first }) {
+    return {
+      cols: playerCols(gs, first, gs.totals),
+      right: { label: 'Team', total: String(gs.groupTotal ?? 0), cell: e => String(e.holeB2 ?? 0) },
+      cell: (e, pi) => { const on = best2Counting(e.holePts).includes(pi); return { v: e.holePts[pi], pickup: e.pickups?.[pi], win: on, drop: !on }; },
+      legend: 'Points. Shaded = the two that count.',
+    };
+  },
+
+  // One team, one ball: gross and net side by side, and whose drive it was.
+  teamScramble(gs) {
+    const stroke = gs.format === 'texas' && gs.texasScoringFmt === 'stroke';
+    const log = gs.log ?? [], tag = shortInitials(gs.names);
+    const cols = [
+      { label: 'Gross', get: e => e.gross },
+      { label: 'Net', get: e => e.net },
+      ...(stroke ? [] : [{ label: 'Points', get: e => e.pts }]),
+    ];
+    return {
+      cols: cols.map(c => ({ label: c.label, total: String(sum(log.map(c.get))), key: null })),
+      right: { label: 'Drive', cell: e => tag[e.driverIdx] ?? '–' },
+      cell: (e, c) => ({ v: cols[c].get(e) }),
+      legend: 'Team score on each hole. Drive = whose tee shot was used.',
+    };
+  },
+};
+
+function viewFor(gs) {
+  if (isOneBallPairs(gs)) return VIEWS.pairs;
+  if (gs.format === 'texas' || gs.format === 'groupscramble') return VIEWS.teamScramble;
+  return VIEWS[gs.format] ?? null;
+}
+
+// ── Model ────────────────────────────────────────────────────────
+// names: { first(i), side(s) } — the labels the rest of the app uses.
+export function boardModel(gs, names) {
+  const view = viewFor(gs)?.(gs, names);
+  if (!view) return null;
+  const log = gs.log ?? [], total = gs.numHoles ?? 18, offset = gs.holeOffset ?? 0;
+
+  const holes = Array.from({ length: total }, (_, i) => {
+    const e = log[i];
+    return {
+      i, n: offset + i + 1, par: gs.par?.[i], si: gs.si?.[i],
+      played: !!e, current: i === log.length, edited: !!e?.edited,
+      cells: view.cols.map(c => (e ? view.cell(e, c.key?.player ?? c.key?.side ?? view.cols.indexOf(c), i) : null)),
+      right: e && view.right ? view.right.cell(e, i) : '',
+    };
+  });
+
+  // OUT after hole 9 and IN after hole 18, each adding up the cells above it
+  const rows = [];
+  let nine = [];
+  holes.forEach((h, i) => {
+    rows.push(h);
+    nine.push(h);
+    if (h.n % 9 && i < total - 1) return;
+    const played = nine.filter(x => x.played);
+    rows.push({
+      nine: h.n <= 9 ? 'OUT' : 'IN', par: sum(nine.map(x => x.par)),
+      cells: view.cols.map((_, c) => (played.length ? sum(played.map(x => x.cells[c].v)) : null)),
+    });
+    nine = [];
+  });
+
+  return { cols: view.cols, right: view.right, rows, legend: view.legend, anyEdited: holes.some(h => h.edited), final: log.length >= total };
+}
+
+// ── HTML ─────────────────────────────────────────────────────────
+function cellHtml(c) {
+  if (!c) return '<span class="hb-c is-empty">·</span>';
+  const cls = c.win ? ' is-win' : c.drop ? ' is-drop' : '';
+  return `<span class="hb-c${cls}"><i>${c.pickup ? 'P' : c.text ?? c.v ?? '–'}</i></span>`;
+}
+
+function rowLabel(m, r) {
+  const say = !r.played ? ['not played yet'] : r.cells.map((c, i) => `${m.cols[i].label} ${c.pickup ? 'picked up' : c.v}${c.win ? ', shaded' : ''}`);
+  return [`Hole ${r.n}, par ${r.par}, stroke index ${r.si}`, ...say,
+    r.played && m.right ? `${m.right.label} ${r.right}` : '', r.edited ? 'edited' : ''].filter(Boolean).join('. ');
+}
+
+export function boardHtml(m) {
+  const head = m.cols.map((c, i) => `<button type="button" class="hb-h" data-col="${i}"${c.key ? '' : ' disabled'}>
+      <span>${esc(m.cols.length > 2 ? fit(c.label) : c.label)}</span><b>${esc(c.total)}</b></button>`).join('');
+  const right = m.right ? `<div class="hb-h hb-r"><span>${esc(m.right.label)}</span>${m.right.total ? `<b>${esc(m.right.total)}</b>` : ''}</div>` : '';
+  const rows = m.rows.map(r => {
+    if (r.nine) {
+      return `<div class="hb-row hb-nine"><span class="hb-n">${r.nine}</span><span class="hb-p"><b>${r.par}</b></span>
+        ${r.cells.map(v => `<span class="hb-c">${v ?? '–'}</span>`).join('')}${m.right ? '<span class="hb-r"></span>' : ''}</div>`;
+    }
+    const cls = `${r.current ? ' is-now' : ''}${r.played ? '' : ' is-future'}`;
+    return `<button type="button" class="hb-row${cls}" data-hole="${r.i}" aria-label="${esc(rowLabel(m, r))}">
+      <span class="hb-n">${r.n}${r.edited ? '<em>✎</em>' : ''}</span><span class="hb-p"><b>${r.par ?? '–'}</b><small>${r.si ?? '–'}</small></span>
+      ${r.cells.map(cellHtml).join('')}${m.right ? `<span class="hb-r">${esc(r.right)}</span>` : ''}</button>`;
+  }).join('');
+  return `<div class="hb" style="--n:${m.cols.length};--r:${m.right ? '54px' : '0px'}">
+      <div class="hb-row hb-head"><span class="hb-n">Hole</span><span class="hb-p"><small>Par SI</small></span>${head}${right}</div>
+      ${rows}
+    </div>
+    <p class="hb-key">${esc(m.legend)}${m.anyEdited ? ' ✎ = edited.' : ''}<span> Tap a hole for detail.</span></p>`;
+}
+
+// ── Hole detail ──────────────────────────────────────────────────
+// How each score on a hole was worked out, as rows of { name, sub, value, on }.
+export function holeDetail(gs, h, names) {
+  const e = gs.log?.[h], fmt = gs.format, par = gs.par?.[h];
+  const shots = n => (n ? `${n} ${n === 1 ? 'shot' : 'shots'}` : 'no shots');
+  const pts   = n => `${n} ${n === 1 ? 'pt' : 'pts'}`;
+  const work  = (gross, extra, points, picked) =>
+    `${picked ? `Picked up, scored as ${gross}` : `Gross ${gross}`}, ${shots(extra)}, net ${gross - extra}${points != null ? `, ${pts(points)}` : ''}`;
+  const drive = i => (i != null && i >= 0 && gs.names[i] ? `${names.first(i)}’s drive` : '');
+
+  if (isOneBallPairs(gs)) {
+    if (!e) return [];
+    const inPts = pairMode(gs) === 'stableford';
+    return [0, 1].map(s => {
+      const p = s ? e.holePtsB : e.holePtsA;
+      return {
+        name: names.side(s), value: inPts ? pts(p ?? 0) : String(e.nets[s]), on: (s ? -1 : 1) * (e.result ?? 0) > 0,
+        sub: [work(e.grosses[s], e.extras[s], inPts ? p ?? 0 : null, e.pairPickups?.[s]), drive(e.grosses[2 + s])].filter(Boolean).join('. '),
+      };
+    });
+  }
+  if (fmt === 'texas' || fmt === 'groupscramble') {
+    if (!e) return [];
+    const stroke = gs.texasScoringFmt === 'stroke' && fmt === 'texas';
+    return [{ name: gs.teamName ?? 'Team', value: stroke ? String(e.net) : pts(e.pts ?? 0), on: false,
+      sub: [work(e.gross, e.teamExtra ?? 0, stroke ? null : e.pts ?? 0), drive(e.driverIdx)].filter(Boolean).join('. ') }];
+  }
+
+  const inPts   = fmt === 'stableford' || fmt === 'best2' || (fmt === 'csm' && !combinedScoreUsesNet(gs));
+  const count2  = e && fmt === 'best2' ? best2Counting(e.holePts) : [];
+  const bbNet   = e && fmt === 'betterball' ? [e.bbA?.net, e.bbB?.net] : null;
+  return gs.names.map((_, i) => {
+    const extra = shotsOnHole(gs, i, h);
+    if (!e) return { name: names.first(i), sub: extra ? `Gets ${shots(extra)}` : 'No shots here', value: '', on: false };
+    const gross = e.grosses[i], n = gross - extra;
+    const p = inPts ? stablefordPoints(gross, extra, par) : null;
+    const counts = fmt === 'best2' ? count2.includes(i) : bbNet ? n === bbNet[i < 2 ? 0 : 1] : null;
+    const share  = fmt === 'split6' ? e.holePts[i] : null;
+    return {
+      name: names.first(i), on: counts ?? false,
+      sub: work(gross, extra, p, e.pickups?.[i]) + (counts ? '. Counts' : counts === false ? '. Doesn’t count' : ''),
+      value: share != null ? pts(share) : inPts ? pts(p) : String(n),
+    };
+  });
+}

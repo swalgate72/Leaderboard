@@ -49,6 +49,19 @@ function withRules(state, run) {
   return { ...out, format: state.format, matchHandicaps: state.matchHandicaps };
 }
 
+// Split 6 points won so far. The engine keeps a running score with the lowest player
+// knocked back to 0 each hole; the gaps are the same, but the rules count every point.
+export function split6Totals(state) {
+  return (state.names ?? []).map((_, i) => (state.log ?? []).reduce((t, e) => t + (e.holePts?.[i] ?? 0), 0));
+}
+
+// Which two players' points count on a Best 2 hole. The engine's own list can miss the
+// second one, so use this for display; its hole total is right either way.
+// Equal scores go to the earlier player, so exactly two are always marked.
+export function best2Counting(points) {
+  return (points ?? []).map((p, i) => [p, i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, 2).map(x => x[1]);
+}
+
 // True when a Combined Score round compares net totals rather than Stableford points.
 export function combinedScoreUsesNet(state) {
   return state?.format === 'csm' && state.teamScoringMode === 'match' && (state.rulesVersion ?? 0) >= 2;
