@@ -3178,7 +3178,7 @@ function _setNoProfileHint() {
   let html = '';
   if (_isStandaloneApp()) {
     html = '<strong>Made a profile in Safari or another browser?</strong> It stays there and does not carry over to this app. '
-      + 'Open ldrbd.app in that browser, go to Profile and tap <strong>Backup to Files</strong>, then tap <strong>Log into Profile</strong> here and pick that file. '
+      + 'Open ldrbd.app in that browser, go to Profile, Backup and tap <strong>Create</strong> beside Recovery code. Then tap <strong>I already have a profile</strong> here and enter that code. '
       + 'Or just create a new profile here.';
   } else if (_isIOSDevice()) {
     html = '<strong>Using the Home Screen app?</strong> Add it first (Share, then Add to Home Screen), open it from the icon and create your profile there. '
