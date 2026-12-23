@@ -32,6 +32,7 @@ let retryTimer = null;
 let running = null;
 let started = false;
 let retryCount = 0;
+let stopped = false;         // logging out: nothing more may be uploaded or written from this page
 
 // ── Persistent state ─────────────────────────────────────────────
 // { status: 'ok'|'pending'|'offline'|'failed'|'conflict'|'signed_out'|'no_identity'|'uploading',
@@ -41,6 +42,7 @@ export function backupState() {
 }
 
 function setState(patch) {
+  if (stopped) return { ...backupState(), ...patch };
   const next = { ...backupState(), ...patch };
   try { localStorage.setItem(STATE_KEY, JSON.stringify(next)); } catch {}
   try { deps?.onChange?.(next); } catch {}
@@ -112,7 +114,7 @@ export function backupNow({ manual = false, force = false } = {}) {
   running = (async () => {
     clearTimeout(debounceTimer); debounceTimer = null;
     const st = backupState();
-    if (!deps) return st;
+    if (!deps || stopped) return st;
     if (!cloudIdentity()) return setState({ status: 'no_identity' });
     if (cloudIdentity()?.rejectedAt) return setState({ status: 'signed_out' });
     if (st.status === 'conflict' && !force) return st;     // waits for the player's choice
@@ -199,6 +201,13 @@ export function backupSoon() {
   setState({ status: isOnline() ? 'pending' : 'offline', dirtyAt: st.dirtyAt ?? new Date().toISOString() });
   scheduleBackup();
 }
+
+/** Logging out: stop all uploads and state writes until the page reloads. resumeCloudBackup undoes it if logging out fails. */
+export function stopCloudBackup() {
+  stopped = true;
+  clearTimeout(debounceTimer); clearTimeout(retryTimer);
+}
+export function resumeCloudBackup() { stopped = false; }
 
 /** Give this module the app's export/import functions (needed for restore too). */
 export function configureCloudBackup(d) {

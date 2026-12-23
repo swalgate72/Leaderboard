@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261223p">
+  <link rel="stylesheet" href="styles.css?v=20261223q">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -1072,6 +1072,8 @@
       <input type="file" id="backup-import-file" accept=".json,application/json" style="display:none;">
     </details>
 
+    <button class="btn btn-outline btn-full lo-open" id="btn-logout" type="button">Log out</button>
+
     </div>
   </div>
 </div>
@@ -1688,7 +1690,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261223p"></script>
+<script type="module" src="js/app.js?v=20261223q"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -3047,7 +3049,7 @@
     <div style="padding:0 1rem 1.25rem;">
       <div id="cr-step-code">
         <div id="cr-email-block" style="display:none;">
-          <p class="card-text"><b>Set up a recovery email?</b> Enter it and we’ll email you a one-time code.</p>
+          <p class="card-text"><b>Added a recovery email?</b> Enter it and we’ll email you a one-time code.</p>
           <input id="cr-email" class="cr-email" type="email" autocomplete="email" spellcheck="false"
             placeholder="you@example.com" aria-label="Recovery email">
           <button class="btn btn-outline btn-full" id="btn-cr-email" type="button" style="margin-top:8px;">Email me a code</button>
@@ -3121,6 +3123,21 @@
   </div>
 </div>
 
+<!-- ══ LOG OUT ══ -->
+<div id="modal-logout" class="modal-overlay cb-modal" role="dialog" aria-modal="true" aria-labelledby="lo-title">
+  <div class="modal-box" style="max-width:360px;width:92%;">
+    <div class="modal-header" style="justify-content:space-between;">
+      <span class="modal-title" id="lo-title">Log out</span>
+      <button class="btn btn-ghost" id="btn-lo-close" style="font-size:1.2rem;" aria-label="Close">✕</button>
+    </div>
+    <div style="padding:0 1rem 1.25rem;">
+      <div id="lo-body" aria-live="polite"></div>
+      <div id="lo-actions" class="stack"></div>
+      <div id="lo-status" class="cb-msg" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
+
 <!-- ══ MOVE TO A NEW PHONE ══ -->
 <div id="modal-move" class="modal-overlay cb-modal" role="dialog" aria-modal="true" aria-labelledby="mv-title">
   <div class="modal-box" style="max-width:360px;width:92%;text-align:center;">
@@ -3129,7 +3146,7 @@
       <button class="btn btn-ghost" id="btn-mv-close" style="font-size:1.2rem;" aria-label="Close">✕</button>
     </div>
     <div style="padding:0 1rem 1.25rem;">
-      <p class="card-text">On the new phone, open Leaderboard and tap <b>Log into Profile</b>, then type this code. Or scan it with the new phone’s camera.</p>
+      <p class="card-text">On the new phone, open Leaderboard and tap <b>Log in</b>, then type this code. Or scan it with the new phone’s camera.</p>
       <div id="mv-qr" class="mv-qr" aria-label="Move code QR">…</div>
       <div id="mv-code" class="rc-code">·····-·····</div>
       <div id="mv-expiry" class="cb-msg"></div>
@@ -3347,19 +3364,21 @@
       <div data-logo="76"></div>
       <div class="np-word" id="no-profile-title">LEADERBOARD</div>
       <div class="np-tag">GOLF SCORING</div>
-      <div class="np-lead">Live golf scoring for your group.</div>
-      <p>Stableford, Match Play, team games and tournaments, scored hole by hole.</p>
+      <div class="np-lead" id="np-lead">Live golf scoring for your group.</div>
+      <p id="np-text">Stableford, Match Play, team games and tournaments, scored hole by hole.</p>
     </div>
     <div class="app-body">
+      <div id="np-sample">
       <div class="section-label">Sample leaderboard</div>
       <div class="res-row first"><div class="res-pos">1</div><div class="res-id"><b>Sam Green</b><small>Thru 12</small></div><div class="res-score"><b>27</b><small>pts</small></div></div>
       <div class="res-row"><div class="res-pos">2</div><div class="res-id"><b>Alex Hill</b><small>Thru 12</small></div><div class="res-score"><b>25</b><small>pts</small></div></div>
-      <div id="no-profile-hint" class="tint-card" style="display:none;"></div>
-      <div class="stack">
-        <button class="btn btn-primary btn-full" id="btn-no-profile-create" type="button">Create player</button>
-        <button class="btn btn-outline btn-full" id="btn-no-profile-login" type="button">I already have a profile</button>
       </div>
-      <p class="np-foot">Name and handicap only. No password.<br>Already have a profile? Use your recovery code to bring it back from Leaderboard cloud.</p>
+      <div id="no-profile-hint" class="tint-card" style="display:none;"></div>
+      <div class="stack" id="np-actions">
+        <button class="btn btn-primary btn-full" id="btn-no-profile-create" type="button">Create player</button>
+        <button class="btn btn-outline btn-full" id="btn-no-profile-login" type="button">Log in</button>
+      </div>
+      <p class="np-foot" id="np-foot">New here? You only need a name and handicap. No password.<br>Used Leaderboard before? Log in with an emailed code or your recovery code.</p>
     </div>
   </div>
 

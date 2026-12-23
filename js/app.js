@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223p';
+window.APP_BUILD = '20261223q';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,7 +52,7 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261223p';
+} from '../provider.js?v=20261223q';
 
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
@@ -70,13 +70,13 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261223p';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223p';
-import { gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261223p';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223p';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261223p';
-import { scanQr } from './scan.js?v=20261223p';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments } from '../db.js?v=20261021a';
+} from '../scoring.js?v=20261223q';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223q';
+import { gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261223q';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223q';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261223q';
+import { scanQr } from './scan.js?v=20261223q';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -89,7 +89,8 @@ import {
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
-} from './cloud-backup.js?v=20261223o';
+  stopCloudBackup, resumeCloudBackup,
+} from './cloud-backup.js?v=20261223q';
 
 
 // ================================================================
@@ -1853,8 +1854,9 @@ async function _crLoadCloud() {
     sum.appendChild(document.createElement('br'));
     sum.appendChild(document.createTextNode(
       `${c.owner ? c.owner + ' · ' : ''}${_plural(c.players, 'player')}, ${_plural(c.courses, 'course')}, ${_plural(c.rounds, 'round')}`));
-    _crStatus('Checked and ready.');
     _crStep('confirm');
+    if (!currentProfile) { document.getElementById('btn-cr-apply').click(); return; }
+    _crStatus('Checked and ready.');
   } catch (e) {
     _crStatus(e.message || "Couldn't connect. Nothing was changed.");
   }
@@ -1874,6 +1876,11 @@ function openCloudRestore({ needCode, code: prefill = null, autoRedeem = false }
   _crVerified = null;
   _crRecovered = false;
   _crStatus('');
+  // Nobody on this phone yet: the same steps are a log in, and there is nothing here to replace.
+  document.getElementById('cr-title').textContent = currentProfile ? 'Restore from Leaderboard cloud' : 'Log in';
+  document.getElementById('btn-cr-apply').textContent = currentProfile ? 'Restore' : 'Log in';
+  document.getElementById('btn-cr-redeem').textContent = currentProfile ? 'Continue' : 'Log in';
+  document.getElementById('cr-warning').style.display = currentProfile ? '' : 'none';
   const close = () => modal.classList.remove('open');
   document.getElementById('btn-cr-close').onclick = close;
   document.getElementById('btn-cr-cancel').onclick = close;
@@ -1939,7 +1946,8 @@ function openCloudRestore({ needCode, code: prefill = null, autoRedeem = false }
     if (!_crVerified) return;
     const btn = document.getElementById('btn-cr-apply');
     btn.disabled = true;
-    _crStatus('Restoring…');
+    const loggingIn = !currentProfile;
+    _crStatus(loggingIn ? 'Logging in…' : 'Restoring…');
     try {
       await applyCloudRestore(_crVerified);
       try {
@@ -1948,11 +1956,15 @@ function openCloudRestore({ needCode, code: prefill = null, autoRedeem = false }
       } catch {}
       try { localStorage.removeItem('lb-active-round'); } catch {}
       try { localStorage.removeItem('lb-game-state-cache'); } catch {}
-      if (_crRecovered) { try { localStorage.setItem(SHOW_DEVICES_KEY, '1'); } catch {} }
-      _crStatus('Restored. Reloading…');
+      await _unpackPhoneOnly();
+      // Logging back in after a log out here: no old phone to ask about.
+      const wasLoggedOut = _loggedOut();
+      _setLoggedOut(false);
+      if (_crRecovered && !wasLoggedOut) { try { localStorage.setItem(SHOW_DEVICES_KEY, '1'); } catch {} }
+      _crStatus(loggingIn ? 'You’re logged in.' : 'Restored. Reloading…');
       setTimeout(() => window.location.reload(), 400);
     } catch (e) {
-      _crStatus((e.message || 'Restore failed.') + ' This phone’s data was not changed.');
+      _crStatus((e.message || (loggingIn ? 'Couldn’t log in.' : 'Restore failed.')) + ' This phone’s data was not changed.');
       btn.disabled = false;
     }
   };
@@ -2224,6 +2236,210 @@ document.getElementById('btn-pv-delete-account')?.addEventListener('click', asyn
     _pvStatus('Cloud account deleted. This phone keeps its own data and no longer backs up.');
   } catch (err) { _pvStatus(err.message || "Couldn't connect. Try again."); }
 });
+
+// ── Log out ──────────────────────────────────────────────────────
+// Clears this phone and signs it out of Leaderboard cloud. Only offered once everything
+// here is safely in the cloud backup and there is a way to log back in.
+const LOGGED_OUT_KEY = 'lb-logged-out';
+const PHONE_ONLY_KEY = 'phoneOnly';     // settings record that carries PHONE_ONLY items through the backup
+const _isPhoneOnly = k => k === 'lb-tournaments' || k.startsWith('lb-organiser-secret-');
+function _loggedOut() { try { return localStorage.getItem(LOGGED_OUT_KEY) === '1'; } catch { return false; } }
+function _setLoggedOut(on) { try { on ? localStorage.setItem(LOGGED_OUT_KEY, '1') : localStorage.removeItem(LOGGED_OUT_KEY); } catch {} }
+
+/** The first-visit page, worded for someone who has just logged out. */
+function _setLoggedOutPage() {
+  if (!_loggedOut()) return;
+  document.getElementById('np-lead').textContent = 'You’re logged out';
+  document.getElementById('np-text').textContent = 'Your profile, friends, courses and rounds are safe in Leaderboard cloud.';
+  document.getElementById('np-sample').style.display = 'none';
+  document.getElementById('no-profile-hint').style.display = 'none';
+  const login = document.getElementById('btn-no-profile-login'), create = document.getElementById('btn-no-profile-create');
+  login.classList.replace('btn-outline', 'btn-primary');
+  create.classList.replace('btn-primary', 'btn-outline');
+  create.textContent = 'Create a new player';
+  document.getElementById('np-actions').prepend(login);
+  document.getElementById('np-foot').textContent = 'Log in with an emailed code or your recovery code. Only create a new player if you’re someone else.';
+}
+
+/** Older tournaments keep their organiser key outside the backed-up data, so pack it in before the last backup. */
+async function _packPhoneOnly() {
+  const items = {};
+  for (const k of Object.keys(localStorage)) if (_isPhoneOnly(k)) items[k] = localStorage.getItem(k);
+  if (Object.keys(items).length) await idbSettings.set(PHONE_ONLY_KEY, items);
+}
+async function _unpackPhoneOnly() {
+  try {
+    const items = await idbSettings.get(PHONE_ONLY_KEY);
+    for (const [k, v] of Object.entries(items ?? {})) {
+      if (_isPhoneOnly(k) && typeof v === 'string' && localStorage.getItem(k) === null) localStorage.setItem(k, v);
+    }
+  } catch (e) { console.warn('[login] older tournaments not put back:', e.message); }
+}
+
+/** Empty every store in a database. Unlike deleteDatabase, this isn't held up by open connections. */
+function _emptyDatabase(name) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(name);
+    let missing = false;
+    // Not on this phone: undo the open, or it would leave an empty database that the app can't use later.
+    req.onupgradeneeded = () => { missing = true; req.transaction.abort(); };
+    req.onerror = e => { if (missing) { e.preventDefault(); resolve(); } else reject(req.error); };
+    req.onsuccess = () => {
+      const db = req.result, stores = [...db.objectStoreNames];
+      if (!stores.length) { db.close(); resolve(); return; }
+      const tx = db.transaction(stores, 'readwrite');
+      stores.forEach(s => tx.objectStore(s).clear());
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error ?? new Error('Could not clear this phone.')); };
+    };
+  });
+}
+
+async function _clearPhone() {
+  await _emptyDatabase('leaderboard_local');
+  await _emptyDatabase('lb-safety');
+  // A random number that lets this phone correct tournament scores it sent. Says nothing about the player.
+  const phone = localStorage.getItem('lb-tourn-phone');
+  localStorage.clear();
+  try { sessionStorage.clear(); } catch {}
+  if (phone) localStorage.setItem('lb-tourn-phone', phone);
+  _setLoggedOut(true);
+}
+
+// Logged out in another tab: this one must not carry on with the old profile.
+window.addEventListener('storage', e => {
+  if (e.key === LOGGED_OUT_KEY && e.newValue === '1') { stopCloudBackup(); window.location.replace('/'); }
+});
+
+const _canEmailCode = me => !!(me.emailAvailable && me.recoveryEmail?.verifiedAt);
+
+/** What stops this phone logging out right now, or { ready, me }. Changes nothing. */
+async function _logoutCheck() {
+  const rounds = await _collectRecoverableRounds(currentUser?.id);
+  if (rounds.length) return { stop: 'rounds', n: rounds.length };
+  if (tourneyFlow.unsent()) {
+    await tourneyFlow.flush().catch(() => {});
+    if (tourneyFlow.unsent()) return { stop: 'scores' };
+  }
+  if (backupState().status === 'conflict') return { stop: 'conflict' };
+  if (_cloudOff()) return { stop: 'off' };
+  if (!cloudIdentity()) await _cloudStartup();
+  if (!cloudIdentity()) return { stop: 'offline' };
+  let me;
+  try { me = await getCloudMe(); }
+  catch (e) { return { stop: e.reason === 'device_revoked' ? 'revoked' : 'offline' }; }
+  if (!me.recoveryCode && !_canEmailCode(me)) return { stop: 'recovery', me };
+  return { ready: true, me };
+}
+
+async function openLogout() {
+  const modal = document.getElementById('modal-logout');
+  const body = document.getElementById('lo-body'), actions = document.getElementById('lo-actions'), status = document.getElementById('lo-status');
+  let busy = false;
+  const close = () => { if (!busy) modal.classList.remove('open'); };
+  document.getElementById('btn-lo-close').onclick = close;
+  const show = (paras, buttons) => {
+    body.replaceChildren(...paras.map(t => Object.assign(document.createElement('p'), { className: 'card-text', textContent: t })));
+    actions.replaceChildren(...buttons.map(([text, look, onclick]) =>
+      Object.assign(document.createElement('button'), { type: 'button', className: `btn btn-full ${look}`, textContent: text, onclick })));
+    status.textContent = '';
+  };
+  const cancel = ['Cancel', 'btn-ghost', close];
+  const go = fn => () => { close(); fn(); };
+  const again = ['Try again', 'btn-primary', () => openLogout()];
+
+  show(['Checking your backup…'], []);
+  modal.classList.add('open');
+  let c;
+  try { c = await _logoutCheck(); } catch (e) { console.warn('[logout] check:', e.message); c = { stop: 'offline' }; }
+  if (!modal.classList.contains('open')) return;
+
+  /** Last backup, sign this phone out, then clear it. Nothing is cleared unless the first two worked. */
+  const logOut = async () => {
+    busy = true;
+    actions.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    const fail = msg => {
+      busy = false;
+      resumeCloudBackup();
+      actions.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      status.textContent = msg;
+    };
+    try {
+      status.textContent = 'Backing up…';
+      await _packPhoneOnly();
+      await backupNow().catch(() => {});                 // let an upload already under way finish first
+      const st = await backupNow({ manual: true });
+      if (st.status === 'conflict') { busy = false; openLogout(); return; }   // another device got in first
+      if (st.status !== 'ok') { fail('Your backup didn’t finish, so you’re still logged in. Check your signal and try again.'); return; }
+      stopCloudBackup();
+      status.textContent = 'Logging out…';
+      await revokeCloudDevice(cloudIdentity().deviceId);
+    } catch (e) {
+      fail(e.code === 'offline' ? 'Couldn’t connect, so you’re still logged in. Try again when you have signal.' : (e.message || 'Something went wrong. You’re still logged in.'));
+      return;
+    }
+    await wipe(fail);
+  };
+  const wipe = async fail => {
+    try { stopCloudBackup(); await _clearPhone(); } catch (e) {
+      console.warn('[logout] clear:', e);
+      fail('This phone is signed out of the cloud, but its data couldn’t be cleared. Close the app, open it and log out again.');
+      return;
+    }
+    window.location.replace('/');
+  };
+
+  if (c.ready) {
+    const ways = [
+      _canEmailCode(c.me) ? `a code emailed to ${c.me.recoveryEmail.hint}` : null,
+      c.me.recoveryCode ? `the recovery code you made on ${_fmtWhen(c.me.recoveryCode.createdAt)}` : null,
+    ].filter(Boolean).join(', or ');
+    show([
+      'We’ll back up one last time, then clear your profile, friends, courses and rounds from this phone. They stay safe in Leaderboard cloud.',
+      `To log back in you’ll need ${ways}.`,
+      ...(_canEmailCode(c.me) ? [] : ['Make sure you have that code. Without it you can’t get back in.']),
+    ], [
+      ['Log out', 'btn-danger', logOut],
+      ...(_canEmailCode(c.me) ? [] : [['I need a new code', 'btn-outline', go(() => document.getElementById('btn-cb-recovery')?.click())]]),
+      cancel,
+    ]);
+  } else if (c.stop === 'rounds') {
+    show([`You have ${_plural(c.n, 'unfinished round')} on this phone. Finish or cancel ${c.n === 1 ? 'it' : 'them'} before you log out, so no scores are lost.`],
+      [['See unfinished rounds', 'btn-primary', go(() => openActiveGamesModal())], cancel]);
+  } else if (c.stop === 'scores') {
+    show(['Some tournament scores haven’t been sent yet. Get a signal, then try again.'], [again, cancel]);
+  } else if (c.stop === 'conflict') {
+    show(['Another device has a newer backup. Choose which data to keep under Backup, then log out.'],
+      [['Choose now', 'btn-primary', go(() => {
+        _renderBackupCard();
+        document.getElementById('cloud-backup-card')?.scrollIntoView({ behavior: 'smooth' });
+      })], cancel]);
+  } else if (c.stop === 'off') {
+    show(['Cloud backup is off, so logging out would lose everything on this phone. Turn it on first by tapping Back up now, under Backup.'],
+      [['Back up now', 'btn-primary', go(() => document.getElementById('btn-cb-now')?.click())], cancel]);
+  } else if (c.stop === 'recovery') {
+    show(['First, add a way to log back in. Without one you couldn’t get your profile back.',
+      ...(c.me.emailAvailable ? ['If you add an email, tap the link we send you, then come back here.'] : [])], [
+      ...(c.me.emailAvailable ? [['Add a recovery email', 'btn-primary', go(() => openRecoveryEmailSheet())]] : []),
+      ['Save a recovery code', c.me.emailAvailable ? 'btn-outline' : 'btn-primary', go(() => document.getElementById('btn-cb-recovery')?.click())],
+      cancel,
+    ]);
+  } else if (c.stop === 'revoked') {
+    show(['This phone was already signed out from another device, so it can’t back up any more.',
+      'You can log in again to carry on, or clear this phone. Clearing it loses anything added since its last backup.'], [
+      ['Log in again', 'btn-primary', go(() => openCloudRestore({ needCode: true }))],
+      ['Clear this phone', 'btn-danger', () => {
+        if (!confirm('Clear your profile, friends, courses and rounds from this phone? Anything not in your cloud backup is lost for good.')) return;
+        busy = true;
+        wipe(msg => { busy = false; resumeCloudBackup(); status.textContent = msg; });
+      }],
+      cancel,
+    ]);
+  } else {
+    show(['You need to be online to log out, so your latest scores can be backed up first.'], [again, cancel]);
+  }
+}
+document.getElementById('btn-logout')?.addEventListener('click', () => { openLogout(); });
 
 // ================================================================
 // TOURNAMENT MODE
@@ -3498,6 +3714,7 @@ async function showHome() {
   if (noProfileModal) {
     if (!currentProfile) {
       _setNoProfileHint();
+      _setLoggedOutPage();
       noProfileModal.style.display = '';
     } else {
       noProfileModal.style.display = 'none';
@@ -3511,7 +3728,7 @@ async function showHome() {
     const hasSeenPrompt  = (() => { try { return !!localStorage.getItem('lb-restore-prompted'); } catch { return false; } })();
     if (!hasUserCourses && !hasSeenPrompt) {
       try { localStorage.setItem('lb-restore-prompted', '1'); } catch {}
-      _promptRestore();
+      if (currentProfile) _promptRestore();   // the first-visit page has its own Log in button
     }
   }
 
@@ -3547,7 +3764,7 @@ function _setNoProfileHint() {
   let html = '';
   if (_isStandaloneApp()) {
     html = '<strong>Made a profile in Safari or another browser?</strong> It stays there and does not carry over to this app. '
-      + 'Open ldrbd.app in that browser, go to Profile, Backup and tap <strong>Create</strong> beside Recovery code. Then tap <strong>I already have a profile</strong> here and enter that code. '
+      + 'Open ldrbd.app in that browser, go to Profile, Backup and tap <strong>Create</strong> beside Recovery code. Then tap <strong>Log in</strong> here and enter that code. '
       + 'Or just create a new profile here.';
   } else if (_isIOSDevice()) {
     html = '<strong>Using the Home Screen app?</strong> Add it first (Share, then Add to Home Screen), open it from the icon and create your profile there. '
@@ -13019,6 +13236,10 @@ document.getElementById('modal-resend-invites-close')?.addEventListener('click',
 
 document.getElementById('btn-home-continue')?.addEventListener('click', async () => {
   if (_homeContinue) { _homeContinue(); return; }
+  await openActiveGamesModal();
+});
+
+async function openActiveGamesModal() {
   const listEl = document.getElementById('active-games-list');
   listEl.innerHTML = '<div style="padding:1rem;text-align:center;color:var(--muted);">Loading…</div>';
   document.getElementById('modal-active-games').classList.add('open');
@@ -13026,7 +13247,7 @@ document.getElementById('btn-home-continue')?.addEventListener('click', async ()
   document.getElementById('active-games-bulk-bar')?.classList.add('hidden');
   document.getElementById('active-games-select-toggle').textContent = 'Select';
   await renderActiveGamesList();
-});
+}
 
 document.getElementById('btn-home-cancel')?.addEventListener('click', () => _homeCancel?.());
 
@@ -15412,7 +15633,7 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
   const createForm = document.getElementById('no-profile-create-form');
   if (!modal) return;
 
-  // "Log into Profile" — trigger the existing backup file picker
+  // "Log in" — emailed code, recovery code or move code
   document.getElementById('btn-no-profile-login')?.addEventListener('click', () => {
     openCloudRestore({ needCode: !cloudIdentity() || !!cloudIdentity()?.rejectedAt });
     // Modal stays visible until the import actually succeeds (handled by importBackup flow)
@@ -15464,6 +15685,7 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
         email:      currentUser?.email ?? null,
       };
       await profileSave(profile);
+      _setLoggedOut(false);
       currentProfile = { ...(currentProfile ?? {}), ...profile };
       // Dismiss modal and refresh home
       modal.style.display = 'none';
@@ -17125,7 +17347,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223p';
+const APP_BUILD = '20261223q';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -17681,7 +17903,7 @@ const TOURN_HCP_LABELS = {
 
 // ── Hub screen ───────────────────────────────────────────────────
 
-// Tournaments made before build 20261223p still open on the screens below. New ones are in js/tournament.js.
+// Tournaments made before build 20261223q still open on the screens below. New ones are in js/tournament.js.
 async function showTournamentHub() {
   await tourneyFlow.hub();
 }
