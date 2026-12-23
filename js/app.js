@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223l';
+window.APP_BUILD = '20261223o';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -78,17 +78,23 @@ import {
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
   inviteFromLocation, setPendingInvite, takePendingInvite,
   getCloudMe, createRecoveryCode, redeemRecoveryCode,
-} from './cloud.js?v=20261223k';
+  revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
+  redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
+  takeRecoveryParams, deleteCloudBackup, cloudHealth,
+} from './cloud.js?v=20261223o';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
-  cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore,
-} from './cloud-backup.js?v=20261223k';
+  cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
+} from './cloud-backup.js?v=20261223o';
 
 
 // ================================================================
 // PLAYER COLOURS
 // ================================================================
 const P_HEX = ['#067a45','#2563a8','#b4532a','#6b4fb0'];
+
+// One-time recovery codes that arrived in the URL (read and stripped at startup).
+let _linkRecovery = {};
 
 function pHex(i) { return P_HEX[i] ?? P_HEX[0]; }
 
@@ -1394,6 +1400,10 @@ function _cloudStartup() {
     try {
       const name = _myDisplayName();
       if (!name) return; // no local profile yet — a pending invite waits until one is made
+      if (_cloudOff()) return; // the player deleted their cloud account on this phone
+      // Signed out earlier? Ask once why: if the cloud has never seen this phone (the database
+      // moved), cloud.js drops the old identity and a new one is made below.
+      if (cloudIdentity()?.rejectedAt) { try { await getCloudMe(); } catch {} }
       const hcp = currentProfile?.hcp ?? null;
       const id = await ensureCloudIdentity({
         displayName: name,
@@ -1655,10 +1665,25 @@ window.openFriendInviteModal = openFriendInviteModal;
 // restore, conflict choices, recovery code. File backup is Advanced only.
 // ================================================================
 
-configureCloudBackup({ exportBackup, importBackup, appVersion: window.APP_BUILD, onChange: st => _renderBackupCard(st) });
 
 const RECOVERY_INFO_KEY  = 'lb-cloud-recovery';      // { createdAt } — never the code itself
 const SHOW_RECOVERY_KEY  = 'lb-show-recovery-code';  // one-off: new code to show after a restore reload
+
+// Cached /me facts for the Profile card: never the email address, only its masked hint.
+const CLOUD_ME_KEY = 'lb-cloud-me';
+const RECOVERY_PROMPT_KEY = 'lb-recovery-prompted';   // ISO time of the last "Not now"
+const SHOW_DEVICES_KEY = 'lb-show-devices-after-restore';
+const CLOUD_OFF_KEY = 'lb-cloud-off';   // set after deleting the cloud account here; cleared by Back up now or a restore
+function _cloudOff() { try { return localStorage.getItem(CLOUD_OFF_KEY) === '1'; } catch { return false; } }
+function _cloudOn() { try { localStorage.removeItem(CLOUD_OFF_KEY); } catch {} }
+function _cloudMeInfo() {
+  try { return JSON.parse(localStorage.getItem(CLOUD_ME_KEY) || '{}') || {}; } catch { return {}; }
+}
+function _setCloudMeInfo(v) {
+  try { v ? localStorage.setItem(CLOUD_ME_KEY, JSON.stringify(v)) : localStorage.removeItem(CLOUD_ME_KEY); } catch {}
+}
+
+configureCloudBackup({ exportBackup, importBackup, appVersion: window.APP_BUILD, onChange: st => _renderBackupCard(st) });
 
 function _recoveryInfo() {
   try { return JSON.parse(localStorage.getItem(RECOVERY_INFO_KEY) || 'null'); } catch { return null; }
@@ -1677,7 +1702,10 @@ function _fmtWhen(iso) {
 let _lastBackupStatus = null;
 function _renderBackupCard(st = backupState()) {
   const el = document.getElementById('cb-status');
-  if (el) {
+  if (el && _cloudOff() && !cloudIdentity()) {
+    el.textContent = 'Cloud backup is off on this phone. Tap Back up now to turn it on.';
+    el.dataset.tone = 'warn';
+  } else if (el) {
     const { tone, text } = backupStatusText(st);
     el.textContent = text;
     el.dataset.tone = tone;
@@ -1700,6 +1728,20 @@ function _renderBackupCard(st = backupState()) {
   const info = _recoveryInfo();
   if (rec) rec.textContent = info ? `Set up ${_fmtWhen(info.createdAt)}. Make a new one if you've lost it.` : 'Lets you bring everything back on a new phone.';
   if (recBtn) recBtn.textContent = info ? 'New code' : 'Create';
+  const me = _cloudMeInfo();
+  const emRow = document.getElementById('cb-row-email');
+  if (emRow) emRow.style.display = me.emailAvailable || me.email ? '' : 'none';
+  const emState = document.getElementById('cb-email-state');
+  if (emState) emState.textContent = me.email
+    ? `${me.email.hint}. Only used to send you a recovery code.`
+    : 'Optional. We email you a one-time code. Never shown to friends or other players.';
+  const emBtn = document.getElementById('btn-cb-email');
+  if (emBtn) emBtn.textContent = me.email ? 'Change' : 'Add';
+  const dvState = document.getElementById('cb-devices-state');
+  if (dvState) dvState.textContent = me.devices
+    ? `${_plural(me.devices, 'device')} signed in, including this one.`
+    : 'Phones and browsers that can use your profile.';
+  if (st.status === 'ok' && st.revision) _maybePromptRecovery();
   if (st.status === 'conflict' && _lastBackupStatus && _lastBackupStatus !== 'conflict') {
     _cloudToast('Backup paused: choose which data to keep in Profile', false);
   }
@@ -1709,21 +1751,28 @@ function _renderBackupCard(st = backupState()) {
 /** Refresh recovery-code state from the cloud (Profile open). */
 async function _refreshCloudProfileInfo() {
   _renderBackupCard();
-  if (!cloudIdentity()) return;
+  if (!cloudIdentity()) return null;
   try {
     const me = await getCloudMe();
     _setRecoveryInfo(me.recoveryCode ? { createdAt: me.recoveryCode.createdAt } : null);
+    _setCloudMeInfo({ emailAvailable: !!me.emailAvailable, email: me.recoveryEmail ?? null, devices: me.devices?.length ?? 0 });
     _renderBackupCard();
-  } catch { /* offline: keep cached */ }
+    return me;
+  } catch { return null; /* offline: keep cached */ }
 }
 
+
 // ── Recovery code sheet ──────────────────────────────────────────
-function _showRecoveryCode(code) {
+function _showRecoveryCode(code, onClose = null) {
   const modal = document.getElementById('modal-recovery-code');
   if (!modal) return;
   document.getElementById('rc-code').textContent = code;
   document.getElementById('rc-status').textContent = '';
-  const close = () => { modal.classList.remove('open'); try { localStorage.removeItem(SHOW_RECOVERY_KEY); } catch {} };
+  const close = () => {
+    modal.classList.remove('open');
+    try { localStorage.removeItem(SHOW_RECOVERY_KEY); } catch {}
+    if (onClose) { const f = onClose; onClose = null; setTimeout(f, 250); }
+  };
   document.getElementById('btn-rc-close').onclick = close;
   document.getElementById('btn-rc-done').onclick = close;
   document.getElementById('btn-rc-copy').onclick = async () => {
@@ -1753,6 +1802,7 @@ document.getElementById('btn-cb-now')?.addEventListener('click', async e => {
   const btn = e.currentTarget;
   btn.disabled = true;
   try {
+    _cloudOn();
     if (!cloudIdentity()) await _cloudStartup();
     const st = await backupNow({ manual: true });
     if (st.status === 'ok') _cloudToast('✅ Backed up to Leaderboard cloud');
@@ -1806,34 +1856,77 @@ async function _crLoadCloud() {
   }
 }
 
-function openCloudRestore({ needCode }) {
+/** Which kind of code was typed: recovery code (16), email sign-in code (12) or move code (10). */
+function _codeKind(raw) {
+  const n = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').length;
+  return n === 16 ? 'recovery' : n === 12 ? 'email' : n === 10 ? 'move' : null;
+}
+
+
+let _crRecovered = false;
+function openCloudRestore({ needCode, code: prefill = null, autoRedeem = false } = {}) {
   const modal = document.getElementById('modal-cloud-restore');
   if (!modal) return;
   _crVerified = null;
+  _crRecovered = false;
   _crStatus('');
   const close = () => modal.classList.remove('open');
   document.getElementById('btn-cr-close').onclick = close;
   document.getElementById('btn-cr-cancel').onclick = close;
   document.getElementById('btn-cr-file').onclick = () => { close(); document.getElementById('backup-import-file')?.click(); };
   const input = document.getElementById('cr-code');
-  input.value = '';
+  input.value = prefill ?? '';
   input.oninput = () => { input.value = input.value.toUpperCase().replace(/[^A-Z0-9\- ]/g, ''); _crStatus(''); };
+
+  // Email sign-in: only offered once the cloud says email is set up.
+  const emailBlock = document.getElementById('cr-email-block');
+  emailBlock.style.display = _cloudMeInfo().emailAvailable ? '' : 'none';
+  cloudHealth().then(h => {
+    _setCloudMeInfo({ ..._cloudMeInfo(), emailAvailable: !!h.email });
+    emailBlock.style.display = h.email ? '' : 'none';
+  }).catch(() => {});
+  const emailInput = document.getElementById('cr-email');
+  document.getElementById('btn-cr-email').onclick = async () => {
+    const email = emailInput.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { _crStatus('Please enter your recovery email address.'); return; }
+    const btn = document.getElementById('btn-cr-email');
+    btn.disabled = true;
+    _crStatus('Sending…');
+    try {
+      await startEmailRecovery(email);
+      // Same words whether or not the address is registered.
+      _crStatus('If that email is set up for recovery, a code is on its way. It works once, for 15 minutes. Type it below.');
+      input.focus();
+    } catch (e) {
+      _crStatus(e.message || "Couldn't connect. Try again.");
+    } finally { btn.disabled = false; }
+  };
+
   const redeem = async () => {
     const code = input.value.trim();
-    if (code.replace(/[^A-Z0-9]/g, '').length !== 16) { _crStatus('Recovery codes have 16 letters and numbers.'); return; }
+    const kind = _codeKind(code);
+    if (!kind) { _crStatus('Codes have 16 (recovery), 12 (email) or 10 (move) letters and numbers.'); return; }
     const btn = document.getElementById('btn-cr-redeem');
     btn.disabled = true;
     _crStatus('Checking code…');
     try {
-      const d = await redeemRecoveryCode(code);
-      // The old code is now used up: keep the new one to show once the restore is done.
-      try { localStorage.setItem(SHOW_RECOVERY_KEY, d.recoveryCode.code); } catch {}
-      _setRecoveryInfo({ createdAt: d.recoveryCode.createdAt });
+      if (kind === 'recovery') {
+        const d = await redeemRecoveryCode(code);
+        // The old code is now used up: keep the new one to show once the restore is done.
+        try { localStorage.setItem(SHOW_RECOVERY_KEY, d.recoveryCode.code); } catch {}
+        _setRecoveryInfo({ createdAt: d.recoveryCode.createdAt });
+      } else if (kind === 'email') {
+        await redeemEmailRecovery(code);
+      } else {
+        await redeemTransferCode(code);
+      }
+      _cloudOn();
+      _crRecovered = true;   // after the restore, ask whether the old phone should stay signed in
       // Hold uploads so this phone's data can't overwrite the cloud backup before the player chooses.
       holdForRestore(await cloudBackupInfo().catch(() => null));
       await _crLoadCloud();
     } catch (e) {
-      _crStatus(e.message || "That recovery code didn't work.");
+      _crStatus(e.message || "That code didn't work.");
     } finally { btn.disabled = false; }
   };
   document.getElementById('btn-cr-redeem').onclick = redeem;
@@ -1851,6 +1944,7 @@ function openCloudRestore({ needCode }) {
       } catch {}
       try { localStorage.removeItem('lb-active-round'); } catch {}
       try { localStorage.removeItem('lb-game-state-cache'); } catch {}
+      if (_crRecovered) { try { localStorage.setItem(SHOW_DEVICES_KEY, '1'); } catch {} }
       _crStatus('Restored. Reloading…');
       setTimeout(() => window.location.reload(), 400);
     } catch (e) {
@@ -1858,18 +1952,274 @@ function openCloudRestore({ needCode }) {
       btn.disabled = false;
     }
   };
-  if (needCode) { _crStep('code'); setTimeout(() => input.focus(), 50); }
-  else _crLoadCloud();
+  if (needCode) {
+    _crStep('code');
+    if (autoRedeem && prefill) redeem(); else setTimeout(() => input.focus(), 50);
+  } else _crLoadCloud();
   modal.classList.add('open');
 }
 window.openCloudRestore = openCloudRestore;
 
-// After a restore reload: show the fresh recovery code once.
+// After a restore reload: show the fresh recovery code once, then ask about the old phone.
+// Also act on one-time codes that arrived by link (?recover=, ?move=, ?verify-email=).
 setTimeout(() => {
-  let code = null;
-  try { code = localStorage.getItem(SHOW_RECOVERY_KEY); } catch {}
-  if (code) _showRecoveryCode(code);
+  let code = null, devices = false;
+  try { code = localStorage.getItem(SHOW_RECOVERY_KEY); devices = localStorage.getItem(SHOW_DEVICES_KEY) === '1'; } catch {}
+  const afterCode = () => {
+    if (!devices) return;
+    try { localStorage.removeItem(SHOW_DEVICES_KEY); } catch {}
+    openDevicesSheet({ afterRecovery: true });
+  };
+  if (code) _showRecoveryCode(code, afterCode); else afterCode();
 }, 1200);
+
+/** Act on a one-time code that arrived by link. Called once at startup, after the URL is read. */
+function _handleLinkRecovery() {
+  const link = _linkRecovery ?? {};
+  _linkRecovery = {};
+  if (link.recover || link.move) {
+    setTimeout(() => {
+      openCloudRestore({ needCode: true, code: link.recover || link.move, autoRedeem: true });
+    }, 900);
+  } else if (link.verifyEmail) {
+    verifyRecoveryEmail(link.verifyEmail)
+      .then(d => { _cloudToast(`✅ Recovery email confirmed: ${d.hint}`); _refreshCloudProfileInfo().catch(() => {}); })
+      .catch(e => _cloudToast(e.message || "Couldn't confirm the email. Try again from Profile.", false));
+  }
+}
+
+// A recovery link opened while the app is already open in this tab.
+window.addEventListener('hashchange', () => {
+  const got = takeRecoveryParams();
+  if (Object.keys(got).length) { _linkRecovery = got; _handleLinkRecovery(); }
+});
+
+// The cloud no longer knows this phone (for example after the database moved): link again and re-upload.
+let _relinkTimer = null;
+window.addEventListener('lb-cloud-relink', () => {
+  clearTimeout(_relinkTimer);
+  _relinkTimer = setTimeout(() => { _cloudStartup().catch(() => {}); }, 1500);
+});
+
+// ── Prompt to add recovery after the first successful backup ─────
+function _maybePromptRecovery() {
+  if (_recoveryInfo() || _cloudMeInfo().email) return;
+  let last = null;
+  try { last = localStorage.getItem(RECOVERY_PROMPT_KEY); } catch {}
+  if (last && Date.now() - Date.parse(last) < 7 * 86400 * 1000) return;
+  // Never in the middle of a round or over another sheet.
+  try { if (localStorage.getItem('lb-active-round')) return; } catch {}
+  if (document.querySelector('.modal-overlay.open')) return;
+  const active = document.querySelector('.screen.active')?.id;
+  if (active && !['screen-home', 'screen-profile', 'screen-history', 'screen-friends'].includes(active)) return;
+  const modal = document.getElementById('modal-recovery-setup');
+  if (!modal || modal.classList.contains('open') || _maybePromptRecovery.busy) return;
+  try { if (localStorage.getItem(SHOW_RECOVERY_KEY) || localStorage.getItem(SHOW_DEVICES_KEY)) return; } catch {}
+  _maybePromptRecovery.busy = true;
+  // Ask the cloud first: a restored phone may already have a recovery email or code.
+  _refreshCloudProfileInfo()
+    .then(me => { if (me) _showRecoveryPrompt(modal); })
+    .catch(() => {}).finally(() => { _maybePromptRecovery.busy = false; });
+}
+
+function _showRecoveryPrompt(modal) {
+  if (_recoveryInfo() || _cloudMeInfo().email) return;
+  if (document.querySelector('.modal-overlay.open')) return;
+  try { localStorage.setItem(RECOVERY_PROMPT_KEY, new Date().toISOString()); } catch {}
+  const close = () => modal.classList.remove('open');
+  document.getElementById('btn-rs-close').onclick = close;
+  document.getElementById('btn-rs-later').onclick = close;
+  const emailBtn = document.getElementById('btn-rs-email');
+  emailBtn.style.display = _cloudMeInfo().emailAvailable ? '' : 'none';
+  emailBtn.onclick = () => { close(); openRecoveryEmailSheet(); };
+  document.getElementById('btn-rs-code').onclick = () => { close(); document.getElementById('btn-cb-recovery')?.click(); };
+  modal.classList.add('open');
+}
+
+// ── Recovery email ───────────────────────────────────────────────
+function openRecoveryEmailSheet() {
+  const modal = document.getElementById('modal-recovery-email');
+  if (!modal) return;
+  const me = _cloudMeInfo();
+  const status = document.getElementById('re-status');
+  const input = document.getElementById('re-email');
+  const remove = document.getElementById('btn-re-remove');
+  input.value = '';
+  status.textContent = me.email ? `Current recovery email: ${me.email.hint}` : '';
+  remove.style.display = me.email ? '' : 'none';
+  const close = () => modal.classList.remove('open');
+  document.getElementById('btn-re-close').onclick = close;
+  document.getElementById('btn-re-send').onclick = async () => {
+    const email = input.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { status.textContent = 'Please enter a valid email address.'; return; }
+    const btn = document.getElementById('btn-re-send');
+    btn.disabled = true;
+    status.textContent = 'Sending…';
+    try {
+      if (!cloudIdentity()) await _cloudStartup();
+      const d = await addRecoveryEmail(email);
+      status.textContent = `Check your inbox (${d.hint}) and tap the link within 24 hours. It's only used after you confirm.`;
+      input.value = '';
+    } catch (e) {
+      status.textContent = e.message || "Couldn't connect. Try again.";
+    } finally { btn.disabled = false; }
+  };
+  remove.onclick = async () => {
+    if (!confirm('Remove your recovery email? You can still recover with a recovery code.')) return;
+    try {
+      await removeRecoveryEmail();
+      _setCloudMeInfo({ ..._cloudMeInfo(), email: null });
+      _renderBackupCard();
+      close();
+      _cloudToast('Recovery email removed');
+    } catch (e) { status.textContent = e.message || "Couldn't connect. Try again."; }
+  };
+  modal.classList.add('open');
+  setTimeout(() => input.focus(), 50);
+}
+document.getElementById('btn-cb-email')?.addEventListener('click', () => openRecoveryEmailSheet());
+
+// ── Devices ──────────────────────────────────────────────────────
+async function openDevicesSheet({ afterRecovery = false } = {}) {
+  const modal = document.getElementById('modal-devices');
+  if (!modal) return;
+  const list = document.getElementById('dv-list');
+  const status = document.getElementById('dv-status');
+  document.getElementById('dv-title').textContent = afterRecovery ? 'Keep your old phone signed in?' : 'Signed-in devices';
+  document.getElementById('dv-intro').textContent = afterRecovery
+    ? 'You’re now signed in on this phone. If you no longer have your old phone, or someone else might, sign it out. Otherwise you can keep it signed in.'
+    : 'Sign out any phone or browser you no longer use. It loses access to your cloud backup straight away. Its own copy of your data stays on it.';
+  const close = () => modal.classList.remove('open');
+  document.getElementById('btn-dv-close').onclick = close;
+  document.getElementById('btn-dv-done').onclick = close;
+  status.textContent = 'Loading…';
+  list.innerHTML = '';
+  modal.classList.add('open');
+  const render = me => {
+    list.innerHTML = '';
+    const devs = (me.devices ?? []).slice().sort((a, b) => (b.thisDevice - a.thisDevice) || String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)));
+    for (const d of devs) {
+      const row = document.createElement('div');
+      row.className = 'dv-row';
+      const info = document.createElement('div');
+      const b = document.createElement('b');
+      b.textContent = (d.label || 'Device') + (d.thisDevice ? ' (this one)' : '');
+      const small = document.createElement('small');
+      small.textContent = `Added ${_fmtWhen(d.createdAt)}` + (d.lastSeenAt ? ` · last used ${_fmtWhen(d.lastSeenAt)}` : '');
+      info.append(b, small);
+      row.appendChild(info);
+      if (!d.thisDevice) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-outline';
+        btn.textContent = 'Sign out';
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            await revokeCloudDevice(d.id);
+            status.textContent = `${d.label || 'Device'} is signed out.`;
+            const fresh = await _refreshCloudProfileInfo();
+            if (fresh) render(fresh);
+          } catch (e) { status.textContent = e.message || "Couldn't connect. Try again."; btn.disabled = false; }
+        };
+        row.appendChild(btn);
+      }
+      list.appendChild(row);
+    }
+    if (status.textContent === 'Loading…') {
+      status.textContent = devs.length <= 1 ? (afterRecovery ? 'No other devices are signed in.' : 'Only this device is signed in.') : '';
+    }
+  };
+  const me = await _refreshCloudProfileInfo();
+  if (!me) { status.textContent = "Couldn't connect. Try again when you're online."; return; }
+  render(me);
+}
+document.getElementById('btn-cb-devices')?.addEventListener('click', () => openDevicesSheet());
+
+// ── Move to a new phone ──────────────────────────────────────────
+let _moveTimer = null;
+document.getElementById('btn-cb-move')?.addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    if (!cloudIdentity()) await _cloudStartup();
+    const d = await createTransferCode();
+    const modal = document.getElementById('modal-move');
+    document.getElementById('mv-code').textContent = d.code;
+    const qrEl = document.getElementById('mv-qr');
+    qrEl.textContent = '…';
+    try {
+      const qr = await getQRMod();
+      // The QR holds only the one-time move link: no token, no data.
+      qrEl.innerHTML = await qr.toSVG(d.link, { errorCorrectionLevel: 'M', margin: 2, width: 200, color: { dark: '#000000', light: '#ffffff' } });
+    } catch { qrEl.textContent = 'Type the code instead'; }
+    const exp = document.getElementById('mv-expiry');
+    const tick = () => {
+      const left = Math.max(0, Date.parse(d.expiresAt) - Date.now());
+      exp.textContent = left ? `Works once. Expires in ${Math.ceil(left / 60000)} min.` : 'Expired. Close and show a new code.';
+      if (!left) { clearInterval(_moveTimer); qrEl.textContent = ''; }
+    };
+    clearInterval(_moveTimer); tick(); _moveTimer = setInterval(tick, 15000);
+    const close = () => { modal.classList.remove('open'); clearInterval(_moveTimer); };
+    document.getElementById('btn-mv-close').onclick = close;
+    document.getElementById('btn-mv-done').onclick = close;
+    modal.classList.add('open');
+  } catch (err) {
+    _cloudToast(err.message || "Couldn't connect. Try again.", false);
+  } finally { btn.disabled = false; }
+});
+
+// ── Your data and privacy ────────────────────────────────────────
+function _pvStatus(msg) { const el = document.getElementById('pv-status'); if (el) el.textContent = msg ?? ''; }
+document.getElementById('btn-pv-export')?.addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  _pvStatus('Preparing…');
+  try {
+    const local = JSON.parse(await exportBackup());
+    let cloud = null;
+    if (cloudIdentity()) { try { cloud = await exportCloudAccount(); } catch (err) { cloud = { error: err.message }; } }
+    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), cloudAccount: cloud, dataOnThisPhone: local }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `leaderboard-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    _pvStatus('Downloaded.');
+  } catch (err) {
+    _pvStatus(err.message || "Couldn't prepare the file.");
+  } finally { btn.disabled = false; }
+});
+document.getElementById('btn-pv-delete-backup')?.addEventListener('click', async () => {
+  if (!cloudIdentity()) { _pvStatus('There is no cloud backup for this phone.'); return; }
+  if (!confirm('Delete your cloud backup and all its earlier versions? The data on this phone stays. Automatic backup will make a new one the next time something changes, unless you delete your account.')) return;
+  try {
+    await deleteCloudBackup();
+    clearBackupState();
+    _renderBackupCard();
+    _pvStatus('Cloud backup deleted.');
+  } catch (err) { _pvStatus(err.message || "Couldn't connect. Try again."); }
+});
+document.getElementById('btn-pv-delete-account')?.addEventListener('click', async () => {
+  if (!cloudIdentity()) { _pvStatus('This phone isn’t linked to a Leaderboard cloud account.'); return; }
+  if (!confirm('Delete your Leaderboard cloud account? This removes your cloud backup, recovery email and codes, friend links and signed-in devices. It can’t be undone.')) return;
+  if (!confirm('Are you sure? Other phones will be signed out, and you won’t be able to recover this profile from the cloud.')) return;
+  try {
+    await deleteCloudAccount();
+    clearBackupState();
+    _setRecoveryInfo(null);
+    _setCloudMeInfo(null);
+    try { localStorage.setItem(CLOUD_OFF_KEY, '1'); } catch {}
+    _renderBackupCard();
+    if (confirm('Your cloud account is deleted. Also erase everything on this phone (profile, rounds, courses)? Choose Cancel to keep using Leaderboard here without cloud backup.')) {
+      try { localStorage.clear(); } catch {}
+      for (const name of ['leaderboard_local', 'lb-safety']) { try { indexedDB.deleteDatabase(name); } catch {} }
+      setTimeout(() => window.location.replace('/'), 300);
+      return;
+    }
+    _pvStatus('Cloud account deleted. This phone keeps its own data and no longer backs up.');
+  } catch (err) { _pvStatus(err.message || "Couldn't connect. Try again."); }
+});
 
 // ================================================================
 // TOURNAMENT MODE
@@ -2809,6 +3159,8 @@ async function boot() {
   const fromAlias   = params.get('from');
 
   // /f/CODE or ?f=CODE — friend invite link; keep it until a profile exists, then confirm
+  _linkRecovery = takeRecoveryParams();   // #recover= / #move= / #verify-email=, removed from the URL at once
+  _handleLinkRecovery();
   const linkInvite = inviteFromLocation();
   if (linkInvite) {
     if (linkInvite.code) setPendingInvite(linkInvite);
@@ -16374,7 +16726,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223l';
+const APP_BUILD = '20261223o';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Privacy notice · Leaderboard</title>
+  <meta name="theme-color" content="#06281b">
+  <link rel="icon" href="/icon.svg?v=2" type="image/svg+xml">
+  <style>
+    :root { --green: #067a45; --ink: #10231a; --muted: #5b6b62; --line: #d7e6dd; --tint: #eef6f1; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #fff; }
+    header { background: #06281b; color: #fff; padding: calc(18px + env(safe-area-inset-top, 0px)) 20px 18px; }
+    header a { color: #b8f36b; text-decoration: none; font-weight: 700; font-size: 14px; }
+    header h1 { margin: 6px 0 0; font-size: 24px; line-height: 1.25; }
+    header p { margin: 4px 0 0; color: #cfe3d7; font-size: 14px; }
+    main { max-width: 680px; margin: 0 auto; padding: 8px 20px 48px; }
+    h2 { font-size: 18px; margin: 28px 0 6px; }
+    p, li { color: var(--ink); }
+    ul { padding-left: 20px; margin: 6px 0; }
+    li { margin: 4px 0; }
+    .box { background: var(--tint); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 8px 0; }
+    th, td { text-align: left; vertical-align: top; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+    th { font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    small, .muted { color: var(--muted); }
+    a { color: var(--green); }
+  </style>
+</head>
+<body>
+<header>
+  <a href="/">‹ Back to Leaderboard</a>
+  <h1>Privacy notice</h1>
+  <p>Plain English. Last updated 23 December 2026.</p>
+</header>
+<main>
+
+<div class="box">
+  <b>In short:</b> Leaderboard works on your phone first. To back up your profile and let you recover it on a new phone, we keep a copy in Leaderboard cloud, which runs on Cloudflare in the EU. You never need a password, and email is optional. We never show your email to anyone, and we don’t sell or share your data.
+</div>
+
+<h2>Who runs Leaderboard</h2>
+<p>Leaderboard (ldrbd.app) is run by Steven Walgate in the UK, who is responsible for your data. Contact: <a href="mailto:CONTACT_EMAIL" id="contact-link">CONTACT_EMAIL</a>.</p>
+
+<h2>What we keep, and why</h2>
+<table>
+  <tr><th>What</th><th>Why</th><th>Where</th></tr>
+  <tr><td>Your name and handicap index</td><td>To show you to friends you add and in games you play</td><td>Your phone, and Leaderboard cloud</td></tr>
+  <tr><td>Friends you connect with</td><td>So your friends list follows you to a new phone</td><td>Your phone, and Leaderboard cloud</td></tr>
+  <tr><td>Your backup: profile, friends, courses, rounds, scores and settings</td><td>Automatic backup, and restore on a new phone</td><td>Leaderboard cloud (the current copy plus a few earlier versions)</td></tr>
+  <tr><td>Signed-in devices: a label such as “iPhone”, when each was added and last used</td><td>So you can see and sign out phones you no longer use</td><td>Leaderboard cloud</td></tr>
+  <tr><td>Recovery email, if you add one</td><td>Only to send you a one-time code to recover your profile</td><td>We don’t keep the address. We keep a scrambled fingerprint of it, so we can recognise it when you type it again, and a masked hint like s•••@w•••.net</td></tr>
+  <tr><td>Recovery codes, device keys and one-time codes</td><td>To prove it’s you on a new phone</td><td>Only as one-way hashes, which can’t be turned back into the code</td></tr>
+  <tr><td>Counters of recent attempts, linked to a scrambled form of your internet address</td><td>To slow down anyone guessing codes</td><td>Leaderboard cloud, for about an hour</td></tr>
+</table>
+<p>We don’t collect your location, contacts, adverts data or a password. We don’t use tracking cookies.</p>
+
+<h2>Who can see it</h2>
+<ul>
+  <li><b>Friends and other players</b> see your name and handicap index, only after you connect with them or play in the same game.</li>
+  <li><b>Your email is never shown</b> to friends, tournament entrants, organisers or anyone viewing a leaderboard.</li>
+  <li><b>Your backup</b> can only be read by your own signed-in devices.</li>
+  <li><b>Shared games and live leaderboards</b> show the names and scores of the players in that game to anyone with its code or link.</li>
+</ul>
+
+<h2>Who processes it for us</h2>
+<ul>
+  <li><b>Cloudflare</b> stores Leaderboard cloud data in its EU jurisdiction and runs the service that answers the app. Cloudflare encrypts stored data.</li>
+  <li><b>Resend</b> sends recovery and confirmation emails, from its EU (Ireland) region. It sees the address you asked us to email and the email itself, and nothing else.</li>
+  <li>Some older features (shared game codes, live scores and the older friend codes) are kept in Cloudflare’s global key-value storage, which isn’t limited to the EU. They hold names, handicaps and scores for those games.</li>
+  <li><b>Vercel</b> hosts the app’s web pages. Recovery links keep their codes after a # so they aren’t sent to Vercel.</li>
+</ul>
+<p>Our legal basis is that we need this data to give you the backup, recovery and game features you choose to use.</p>
+
+<h2>How long we keep it</h2>
+<ul>
+  <li><b>Cloud backup:</b> the latest version, plus the newest 5 earlier versions and the last version from each of the past 7 days. Older versions are deleted automatically.</li>
+  <li><b>One-time codes:</b> sign-in codes last 15 minutes, move codes 10 minutes, email confirmation links 24 hours. Each works once.</li>
+  <li><b>Everything else:</b> until you delete it, or delete your account.</li>
+  <li><b>Cloudflare’s safety history:</b> Cloudflare keeps a rolling point-in-time history of the database so it can be restored after a fault. After you delete something, it can stay in that history for up to 30 days (7 on the free plan) before it is gone for good. We only use that history to recover from a fault.</li>
+</ul>
+
+<h2>Your choices and rights</h2>
+<p>In the app, go to <b>Profile → Your data and privacy</b>, or <b>Profile → Backup</b>:</p>
+<ul>
+  <li><b>Download my data:</b> everything Leaderboard cloud holds about you, plus the data on your phone.</li>
+  <li><b>Recovery email:</b> add it, change it or remove it.</li>
+  <li><b>Signed-in devices:</b> sign out any phone or browser.</li>
+  <li><b>Delete my cloud backup:</b> removes the backup and every earlier version.</li>
+  <li><b>Delete my Leaderboard account:</b> removes your backup, recovery methods, friend links and devices from Leaderboard cloud. You can also erase the data on your phone.</li>
+</ul>
+<p>Under UK data protection law (UK GDPR) you can also ask us to correct your data, or object to how we use it. Contact us at the address above. If you’re not happy with our answer, you can complain to the Information Commissioner’s Office (ico.org.uk).</p>
+
+<h2>Security</h2>
+<ul>
+  <li>Everything travels over HTTPS.</li>
+  <li>Each phone has its own key, which you can sign out. We store only a hash of it.</li>
+  <li>Recovery, sign-in and move codes are random, single use and short-lived. Guessing is rate-limited.</li>
+  <li>We never log email addresses, codes, keys or backup contents.</li>
+  <li>If you set up no recovery method and lose your phone, we can’t release your backup based on a name or handicap, because anyone could type those.</li>
+</ul>
+
+<h2>Children</h2>
+<p>Leaderboard isn’t aimed at children under 13.</p>
+
+<h2>Changes</h2>
+<p>If this notice changes in a way that matters, we’ll say so in the app.</p>
+
+<p class="muted"><small>Leaderboard · ldrbd.app</small></p>
+</main>
+</body>
+</html>

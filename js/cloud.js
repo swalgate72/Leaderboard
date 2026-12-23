@@ -74,9 +74,20 @@ async function cloudFetch(path, { method = 'GET', body = null, auth = true, time
     const e = j?.error ?? {};
     // Token no longer accepted (device revoked). Keep the identity so its backup isn't
     // orphaned by a silently created new player; the app offers recovery instead.
-    if (res.status === 401 && auth && id) saveIdentity({ ...id, rejectedAt: new Date().toISOString() });
+    if (res.status === 401 && auth && id) {
+      if (e.reason === 'unknown_device') {
+        // The cloud has never seen this token (for example after the database moved). Nothing can
+        // be orphaned, so drop it: the app links this phone again and uploads its data as a new backup.
+        forgetCloudIdentity();
+        try { localStorage.removeItem('lb-cloud-backup'); localStorage.removeItem('lb-cloud-recovery'); } catch {}
+        try { window.dispatchEvent(new CustomEvent('lb-cloud-relink')); } catch {}
+      } else {
+        saveIdentity({ ...id, rejectedAt: new Date().toISOString() });
+      }
+    }
     const err = new CloudError(e.code || `http_${res.status}`, e.message || `Request failed (${res.status})`, res.status);
     if (e.current !== undefined) err.current = e.current;
+    if (e.reason) err.reason = e.reason;
     throw err;
   }
   if (id?.rejectedAt && auth) { const { rejectedAt, ...rest } = id; saveIdentity(rest); }
@@ -279,4 +290,80 @@ export async function redeemRecoveryCode(code) {
   const d = await cloudFetch('/recovery/code/redeem', { method: 'POST', auth: false, body: { code, deviceLabel: deviceLabel() } });
   adoptCloudIdentity(d);
   return d;
+}
+
+// ── Recovery and privacy (Phase 3) ───────────────────────────────
+
+export function cloudHealth() {
+  return cloudFetch('/health', { auth: false, timeoutMs: 6000 });
+}
+
+export function revokeCloudDevice(deviceId) {
+  return cloudFetch('/me/devices/' + encodeURIComponent(deviceId), { method: 'DELETE', auth: 'required' });
+}
+
+export function addRecoveryEmail(email) {
+  return cloudFetch('/me/recovery-email', { method: 'POST', auth: 'required', body: { email } });
+}
+
+export function removeRecoveryEmail() {
+  return cloudFetch('/me/recovery-email', { method: 'DELETE', auth: 'required' });
+}
+
+/** Confirm a recovery email from the link. Works in any browser: the token is the proof. */
+export function verifyRecoveryEmail(token) {
+  return cloudFetch('/recovery-email/verify', { method: 'POST', auth: false, body: { token } });
+}
+
+/** Ask for a sign-in code by email. The answer is the same whether or not the address is set up. */
+export function startEmailRecovery(email) {
+  return cloudFetch('/recovery/email/start', { method: 'POST', auth: false, body: { email } });
+}
+
+export async function redeemEmailRecovery(code) {
+  const d = await cloudFetch('/recovery/email/redeem', { method: 'POST', auth: false, body: { code, deviceLabel: deviceLabel() } });
+  adoptCloudIdentity(d);
+  return d;
+}
+
+/** Old phone: a 10-minute single-use move code for a new phone. Contains no token or data. */
+export function createTransferCode() {
+  return cloudFetch('/me/transfer', { method: 'POST', auth: 'required' });
+}
+
+export async function redeemTransferCode(code) {
+  const d = await cloudFetch('/transfer/redeem', { method: 'POST', auth: false, body: { code, deviceLabel: deviceLabel() } });
+  adoptCloudIdentity(d);
+  return d;
+}
+
+export function exportCloudAccount() {
+  return cloudFetch('/me/export', { auth: 'required' });
+}
+
+export async function deleteCloudAccount() {
+  const d = await cloudFetch('/me', { method: 'DELETE', auth: 'required', body: { confirm: 'DELETE' } });
+  forgetCloudIdentity();
+  return d;
+}
+
+/**
+ * Read a one-time code from the link (#recover=, #move=, #verify-email=, or the
+ * same as ?query) and remove it from the address bar and history straight away.
+ * Links use the # form so the code never reaches a web server's logs.
+ */
+export function takeRecoveryParams(loc = window.location) {
+  const q = new URLSearchParams(loc.search);
+  const h = new URLSearchParams(loc.hash.replace(/^#/, ''));
+  const out = {};
+  for (const [k, name] of [['recover', 'recover'], ['move', 'move'], ['verify-email', 'verifyEmail']]) {
+    for (const p of [h, q]) if (p.has(k)) { out[name] = out[name] ?? p.get(k); p.delete(k); }
+  }
+  if (Object.keys(out).length) {
+    try {
+      const qs = q.toString(), hs = h.toString();
+      history.replaceState(history.state, '', loc.pathname + (qs ? '?' + qs : '') + (hs ? '#' + hs : ''));
+    } catch {}
+  }
+  return out;
 }

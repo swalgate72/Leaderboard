@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261223l">
+  <link rel="stylesheet" href="styles.css?v=20261223o">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -1033,11 +1033,33 @@
         <button class="btn btn-outline btn-full" id="btn-cb-now" type="button">Back up now</button>
         <button class="btn btn-outline btn-full" id="btn-cb-restore" type="button">Restore from cloud</button>
       </div>
+      <div class="cb-sub">Recover on a new phone</div>
+      <div class="cb-recovery" id="cb-row-email" style="display:none;">
+        <div><b>Recovery email</b><small id="cb-email-state">Optional. We email you a one-time code. Never shown to friends or other players.</small></div>
+        <button class="btn btn-outline" id="btn-cb-email" type="button">Add</button>
+      </div>
       <div class="cb-recovery">
         <div><b>Recovery code</b><small id="cb-recovery-state">Lets you bring everything back on a new phone.</small></div>
         <button class="btn btn-outline" id="btn-cb-recovery" type="button">Create</button>
       </div>
+      <div class="cb-recovery">
+        <div><b>Moving to a new phone?</b><small>Show a one-time code on this phone to scan or type on the new one.</small></div>
+        <button class="btn btn-outline" id="btn-cb-move" type="button">Show code</button>
+      </div>
+      <div class="cb-recovery">
+        <div><b>Signed-in devices</b><small id="cb-devices-state">Phones and browsers that can use your profile.</small></div>
+        <button class="btn btn-outline" id="btn-cb-devices" type="button">Manage</button>
+      </div>
     </div>
+
+    <details class="card cb-advanced" id="cb-privacy">
+      <summary>Your data and privacy</summary>
+      <p class="card-text">Leaderboard keeps the minimum needed to back up and recover your profile. Read the <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a>.</p>
+      <button class="btn btn-outline btn-full" id="btn-pv-export" type="button" style="margin-bottom:9px;">Download my data</button>
+      <button class="btn btn-outline btn-full" id="btn-pv-delete-backup" type="button" style="margin-bottom:9px;">Delete my cloud backup</button>
+      <button class="btn btn-outline btn-full cb-danger" id="btn-pv-delete-account" type="button">Delete my Leaderboard account</button>
+      <div id="pv-status" class="cb-msg" role="status" aria-live="polite"></div>
+    </details>
 
     <details class="card cb-advanced" id="cb-advanced">
       <summary>Advanced: backup file</summary>
@@ -1661,7 +1683,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261223l"></script>
+<script type="module" src="js/app.js?v=20261223o"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -3019,10 +3041,18 @@
     </div>
     <div style="padding:0 1rem 1.25rem;">
       <div id="cr-step-code">
-        <p class="card-text">Enter the recovery code you saved when you set up your profile.</p>
-        <input id="cr-code" class="cr-code" autocomplete="off" autocapitalize="characters" spellcheck="false"
-          placeholder="ABCD-EFGH-JKMN-PQRS" aria-label="Recovery code" maxlength="24">
+        <div id="cr-email-block" style="display:none;">
+          <p class="card-text"><b>Set up a recovery email?</b> Enter it and we’ll email you a one-time code.</p>
+          <input id="cr-email" class="cr-email" type="email" autocomplete="email" spellcheck="false"
+            placeholder="you@example.com" aria-label="Recovery email">
+          <button class="btn btn-outline btn-full" id="btn-cr-email" type="button" style="margin-top:8px;">Email me a code</button>
+          <div class="cr-or">then enter the code below, or</div>
+        </div>
+        <p class="card-text" id="cr-code-intro">Enter your recovery code, or the move code shown on your old phone.</p>
+        <input id="cr-code" class="cr-code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"
+          placeholder="ABCD-EFGH-JKMN-PQRS" aria-label="Recovery, email or move code" maxlength="24">
         <button class="btn btn-primary btn-full" id="btn-cr-redeem" type="button" style="margin-top:10px;">Continue</button>
+        <p class="cr-none">No recovery set up and your old phone is lost? Leaderboard can’t release a backup based on a name or handicap, because anyone could type those. You can start a new profile instead.</p>
         <button class="btn btn-ghost btn-full" id="btn-cr-file" type="button" style="margin-top:6px;font-size:0.85rem;">I have a backup file instead</button>
       </div>
       <div id="cr-step-confirm" style="display:none;">
@@ -3049,6 +3079,72 @@
       <button class="btn btn-outline btn-full" id="btn-rc-copy" type="button">Copy code</button>
       <button class="btn btn-primary btn-full" id="btn-rc-done" type="button" style="margin-top:8px;">I’ve saved it</button>
       <div id="rc-status" class="cb-msg" role="status"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ RECOVERY EMAIL SHEET ══ -->
+<div id="modal-recovery-email" class="modal-overlay cb-modal" role="dialog" aria-modal="true" aria-labelledby="re-title">
+  <div class="modal-box" style="max-width:360px;width:92%;">
+    <div class="modal-header" style="justify-content:space-between;">
+      <span class="modal-title" id="re-title">Recovery email</span>
+      <button class="btn btn-ghost" id="btn-re-close" style="font-size:1.2rem;" aria-label="Close">✕</button>
+    </div>
+    <div style="padding:0 1rem 1.25rem;">
+      <p class="card-text" id="re-intro">If you lose this phone, we can email you a one-time code to bring your profile back. We only use it for that. It’s never shown to friends, other players or tournament organisers, and we don’t keep the address itself, only a scrambled fingerprint of it.</p>
+      <input id="re-email" class="cr-email" type="email" autocomplete="email" spellcheck="false" placeholder="you@example.com" aria-label="Email address">
+      <button class="btn btn-primary btn-full" id="btn-re-send" type="button" style="margin-top:10px;">Send confirmation link</button>
+      <button class="btn btn-ghost btn-full" id="btn-re-remove" type="button" style="margin-top:6px;display:none;">Remove recovery email</button>
+      <div id="re-status" class="cb-msg" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ DEVICES SHEET ══ -->
+<div id="modal-devices" class="modal-overlay cb-modal" role="dialog" aria-modal="true" aria-labelledby="dv-title">
+  <div class="modal-box" style="max-width:360px;width:92%;">
+    <div class="modal-header" style="justify-content:space-between;">
+      <span class="modal-title" id="dv-title">Signed-in devices</span>
+      <button class="btn btn-ghost" id="btn-dv-close" style="font-size:1.2rem;" aria-label="Close">✕</button>
+    </div>
+    <div style="padding:0 1rem 1.25rem;">
+      <p class="card-text" id="dv-intro">Sign out any phone or browser you no longer use. It loses access to your cloud backup straight away. Its own copy of your data stays on it.</p>
+      <div id="dv-list" class="dv-list"></div>
+      <button class="btn btn-primary btn-full" id="btn-dv-done" type="button" style="margin-top:10px;">Done</button>
+      <div id="dv-status" class="cb-msg" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MOVE TO A NEW PHONE ══ -->
+<div id="modal-move" class="modal-overlay cb-modal" role="dialog" aria-modal="true" aria-labelledby="mv-title">
+  <div class="modal-box" style="max-width:360px;width:92%;text-align:center;">
+    <div class="modal-header" style="justify-content:space-between;">
+      <span class="modal-title" id="mv-title">Move to a new phone</span>
+      <button class="btn btn-ghost" id="btn-mv-close" style="font-size:1.2rem;" aria-label="Close">✕</button>
+    </div>
+    <div style="padding:0 1rem 1.25rem;">
+      <p class="card-text">On the new phone, open Leaderboard and tap <b>Log into Profile</b>, then type this code. Or scan it with the new phone’s camera.</p>
+      <div id="mv-qr" class="mv-qr" aria-label="Move code QR">…</div>
+      <div id="mv-code" class="rc-code">·····-·····</div>
+      <div id="mv-expiry" class="cb-msg"></div>
+      <button class="btn btn-primary btn-full" id="btn-mv-done" type="button">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ PROTECT YOUR PROFILE — shown once after the first cloud backup ══ -->
+<div id="modal-recovery-setup" class="modal-overlay cb-modal" role="dialog" aria-modal="true" aria-labelledby="rs-title">
+  <div class="modal-box" style="max-width:360px;width:92%;">
+    <div class="modal-header" style="justify-content:space-between;">
+      <span class="modal-title" id="rs-title">Your profile is backed up</span>
+      <button class="btn btn-ghost" id="btn-rs-close" style="font-size:1.2rem;" aria-label="Close">✕</button>
+    </div>
+    <div style="padding:0 1rem 1.25rem;">
+      <p class="card-text">Add a way to get it back if you lose or replace this phone. Without one, a lost phone means a lost profile: we can’t hand a backup over based on a name.</p>
+      <button class="btn btn-primary btn-full" id="btn-rs-email" type="button" style="display:none;margin-bottom:8px;">Add a recovery email</button>
+      <button class="btn btn-outline btn-full" id="btn-rs-code" type="button">Save a recovery code</button>
+      <button class="btn btn-ghost btn-full" id="btn-rs-later" type="button" style="margin-top:6px;">Not now</button>
     </div>
   </div>
 </div>

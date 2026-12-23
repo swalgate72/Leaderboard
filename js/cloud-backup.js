@@ -17,7 +17,7 @@
 // app's single local.js instance.
 // ================================================================
 
-import { cloudIdentity, getBackupMeta, putBackup, downloadBackup } from './cloud.js?v=20261223k';
+import { cloudIdentity, getBackupMeta, putBackup, downloadBackup } from './cloud.js?v=20261223o';
 
 const STATE_KEY     = 'lb-cloud-backup';
 const DEBOUNCE_MS   = 15 * 1000;       // wait after the last change
@@ -152,7 +152,11 @@ export function backupNow({ manual = false, force = false } = {}) {
       });
     } catch (e) {
       if (e.code === 'backup_conflict') return setState({ status: 'conflict', conflict: e.current ?? null, error: null });
-      if (e.code === 'unauthorised')    return setState({ status: 'signed_out', error: e.message });
+      if (e.code === 'unauthorised') {
+        if (cloudIdentity()) return setState({ status: 'signed_out', error: e.message });
+        clearBackupState();                       // unknown device: the app links again and re-uploads
+        return setState({ status: 'no_identity' });
+      }
       if (e.code === 'offline')         { scheduleRetry(); return setState({ status: 'offline', error: null, dirtyAt: st.dirtyAt ?? new Date().toISOString() }); }
       scheduleRetry();
       return setState({ status: 'failed', error: e.message || String(e) });

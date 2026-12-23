@@ -46,3 +46,28 @@ nothing is lost, because local data is never changed by a backup.
 What each player's backup costs: one row in `backups`, up to about a dozen rows in
 `backup_versions` (newest 5 plus the last one of each of the past 7 days), and their chunks.
 A typical backup is a few KB gzipped. The D1 free plan allows 500 MB per database.
+
+# Phase 3 — recovery email, device moves, privacy, and the move to an EU database
+
+Already done: the Resend account, its DNS records for `mail.ldrbd.app`, and the three Worker values
+`RESEND_API_KEY`, `EMAIL_HASH_KEY` (secrets) and `EMAIL_FROM` (text). Never change `EMAIL_HASH_KEY`:
+recovery emails are recognised by it.
+
+Do steps 1 to 5 in one go, then merge the PR straight away. Phones that were linked to the old database
+link again by themselves and upload their data as a new first backup. Nothing on any phone is lost.
+
+1. **Create the EU database.** Storage & Databases → D1 SQL Database → Create.
+   Name `leaderboard-eu`. Under **Data location**, choose **Specify jurisdiction** → **EU**. Create.
+   (Cloudflare only lets you choose this when a database is created.)
+2. **Create the tables.** Open `leaderboard-eu` → Console. Paste and run each file in turn:
+   `cloudflare/migrations/0001_identity_invites.sql`, then `0002_cloud_backup.sql`, then `0003_recovery_security.sql`.
+   Check: `SELECT version, name FROM schema_migrations;` lists 1, 2 and 3.
+3. **Point the Worker at it.** Workers & Pages → `leaderboardsync` → Settings → Bindings.
+   Remove the D1 binding `DB` (the one for `leaderboard`). Add → D1 database → variable name `DB`,
+   database `leaderboard-eu`. Save. Leave the KV bindings alone.
+4. **Update the Worker code.** Edit code → replace everything with `cloudflare-worker.js` from this branch → Deploy.
+5. **Check it.** `https://leaderboardsync.sw-77d.workers.dev/api/health` should show
+   `{"ok":true,"data":{"db":true,"email":true}}`. `email:false` means one of the three email values is missing.
+
+Then merge the PR. A week later, once everything works, delete the old `leaderboard` database
+(it only holds the first test players and your own first link).

@@ -50,6 +50,21 @@
 //   POST   /api/recovery/code/create   — new recovery code, shown once    (Bearer token)
 //   POST   /api/recovery/code/redeem   — { code } → new device token + a fresh code
 //
+// Phase 3 (recovery email, device moves, privacy; schema in cloudflare/migrations/0003_recovery_security.sql):
+//   Secrets: RESEND_API_KEY, EMAIL_HASH_KEY; text variable EMAIL_FROM. Without them email features are off.
+//   GET    /api/health                 — { db, email }
+//   DELETE /api/me                     — delete this player's cloud account (Bearer token)
+//   GET    /api/me/export              — everything the cloud holds about this player (Bearer token)
+//   DELETE /api/me/devices/:id         — sign a device out (own devices only) (Bearer token)
+//   POST   /api/me/recovery-email      — { email } → sends a confirmation link (Bearer token)
+//   DELETE /api/me/recovery-email      — remove the recovery email (Bearer token)
+//   POST   /api/recovery-email/verify  — { token } from the confirmation link
+//   POST   /api/recovery/email/start   — { email } → always the same answer; emails a sign-in code if set up
+//   POST   /api/recovery/email/redeem  — { code } → new device token for the existing player
+//   POST   /api/me/transfer            — short-lived single-use move code for a new phone (Bearer token)
+//   POST   /api/transfer/redeem        — { code } → new device token
+// No email address, token or code is ever stored or logged in usable form.
+//
 // Admin routes require the header: X-Admin-Key: <ADMIN_SECRET env var>
 // ================================================================
 
@@ -1597,11 +1612,12 @@ async function authenticate(request, env, ctx) {
   if (!m) return null;
   const hash = await sha256Hex(m[1]);
   const row = await env.DB.prepare(
-    `SELECT d.id AS device_id, d.last_seen_at, p.id, p.display_name, p.handicap_index, p.status, p.created_at
+    `SELECT d.id AS device_id, d.last_seen_at, d.revoked_at, p.id, p.display_name, p.handicap_index, p.status, p.created_at
        FROM devices d JOIN players p ON p.id = d.player_id
-      WHERE d.token_hash = ? AND d.revoked_at IS NULL AND p.status = 'active'`
+      WHERE d.token_hash = ?`
   ).bind(hash).first();
-  if (!row) return null;
+  if (!row) return { failed: 'unknown_device' };
+  if (row.revoked_at || row.status !== 'active') return { failed: 'device_revoked' };
   // Touch last_seen_at at most once an hour, off the response path.
   const last = row.last_seen_at ? Date.parse(row.last_seen_at) : 0;
   if (Date.now() - last > 3600 * 1000) {
@@ -1626,11 +1642,22 @@ async function handleApi(request, env, ctx, url, path, method) {
   const parts = path.split('/').filter(Boolean); // ['api', ...]
   const seg = parts.slice(1);
 
-  if (method === 'GET' && seg[0] === 'health') return apiOk({ db: true });
+  if (method === 'GET' && seg[0] === 'health') return apiOk({ db: true, email: emailConfigured(env) });
 
   if (seg[0] === 'players' && seg.length === 1 && method === 'POST') return apiCreatePlayer(request, env);
   if (seg[0] === 'recovery' && seg[1] === 'code' && seg[2] === 'redeem' && seg.length === 3 && method === 'POST') {
     return apiRedeemRecoveryCode(request, env);
+  }
+
+  if (seg[0] === 'recovery' && seg[1] === 'email' && seg.length === 3 && method === 'POST') {
+    if (seg[2] === 'start')  return apiStartEmailRecovery(request, env, ctx);
+    if (seg[2] === 'redeem') return apiRedeemEmailRecovery(request, env);
+  }
+  if (seg[0] === 'recovery-email' && seg[1] === 'verify' && seg.length === 2 && method === 'POST') {
+    return apiVerifyRecoveryEmail(request, env);
+  }
+  if (seg[0] === 'transfer' && seg[1] === 'redeem' && seg.length === 2 && method === 'POST') {
+    return apiRedeemTransfer(request, env);
   }
 
   if (seg[0] === 'invites' && seg.length === 2 && seg[1] !== 'friend' && method === 'GET') {
@@ -1639,12 +1666,26 @@ async function handleApi(request, env, ctx, url, path, method) {
 
   // Everything below needs a device token.
   const auth = await authenticate(request, env, ctx);
-  if (!auth) return apiErr('unauthorised', 'This device is not signed in.', 401);
+  if (!auth || auth.failed) {
+    // unknown_device: this token was never issued by this database (for example after the
+    // database moved), so the app may safely link again. device_revoked: signed out on purpose.
+    const reason = auth?.failed ?? 'no_token';
+    return apiErr('unauthorised', reason === 'device_revoked'
+      ? 'This device was signed out of Leaderboard cloud.' : 'This device is not signed in.', 401, { reason });
+  }
 
   if (seg[0] === 'me' && seg.length === 1) {
-    if (method === 'GET')   return apiGetMe(env, auth);
-    if (method === 'PATCH') return apiPatchMe(request, env, auth);
+    if (method === 'GET')    return apiGetMe(env, auth);
+    if (method === 'PATCH')  return apiPatchMe(request, env, auth);
+    if (method === 'DELETE') return apiDeleteAccount(request, env, auth);
   }
+  if (seg[0] === 'me' && seg[1] === 'export' && seg.length === 2 && method === 'GET') return apiExportAccount(env, auth);
+  if (seg[0] === 'me' && seg[1] === 'devices' && seg.length === 3 && method === 'DELETE') return apiRevokeDevice(env, auth, seg[2]);
+  if (seg[0] === 'me' && seg[1] === 'recovery-email' && seg.length === 2) {
+    if (method === 'POST')   return apiAddRecoveryEmail(request, env, ctx, auth);
+    if (method === 'DELETE') return apiRemoveRecoveryEmail(env, auth);
+  }
+  if (seg[0] === 'me' && seg[1] === 'transfer' && seg.length === 2 && method === 'POST') return apiCreateTransfer(env, auth);
   if (seg[0] === 'me' && seg[1] === 'backup') {
     if (seg.length === 2 && method === 'GET')    return apiBackupMeta(env, auth);
     if (seg.length === 2 && method === 'PUT')    return apiBackupUpload(request, env, auth);
@@ -1713,9 +1754,13 @@ async function apiGetMe(env, auth) {
     `SELECT created_at FROM recovery_identities
       WHERE player_id = ? AND type = 'recovery_code' AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1`
   ).bind(auth.player.id).first().catch(() => null);
+  const em = await env.DB.prepare('SELECT hint, verified_at FROM recovery_emails WHERE player_id = ?')
+    .bind(auth.player.id).first().catch(() => null);
   return apiOk({
     player: publicPlayer(auth.player),
     recoveryCode: rec ? { createdAt: rec.created_at } : null,
+    recoveryEmail: em ? { hint: em.hint, verifiedAt: em.verified_at } : null,
+    emailAvailable: emailConfigured(env),
     deviceId: auth.deviceId,
     devices: results.map(d => ({
       id: d.id, label: d.label, createdAt: d.created_at, lastSeenAt: d.last_seen_at,
@@ -1826,7 +1871,8 @@ async function apiResolveInvite(request, env, ctx, rawCode) {
   // Used codes are not "guesses": the person may simply be re-opening their own link.
   if (problem && (!inv || inv.status !== 'used')) await rateLimit(env, rlKey, 20, 600);
 
-  const auth = await authenticate(request, env, ctx);
+  const authRes = await authenticate(request, env, ctx);
+  const auth = authRes && !authRes.failed ? authRes : null;
 
   // Re-opening a friend link you already accepted: show it as connected, not as an error.
   if (inv && inv.type === 'friend' && inv.status === 'used' && auth && inv.used_by_player_id === auth.player.id) {
@@ -2258,14 +2304,341 @@ async function apiRedeemRecoveryCode(request, env) {
   ).bind(ts, ts, row.id).run();
   if (!used.meta?.changes) return generic();
 
+  const d = await issueRecoveredDevice(env, row.player_id, body.deviceLabel);
+  const fresh = await issueRecoveryCode(env, row.player_id);
+  return apiOk({ ...d, recoveryCode: fresh, method: 'recovery_code' });
+}
+
+// ================================================================
+// PHASE 3 API — recovery email, device moves, devices, privacy
+//
+// Email: the Worker never stores an address. A recovery email is kept
+// as HMAC-SHA-256(lower-cased address, EMAIL_HASH_KEY) plus a masked
+// hint for display (s•••@w•••.net). Sign-in emails are sent to the
+// address the person types on the new phone, and only if its HMAC
+// matches a confirmed recovery email. Responses never reveal whether an
+// address is registered.
+//
+// Links and codes (magic_links): random, single use, short-lived, and
+// stored only as SHA-256. Any successful recovery revokes the player's
+// other open links. Nothing here logs an address, token, code or body.
+// ================================================================
+
+const LINK_TTL = {
+  verify_email: 24 * 3600 * 1000,
+  recover:      15 * 60 * 1000,
+  transfer:     10 * 60 * 1000,
+};
+const EMAIL_CODE_LEN    = 12;   // 31^12 ≈ 2^59, typed as XXXX-XXXX-XXXX
+const TRANSFER_CODE_LEN = 10;   // 31^10 ≈ 2^49, lives 10 minutes, typed as XXXXX-XXXXX
+
+function emailConfigured(env) {
+  return !!(env.RESEND_API_KEY && env.EMAIL_HASH_KEY && env.EMAIL_FROM);
+}
+
+function randomCode(len) {
+  let out = '';
+  while (out.length < len) {
+    const buf = new Uint8Array(32);
+    crypto.getRandomValues(buf);
+    for (const b of buf) {
+      if (b >= 248) continue;
+      out += INVITE_ALPHABET[b % 31];
+      if (out.length === len) break;
+    }
+  }
+  return out;
+}
+
+function normaliseCode(raw, len) {
+  const c = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (c.length !== len) return null;
+  for (const ch of c) if (!INVITE_ALPHABET.includes(ch)) return null;
+  return c;
+}
+
+const groupCode = (c, n) => c.match(new RegExp(`.{1,${n}}`, 'g')).join('-');
+const linkHash = token => sha256Hex('lb-link:' + token);
+
+/** Lower-case, trim. Returns null unless it looks like an email address. */
+function cleanEmail(v) {
+  if (typeof v !== 'string') return null;
+  const e = v.trim().toLowerCase();
+  if (e.length < 6 || e.length > 254) return null;
+  if (!/^[^\s@<>()\[\]\\,;:"]+@[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?)+$/.test(e)) return null;
+  return e;
+}
+
+function emailHint(e) {
+  const [user, domain] = e.split('@');
+  const dot = domain.lastIndexOf('.');
+  const host = domain.slice(0, dot), tld = domain.slice(dot);
+  return `${user[0]}•••@${host[0]}•••${tld}`;
+}
+
+async function emailHash(env, email) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.EMAIL_HASH_KEY),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('lb-email:' + email));
+  return Array.from(new Uint8Array(sig), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Send through Resend. Returns true on success. Never logs the address or body. */
+async function sendEmail(env, { to, subject, text }) {
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text }),
+    });
+    if (!res.ok) console.error('[email] send failed', res.status);
+    return res.ok;
+  } catch {
+    console.error('[email] send failed: network');
+    return false;
+  }
+}
+
+async function createLink(env, { purpose, playerId, token, emailHash: eh = null, hint = null }) {
+  const ts = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO magic_links (id, token_hash, purpose, player_id, email_hash, hint, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(crypto.randomUUID(), await linkHash(token), purpose, playerId, eh, hint,
+         new Date(ts).toISOString(), new Date(ts + LINK_TTL[purpose]).toISOString()).run();
+}
+
+/** Mark a link used, once. Returns its row, or null if missing/expired/used/revoked. */
+async function consumeLink(env, purpose, token) {
+  const row = await env.DB.prepare(
+    `SELECT l.* FROM magic_links l JOIN players p ON p.id = l.player_id
+      WHERE l.token_hash = ? AND l.purpose = ? AND l.used_at IS NULL AND l.revoked_at IS NULL
+        AND l.expires_at > ? AND p.status = 'active'`
+  ).bind(await linkHash(token), purpose, nowIso()).first();
+  if (!row) return null;
+  const r = await env.DB.prepare('UPDATE magic_links SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL')
+    .bind(nowIso(), row.id).run();
+  return r.meta?.changes ? row : null;
+}
+
+function revokeLinksStatement(env, playerId, purposes) {
+  const marks = purposes.map(() => '?').join(', ');
+  return env.DB.prepare(
+    `UPDATE magic_links SET revoked_at = ? WHERE player_id = ? AND purpose IN (${marks}) AND used_at IS NULL AND revoked_at IS NULL`
+  ).bind(nowIso(), playerId, ...purposes);
+}
+
+/** New device for an existing player after any successful recovery. Revokes open sign-in and move links. */
+async function issueRecoveredDevice(env, playerId, rawLabel) {
   const deviceId = crypto.randomUUID();
   const token = newDeviceToken();
-  const label = typeof body.deviceLabel === 'string' ? body.deviceLabel.slice(0, 40) : null;
-  await env.DB.prepare(
-    `INSERT INTO devices (id, player_id, token_hash, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`
-  ).bind(deviceId, row.player_id, await sha256Hex(token), label, ts, ts).run();
+  const label = typeof rawLabel === 'string' ? rawLabel.slice(0, 40) : null;
+  const ts = nowIso();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO devices (id, player_id, token_hash, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(deviceId, playerId, await sha256Hex(token), label, ts, ts),
+    revokeLinksStatement(env, playerId, ['recover', 'transfer']),
+  ]);
   const player = await env.DB.prepare('SELECT id, display_name, handicap_index FROM players WHERE id = ?')
-    .bind(row.player_id).first();
-  const fresh = await issueRecoveryCode(env, row.player_id);
-  return apiOk({ player: publicPlayer(player), deviceId, deviceToken: token, recoveryCode: fresh });
+    .bind(playerId).first();
+  return { player: publicPlayer(player), deviceId, deviceToken: token };
+}
+
+// ── Recovery email: add / confirm / remove ──────────────────────
+async function apiAddRecoveryEmail(request, env, ctx, auth) {
+  if (!emailConfigured(env)) return apiErr('email_unavailable', 'Recovery email isn’t available yet.', 503);
+  if (!(await rateLimit(env, 'email_add:' + auth.player.id, 5, 86400))) return tooMany();
+  const { body, tooLarge } = await readJson(request);
+  if (tooLarge) return apiErr('payload_too_large', 'Request too large.', 413);
+  const email = cleanEmail(body?.email);
+  if (!email) return apiErr('invalid_email', 'Please enter a valid email address.', 422);
+  const eh = await emailHash(env, email);
+  const hint = emailHint(email);
+  const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.batch([revokeLinksStatement(env, auth.player.id, ['verify_email'])]);
+  await createLink(env, { purpose: 'verify_email', playerId: auth.player.id, token, emailHash: eh, hint });
+  const link = `${APP_ORIGIN}/#verify-email=${token}`;
+  const ok = await sendEmail(env, {
+    to: email,
+    subject: 'Confirm your Leaderboard recovery email',
+    text: `Hi ${auth.player.display_name},\n\nTap this link to use this address to recover your Leaderboard profile on a new phone:\n\n${link}\n\nThe link works once and expires in 24 hours. If you didn't ask for this, ignore this email and nothing will change.\n\nLeaderboard`,
+  });
+  if (!ok) return apiErr('email_failed', "Couldn't send the email. Please try again later.", 502);
+  return apiOk({ sent: true, hint, expiresInHours: 24 });
+}
+
+async function apiVerifyRecoveryEmail(request, env) {
+  if (!emailConfigured(env)) return apiErr('email_unavailable', 'Recovery email isn’t available yet.', 503);
+  const ipKey = 'email_verify:' + (await clientKey(request));
+  if (!(await rateLimit(env, ipKey, 20, 3600, { peek: true }))) return tooMany();
+  const { body } = await readJson(request);
+  const token = typeof body?.token === 'string' && /^[A-Za-z0-9_\-]{32,64}$/.test(body.token) ? body.token : null;
+  const fail = () => apiErr('link_invalid', 'This link has expired or was already used. Add the email again from Profile.', 400);
+  if (!token) { await rateLimit(env, ipKey, 20, 3600); return fail(); }
+  const row = await consumeLink(env, 'verify_email', token);
+  if (!row) { await rateLimit(env, ipKey, 20, 3600); return fail(); }
+  const taken = await env.DB.prepare('SELECT player_id FROM recovery_emails WHERE email_hash = ?').bind(row.email_hash).first();
+  if (taken && taken.player_id !== row.player_id) {
+    return apiErr('email_in_use', 'That email is already used to recover another profile. Use a different address.', 409);
+  }
+  const ts = nowIso();
+  await env.DB.prepare(
+    `INSERT INTO recovery_emails (player_id, email_hash, hint, created_at, verified_at) VALUES (?1, ?2, ?3, ?4, ?4)
+     ON CONFLICT(player_id) DO UPDATE SET email_hash = ?2, hint = ?3, verified_at = ?4`
+  ).bind(row.player_id, row.email_hash, row.hint, ts).run();
+  // A changed address must not leave sign-in links for the old one working.
+  await env.DB.batch([revokeLinksStatement(env, row.player_id, ['recover'])]);
+  return apiOk({ verified: true, hint: row.hint });
+}
+
+async function apiRemoveRecoveryEmail(env, auth) {
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM recovery_emails WHERE player_id = ?').bind(auth.player.id),
+    revokeLinksStatement(env, auth.player.id, ['verify_email', 'recover']),
+  ]);
+  return apiOk({ removed: true });
+}
+
+// ── Recovery by email: start / redeem ────────────────────────────
+async function apiStartEmailRecovery(request, env, ctx) {
+  if (!emailConfigured(env)) return apiErr('email_unavailable', 'Recovery email isn’t available yet.', 503);
+  const ipKey = 'email_start:' + (await clientKey(request));
+  if (!(await rateLimit(env, ipKey, 5, 3600))) return tooMany();
+  const { body, tooLarge } = await readJson(request);
+  if (tooLarge) return apiErr('payload_too_large', 'Request too large.', 413);
+  const email = cleanEmail(body?.email);
+  if (!email) return apiErr('invalid_email', 'Please enter a valid email address.', 422);
+  const generic = apiOk({ sent: true, expiresInMinutes: 15 });   // same answer whether or not it's registered
+  const eh = await emailHash(env, email);
+  if (!(await rateLimit(env, 'email_start_addr:' + eh.slice(0, 32), 3, 3600))) return generic;
+  const row = await env.DB.prepare(
+    `SELECT r.player_id, p.display_name FROM recovery_emails r JOIN players p ON p.id = r.player_id
+      WHERE r.email_hash = ? AND p.status = 'active'`
+  ).bind(eh).first();
+  if (!row) return generic;
+  const code = randomCode(EMAIL_CODE_LEN);
+  await env.DB.batch([revokeLinksStatement(env, row.player_id, ['recover'])]);
+  await createLink(env, { purpose: 'recover', playerId: row.player_id, token: code, emailHash: eh });
+  const shown = groupCode(code, 4);
+  const send = sendEmail(env, {
+    to: email,
+    subject: `Your Leaderboard sign-in code: ${shown}`,
+    text: `Hi ${row.display_name},\n\nSomeone (hopefully you) asked to bring your Leaderboard profile back on a new phone.\n\nIn the Leaderboard app, enter this code:\n\n${shown}\n\nOr open this link on the phone you're setting up:\n${APP_ORIGIN}/#recover=${code}\n\nIt works once and expires in 15 minutes. If you didn't ask for this, ignore this email: nobody can sign in without the code.\n\nLeaderboard`,
+  });
+  if (ctx?.waitUntil) ctx.waitUntil(send); else await send;
+  return generic;
+}
+
+async function apiRedeemEmailRecovery(request, env) {
+  const ipKey = 'email_redeem:' + (await clientKey(request));
+  if (!(await rateLimit(env, ipKey, 10, 3600, { peek: true }))) return tooMany();
+  const { body } = await readJson(request);
+  const code = normaliseCode(body?.code, EMAIL_CODE_LEN);
+  const fail = () => apiErr('recovery_failed', "That code didn't work or has expired. Ask for a new email and try again.", 400);
+  if (!code) { await rateLimit(env, ipKey, 10, 3600); return fail(); }
+  const row = await consumeLink(env, 'recover', code);
+  if (!row) { await rateLimit(env, ipKey, 10, 3600); return fail(); }
+  const d = await issueRecoveredDevice(env, row.player_id, body.deviceLabel);
+  return apiOk({ ...d, method: 'email' });
+}
+
+// ── Move to a new phone (old phone still available) ─────────────
+async function apiCreateTransfer(env, auth) {
+  if (!(await rateLimit(env, 'transfer_create:' + auth.player.id, 10, 3600))) return tooMany();
+  const code = randomCode(TRANSFER_CODE_LEN);
+  await env.DB.batch([revokeLinksStatement(env, auth.player.id, ['transfer'])]);
+  await createLink(env, { purpose: 'transfer', playerId: auth.player.id, token: code });
+  return apiOk({
+    code: groupCode(code, 5),
+    link: `${APP_ORIGIN}/#move=${code}`,
+    expiresAt: new Date(Date.now() + LINK_TTL.transfer).toISOString(),
+  }, 201);
+}
+
+async function apiRedeemTransfer(request, env) {
+  const ipKey = 'transfer_redeem:' + (await clientKey(request));
+  if (!(await rateLimit(env, ipKey, 10, 3600, { peek: true }))) return tooMany();
+  const { body } = await readJson(request);
+  const code = normaliseCode(body?.code, TRANSFER_CODE_LEN);
+  const fail = () => apiErr('transfer_failed', "That move code didn't work or has expired. Make a new one on your old phone.", 400);
+  if (!code) { await rateLimit(env, ipKey, 10, 3600); return fail(); }
+  const row = await consumeLink(env, 'transfer', code);
+  if (!row) { await rateLimit(env, ipKey, 10, 3600); return fail(); }
+  const d = await issueRecoveredDevice(env, row.player_id, body.deviceLabel);
+  return apiOk({ ...d, method: 'transfer' });
+}
+
+// ── Devices ──────────────────────────────────────────────────────
+async function apiRevokeDevice(env, auth, deviceId) {
+  if (!/^[0-9a-f\-]{36}$/i.test(deviceId)) return apiErr('not_found', 'Device not found.', 404);
+  // Only this player's own devices: another player's device id simply isn't found.
+  const r = await env.DB.prepare(
+    'UPDATE devices SET revoked_at = ? WHERE id = ? AND player_id = ? AND revoked_at IS NULL'
+  ).bind(nowIso(), deviceId.toLowerCase(), auth.player.id).run();
+  if (!r.meta?.changes) return apiErr('not_found', 'Device not found.', 404);
+  return apiOk({ revoked: true, thisDevice: deviceId.toLowerCase() === auth.deviceId });
+}
+
+// ── Export ───────────────────────────────────────────────────────
+async function apiExportAccount(env, auth) {
+  const me = auth.player.id;
+  const player = await env.DB.prepare('SELECT id, display_name, handicap_index, created_at, updated_at FROM players WHERE id = ?').bind(me).first();
+  const devices = (await env.DB.prepare('SELECT id, label, created_at, last_seen_at, revoked_at FROM devices WHERE player_id = ? ORDER BY created_at').bind(me).all()).results;
+  const email = await env.DB.prepare('SELECT hint, created_at, verified_at FROM recovery_emails WHERE player_id = ?').bind(me).first();
+  const codes = (await env.DB.prepare(`SELECT created_at, last_used_at, revoked_at FROM recovery_identities WHERE player_id = ? AND type = 'recovery_code' ORDER BY created_at`).bind(me).all()).results;
+  const friends = (await env.DB.prepare(
+    `SELECT p.id, p.display_name, f.created_at FROM friendships f
+       JOIN players p ON p.id = CASE WHEN f.player_low_id = ?1 THEN f.player_high_id ELSE f.player_low_id END
+      WHERE f.player_low_id = ?1 OR f.player_high_id = ?1`
+  ).bind(me).all()).results;
+  const invites = (await env.DB.prepare('SELECT type, status, created_at, expires_at, used_at FROM invites WHERE created_by_player_id = ? ORDER BY created_at').bind(me).all()).results;
+  const backup = await currentBackupRow(env, me);
+  const versions = (await env.DB.prepare('SELECT revision, size_bytes, created_at FROM backup_versions WHERE player_id = ? ORDER BY created_at DESC').bind(me).all()).results;
+  return apiOk({
+    exportedAt: nowIso(),
+    note: 'Everything Leaderboard cloud holds about you. Recovery codes and device tokens are stored only as one-way hashes, and no email address is stored, so none of those can be shown here. Your full backup data is in the app’s backup file.',
+    player: { id: player.id, displayName: player.display_name, handicapIndex: player.handicap_index, createdAt: player.created_at, updatedAt: player.updated_at },
+    devices: devices.map(d => ({ id: d.id, label: d.label, createdAt: d.created_at, lastSeenAt: d.last_seen_at, signedOutAt: d.revoked_at })),
+    recoveryEmail: email ? { hint: email.hint, addedAt: email.created_at, confirmedAt: email.verified_at } : null,
+    recoveryCodes: codes.map(c => ({ createdAt: c.created_at, usedAt: c.last_used_at, replacedOrUsedAt: c.revoked_at })),
+    friends: friends.map(f => ({ id: f.id, displayName: f.display_name, since: f.created_at })),
+    invitesCreated: invites,
+    cloudBackup: backup ? { revision: backup.revision, sizeBytes: backup.size_bytes, createdAt: backup.updated_at, versionsKept: versions.length } : null,
+    backupVersions: versions.map(v => ({ revision: v.revision, sizeBytes: v.size_bytes, createdAt: v.created_at })),
+  });
+}
+
+// ── Delete account ───────────────────────────────────────────────
+// Removes the backup and every version, recovery methods, open links,
+// friendships and invites, and blanks the player record. Device rows
+// are kept only as signed-out token hashes, so other phones learn the
+// account was deleted instead of quietly linking again.
+async function apiDeleteAccount(request, env, auth) {
+  const { body } = await readJson(request);
+  if (body?.confirm !== 'DELETE') return apiErr('confirm_required', 'Confirmation missing.', 400);
+  const me = auth.player.id;
+  const ts = nowIso();
+  const { results } = await env.DB.prepare('SELECT backup_id FROM backup_versions WHERE player_id = ?').bind(me).all();
+  const cur = await env.DB.prepare('SELECT current_backup_id FROM backups WHERE player_id = ?').bind(me).first();
+  const ids = new Set(results.map(r => r.backup_id));
+  if (cur) ids.add(cur.current_backup_id);
+  await env.DB.batch([
+    ...[...ids].map(id => deleteBackupBlobStatement(env, id)),
+    env.DB.prepare('DELETE FROM backup_versions WHERE player_id = ?').bind(me),
+    env.DB.prepare('DELETE FROM backups WHERE player_id = ?').bind(me),
+    env.DB.prepare('DELETE FROM recovery_emails WHERE player_id = ?').bind(me),
+    env.DB.prepare('DELETE FROM recovery_identities WHERE player_id = ?').bind(me),
+    env.DB.prepare('DELETE FROM magic_links WHERE player_id = ?').bind(me),
+    env.DB.prepare('DELETE FROM friendships WHERE player_low_id = ?1 OR player_high_id = ?1').bind(me),
+    env.DB.prepare('DELETE FROM invites WHERE created_by_player_id = ?').bind(me),
+    env.DB.prepare('UPDATE invites SET used_by_player_id = NULL WHERE used_by_player_id = ?').bind(me),
+    env.DB.prepare('UPDATE players SET created_by_player_id = NULL WHERE created_by_player_id = ?').bind(me),
+    env.DB.prepare('UPDATE devices SET revoked_at = COALESCE(revoked_at, ?1), label = NULL WHERE player_id = ?2').bind(ts, me),
+    env.DB.prepare(
+      `UPDATE players SET status = 'deleted', display_name = 'Deleted player', handicap_index = NULL,
+              legacy_alias = NULL, deleted_at = ?1, updated_at = ?1 WHERE id = ?2`
+    ).bind(ts, me),
+  ]);
+  return apiOk({ deleted: true });
 }
