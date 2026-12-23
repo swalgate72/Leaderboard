@@ -2638,18 +2638,46 @@ async function emailHash(env, email) {
 }
 
 /** Send through Resend. Returns true on success. Never logs the address or body. */
+/** Shape of a secret, never its value: length, prefix and stray characters. */
+function secretShape(v) {
+  if (typeof v !== 'string') return 'missing';
+  const t = v.trim();
+  const bare = t.replace(/^["']|["']$/g, '');
+  return `len=${v.length}` + (bare.startsWith('re_') ? ' prefix=re_' : ' prefix=other') +
+    (t !== v ? ' has-whitespace' : '') + (/^["']|["']$/.test(t) ? ' has-quotes' : '');
+}
+
+/** Remove anything shaped like an email address from provider text. */
+function scrubEmails(text) {
+  return String(text || '').replace(/[^\s"'<>@]+@[^\s"'<>@]+/g, '[address]');
+}
+
+/**
+ * Send via Resend. Returns { ok, status, error } where error is Resend's
+ * error name and message with addresses removed. Logs the same, plus the
+ * shape (never the value) of the key, and never the recipient or body.
+ */
 async function sendEmail(env, { to, subject, text }) {
+  const key = String(env.RESEND_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+  const from = String(env.EMAIL_FROM || '').trim().replace(/^["']|["']$/g, '');
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text }),
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to: [to], subject, text }),
     });
-    if (!res.ok) console.error('[email] send failed', res.status);
-    return res.ok;
-  } catch {
-    console.error('[email] send failed: network');
-    return false;
+    if (res.ok) return { ok: true, status: res.status };
+    let body = '';
+    try { body = await res.text(); } catch {}
+    let name = '', message = '';
+    try { const j = JSON.parse(body); name = j.name || ''; message = j.message || ''; } catch { message = body; }
+    const error = scrubEmails(`${name} ${message}`).trim().slice(0, 300);
+    const fromDomain = (from.match(/@([^>\s]+)/) || [])[1] || 'none';
+    console.error(`[email] send failed status=${res.status} error=${error} key=${secretShape(env.RESEND_API_KEY)} fromDomain=${fromDomain}`);
+    return { ok: false, status: res.status, error };
+  } catch (e) {
+    console.error('[email] send failed: network', String(e && e.message || '').slice(0, 120));
+    return { ok: false, status: 0, error: 'network' };
   }
 }
 
@@ -2713,12 +2741,15 @@ async function apiAddRecoveryEmail(request, env, ctx, auth) {
   await env.DB.batch([revokeLinksStatement(env, auth.player.id, ['verify_email'])]);
   await createLink(env, { purpose: 'verify_email', playerId: auth.player.id, token, emailHash: eh, hint });
   const link = `${APP_ORIGIN}/#verify-email=${token}`;
-  const ok = await sendEmail(env, {
+  const sent = await sendEmail(env, {
     to: email,
     subject: 'Confirm your Leaderboard recovery email',
     text: `Hi ${auth.player.display_name},\n\nTap this link to use this address to recover your Leaderboard profile on a new phone:\n\n${link}\n\nThe link works once and expires in 24 hours. If you didn't ask for this, ignore this email and nothing will change.\n\nLeaderboard`,
   });
-  if (!ok) return apiErr('email_failed', "Couldn't send the email. Please try again later.", 502);
+  /* Authenticated route: Resend's status and error name help the owner fix
+     setup. They carry no key, address or token. */
+  if (!sent.ok) return apiErr('email_failed', "Couldn't send the email. Please try again later.", 502,
+                              { provider: { status: sent.status, error: sent.error } });
   return apiOk({ sent: true, hint, expiresInHours: 24 });
 }
 
