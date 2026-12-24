@@ -4478,3 +4478,6 @@ button.history-card { width: 100%; color: inherit; font-family: inherit; text-al
 .tn-scan p { position: relative; color: #fff; font: 700 16px/1.4 var(--font-ui); text-align: center; }
 .tn-scan .su-next { position: relative; }
 .su-note + .su-card { margin-top: 11px; }
+.crq-foot { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 2px 0; border-top: 1px solid var(--border); font-size: 14px; font-weight: 700; color: var(--text-muted); }
+.crq-hint { margin: 6px 2px 14px; font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+.crq-blank { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }

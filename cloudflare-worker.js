@@ -63,7 +63,17 @@
 //   POST   /api/recovery/email/redeem  — { code } → new device token for the existing player
 //   POST   /api/me/transfer            — short-lived single-use move code for a new phone (Bearer token)
 //   POST   /api/transfer/redeem        — { code } → new device token
-// No email address, token or code is ever stored or logged in usable form.
+// No recovery email address, token or code is ever stored or logged in usable form.
+//
+// Course requests (schema in cloudflare/migrations/0004_course_requests.sql):
+//   Optional secret COURSE_KEY (20+ characters, for an assistant that adds courses) and
+//   text variable COURSE_ALERT_EMAIL (who is told about new requests).
+//   POST   /api/course-requests             — { courseName, location, notes?, requesterName?, email? } (public, rate limited)
+//   GET    /api/course-requests?status=new  — the queue                    (X-Admin-Key or X-Course-Key)
+//   GET    /api/course-requests/:id         — one request                  (either key)
+//   PATCH  /api/course-requests/:id         — { status?, handlerNotes? }   (either key; courseId needs X-Admin-Key)
+//   POST   /api/course-requests/:id/course  — { course, handlerNotes? }, checked and saved as pending (either key)
+//   POST   /api/course-requests/:id/approve — publish it and send the "ready" emails (either key)
 //
 // Admin routes require the header: X-Admin-Key: <ADMIN_SECRET env var>
 // ================================================================
@@ -72,7 +82,7 @@
 const CORS = {
   'Access-Control-Allow-Origin':  '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key, X-Organiser-Secret, ' +
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key, X-Course-Key, X-Organiser-Secret, ' +
     'X-Backup-Id, X-Base-Revision, X-Schema-Version, X-App-Version, X-Checksum-Sha256, X-Backup-Encoding, X-Data-Bytes, X-Force',
   'Access-Control-Expose-Headers': 'X-Backup-Id, X-Backup-Revision, X-Backup-Encoding, X-Checksum-Sha256, X-Schema-Version, X-Created-At, X-Data-Bytes',
 };
@@ -422,6 +432,12 @@ async function handleCourseList(request, env, url) {
   const cursor  = url.searchParams.get('cursor') ?? undefined;
   const limit   = Math.min(parseInt(url.searchParams.get('limit') ?? '50', 10), 200);
 
+  // A search looks through the whole library, not just the first page
+  if (q) {
+    const hit = c => [c.name, c.location, c.town, c.country].some(v => String(v ?? '').toLowerCase().includes(q));
+    return json({ courses: (await allCourses(env, 'course:approved:')).filter(hit), cursor: null, complete: true });
+  }
+
   // List all approved keys
   const listResult = await env.COURSE_LIBRARY.list({ prefix: 'course:approved:', cursor, limit });
   const keys       = listResult.keys.map(k => k.name);
@@ -431,19 +447,8 @@ async function handleCourseList(request, env, url) {
     keys.map(k => env.COURSE_LIBRARY.get(k, { type: 'json' }))
   );
 
-  // Filter by search query if provided
-  let results = courses.filter(Boolean);
-  if (q) {
-    results = results.filter(c =>
-      (c.name     ?? '').toLowerCase().includes(q) ||
-      (c.location ?? '').toLowerCase().includes(q) ||
-      (c.town     ?? '').toLowerCase().includes(q) ||
-      (c.country  ?? '').toLowerCase().includes(q)
-    );
-  }
-
   return json({
-    courses:    results,
+    courses:    courses.filter(Boolean),
     cursor:     listResult.list_complete ? null : listResult.cursor,
     complete:   listResult.list_complete,
   });
@@ -517,17 +522,8 @@ async function handleAdminApprove(id, request, env) {
   let overrides = {};
   try { overrides = await request.json(); } catch { /* no body — fine */ }
 
-  const approved = {
-    ...pending,
-    ...overrides,
-    id,
-    status:     'approved',
-    approvedAt: new Date().toISOString(),
-  };
-
-  // Move from pending → approved
-  await env.COURSE_LIBRARY.put('course:approved:' + id, JSON.stringify(approved));
-  await env.COURSE_LIBRARY.delete('course:pending:' + id);
+  const approved = await publishCourse(env, pending, overrides);
+  await creqCourseChanged(env, id, approved);
 
   return json({ id, status: 'approved' });
 }
@@ -584,6 +580,7 @@ async function handleAdminDeletePending(id, env) {
   const existing = await env.COURSE_LIBRARY.get('course:pending:' + id, { type: 'json' });
   if (!existing) return err('Pending course not found', 404);
   await env.COURSE_LIBRARY.delete('course:pending:' + id);
+  await creqCourseChanged(env, id, null);
   return json({ id, deleted: true });
 }
 
@@ -1896,7 +1893,12 @@ async function handleApi(request, env, ctx, url, path, method) {
   const parts = path.split('/').filter(Boolean); // ['api', ...]
   const seg = parts.slice(1);
 
-  if (method === 'GET' && seg[0] === 'health') return apiOk({ db: true, email: emailConfigured(env) });
+  if (method === 'GET' && seg[0] === 'health') {
+    const courseRequests = await env.DB.prepare('SELECT 1 FROM course_requests LIMIT 1').first().then(() => true, () => false);
+    return apiOk({ db: true, email: emailConfigured(env), courseRequests,
+      courseKey: String(env.COURSE_KEY ?? '').trim().length >= 20, courseAlerts: canEmail(env) && !!cleanEmail(env.COURSE_ALERT_EMAIL) });
+  }
+  if (seg[0] === 'course-requests') return handleCourseRequests(request, env, ctx, url, seg, method);
 
   if (seg[0] === 'players' && seg.length === 1 && method === 'POST') return apiCreatePlayer(request, env);
   if (seg[0] === 'recovery' && seg[1] === 'code' && seg[2] === 'redeem' && seg.length === 3 && method === 'POST') {
@@ -2880,9 +2882,10 @@ async function apiExportAccount(env, auth) {
   const invites = (await env.DB.prepare('SELECT type, status, created_at, expires_at, used_at FROM invites WHERE created_by_player_id = ? ORDER BY created_at').bind(me).all()).results;
   const backup = await currentBackupRow(env, me);
   const versions = (await env.DB.prepare('SELECT revision, size_bytes, created_at FROM backup_versions WHERE player_id = ? ORDER BY created_at DESC').bind(me).all()).results;
+  const asked = (await env.DB.prepare('SELECT * FROM course_requests WHERE player_id = ? ORDER BY created_at').bind(me).all()).results;
   return apiOk({
     exportedAt: nowIso(),
-    note: 'Everything Leaderboard cloud holds about you. Recovery codes and device tokens are stored only as one-way hashes, and no email address is stored, so none of those can be shown here. Your full backup data is in the app’s backup file.',
+    note: 'Everything Leaderboard cloud holds about you. Recovery codes and device tokens are stored only as one-way hashes, and your recovery email address is not stored, so none of those can be shown here. Your full backup data is in the app’s backup file.',
     player: { id: player.id, displayName: player.display_name, handicapIndex: player.handicap_index, createdAt: player.created_at, updatedAt: player.updated_at },
     devices: devices.map(d => ({ id: d.id, label: d.label, createdAt: d.created_at, lastSeenAt: d.last_seen_at, signedOutAt: d.revoked_at })),
     recoveryEmail: email ? { hint: email.hint, addedAt: email.created_at, confirmedAt: email.verified_at } : null,
@@ -2890,6 +2893,8 @@ async function apiExportAccount(env, auth) {
     friends: friends.map(f => ({ id: f.id, displayName: f.display_name, since: f.created_at })),
     invitesCreated: invites,
     cloudBackup: backup ? { revision: backup.revision, sizeBytes: backup.size_bytes, createdAt: backup.updated_at, versionsKept: versions.length } : null,
+    courseRequests: asked.map(q => ({ courseName: q.course_name, location: q.location, notes: q.notes, name: q.requester_name,
+      email: q.requester_email, status: q.status, createdAt: q.created_at })),
     backupVersions: versions.map(v => ({ revision: v.revision, sizeBytes: v.size_bytes, createdAt: v.created_at })),
   });
 }
@@ -2915,6 +2920,8 @@ async function apiDeleteAccount(request, env, auth) {
     env.DB.prepare('DELETE FROM recovery_emails WHERE player_id = ?').bind(me),
     env.DB.prepare('DELETE FROM recovery_identities WHERE player_id = ?').bind(me),
     env.DB.prepare('DELETE FROM magic_links WHERE player_id = ?').bind(me),
+    // The course itself may still be wanted, so the request stays without anything personal.
+    env.DB.prepare('UPDATE course_requests SET player_id = NULL, requester_name = NULL, requester_email = NULL, notes = NULL WHERE player_id = ?').bind(me),
     env.DB.prepare('DELETE FROM friendships WHERE player_low_id = ?1 OR player_high_id = ?1').bind(me),
     env.DB.prepare('DELETE FROM invites WHERE created_by_player_id = ?').bind(me),
     env.DB.prepare('UPDATE invites SET used_by_player_id = NULL WHERE used_by_player_id = ?').bind(me),
@@ -2926,4 +2933,343 @@ async function apiDeleteAccount(request, env, auth) {
     ).bind(ts, me),
   ]);
   return apiOk({ deleted: true });
+}
+
+// ================================================================
+// COURSE REQUESTS (schema in cloudflare/migrations/0004_course_requests.sql)
+//
+// Players ask for a course; requests wait in D1 until someone adds the
+// course. Two keys open the queue: ADMIN_SECRET (X-Admin-Key) and the
+// narrower COURSE_KEY (X-Course-Key), which can only read requests and
+// add the courses they ask for. It cannot edit or delete a course, or
+// approve one that did not come from a request.
+//
+// Everything typed by a player is untrusted text: cleaned and capped
+// here, escaped wherever it is shown. Email addresses are never
+// returned or logged, and are erased once the request is closed.
+// ================================================================
+
+const CREQ_STATUSES   = ['new', 'researching', 'submitted-pending', 'approved', 'rejected', 'duplicate'];
+const CREQ_OPEN       = `('new', 'researching', 'submitted-pending')`;
+const CREQ_KEEP_MS    = 365 * 24 * 3600 * 1000;
+const CREQ_ALERTS_DAY = 20;   // Resend's free plan is 100 a day, shared with recovery emails
+const CREQ_READY_DAY  = 40;
+const TEE_COLOURS     = ['white', 'yellow', 'red', 'blue', 'black', 'green', 'gold', 'silver', 'orange', 'purple'];
+
+/** One line of plain text, or '' when empty. */
+const creqText = (v, max) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ')
+  .replace(/\s+/g, ' ').trim().slice(0, max).trim();
+const words = s => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/&/g, ' and ').replace(/['’]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+const NAME_FILLER = new Set(['the', 'golf', 'club', 'course', 'courses', 'gc', 'g', 'c', 'centre', 'center', 'country', 'and', 'links', 'resort']);
+const PLACE_FILLER = new Set(['near', 'the', 'in', 'on', 'of', 'upon', 'uk', 'england', 'wales', 'scotland', 'ireland', 'northern', 'united', 'kingdom']);
+
+/** "The Theale Golf Club" and "Theale GC" share a key. */
+function courseKey(name) {
+  const all = words(name), core = all.filter(w => !NAME_FILLER.has(w));
+  return (core.length ? core : all).join(' ');
+}
+/** False only when both places are given in words and have none in common. */
+function samePlace(a, b) {
+  const place = s => words(s).filter(w => !PLACE_FILLER.has(w) && !/\d/.test(w) && w.length > 2);
+  const x = place(a), y = new Set(place(b));
+  return !x.length || !y.size || x.some(w => y.has(w));
+}
+const courseWhere = c => [c.location, c.town, c.country].filter(Boolean).join(', ');
+
+async function allCourses(env, prefix) {
+  const out = [];
+  let cursor;
+  do {
+    const page = await env.COURSE_LIBRARY.list({ prefix, cursor });
+    out.push(...await Promise.all(page.keys.filter(k => k.name !== prefix + 'index').map(k => env.COURSE_LIBRARY.get(k.name, { type: 'json' }))));
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  return out.filter(Boolean);
+}
+
+/** 'admin', 'courses', or null. An unset or short COURSE_KEY opens nothing. */
+function requestRole(request, env) {
+  if (env.ADMIN_SECRET && isAdmin(request, env)) return 'admin';
+  const key = String(env.COURSE_KEY ?? '').trim();
+  return key.length >= 20 && request.headers.get('X-Course-Key') === key ? 'courses' : null;
+}
+
+async function handleCourseRequests(request, env, ctx, url, seg, method) {
+  if (!env.COURSE_LIBRARY) return apiErr('not_configured', 'The course library is not set up.', 503);
+  if (seg.length === 1 && method === 'POST') return creqCreate(request, env, ctx);
+
+  const ipKey = 'creq_key:' + (await clientKey(request));
+  if (!(await rateLimit(env, ipKey, 20, 3600, { peek: true }))) return tooMany();
+  const role = requestRole(request, env);
+  if (!role) {
+    await rateLimit(env, ipKey, 20, 3600);
+    return apiErr('unauthorised', 'A valid key is needed.', 401);
+  }
+  if (seg.length === 1 && method === 'GET') return creqList(env, ctx, url, role);
+
+  const row = seg[1] && await env.DB.prepare('SELECT * FROM course_requests WHERE id = ?').bind(seg[1]).first();
+  if (!row) return apiErr('not_found', 'No such request.', 404);
+  if (seg.length === 2 && method === 'GET') return apiOk({ request: creqView(row, role) });
+  if (seg.length === 2 && method === 'PATCH') return creqUpdate(request, env, row, role);
+  if (seg.length === 3 && seg[2] === 'course' && method === 'POST') return creqSubmitCourse(request, env, row, role);
+  if (seg.length === 3 && seg[2] === 'approve' && method === 'POST') return creqApprove(env, row, role);
+  return apiErr('not_found', 'Not found.', 404);
+}
+
+function creqView(r, role) {
+  return {
+    id: r.id, createdAt: r.created_at, updatedAt: r.updated_at,
+    courseName: r.course_name, location: r.location, notes: r.notes,
+    ...(role === 'admin' ? { requesterName: r.requester_name } : {}),
+    wantsReadyEmail: !!r.requester_email || !!r.ready_email_at, readyEmailSentAt: r.ready_email_at,
+    status: r.status, duplicateOf: r.duplicate_of, courseId: r.admin_course_id,
+    handledAt: r.handled_at, handlerNotes: r.handler_notes,
+  };
+}
+
+// ── POST /api/course-requests ────────────────────────────────────
+async function creqCreate(request, env, ctx) {
+  const ip = await clientKey(request);
+  if (!(await rateLimit(env, 'creq:' + ip, 6, 3600)) || !(await rateLimit(env, 'creq_day:' + ip, 15, 86400))) return tooMany();
+  const { body, tooLarge } = await readJson(request, 8 * 1024);
+  if (tooLarge) return apiErr('payload_too_large', 'Request too large.', 413);
+  if (!body) return apiErr('invalid_request', 'Something was missing. Please try again.', 422);
+  if (body.leaveBlank) return apiOk({ result: 'received' }, 201);   // only a form-filling robot sees this field
+
+  const name = creqText(body.courseName, 100), location = creqText(body.location, 100);
+  if (name.length < 2 || !courseKey(name)) return apiErr('invalid_name', 'Please enter the course name.', 422);
+  if (location.length < 2) return apiErr('invalid_location', 'Please enter the town, county or postcode.', 422);
+  const email = creqText(body.email, 254) ? cleanEmail(body.email) : null;
+  if (creqText(body.email, 254) && !email) return apiErr('invalid_email', 'Please check the email address, or leave it blank.', 422);
+
+  const key = courseKey(name);
+  const sameName = c => courseKey(c.name) === key;
+  let waiting = null;
+  if (body.different !== true) {
+    const have = (await allCourses(env, 'course:approved:')).find(sameName);
+    if (have) return apiOk({ result: 'available', course: { id: have.id, name: have.name, location: courseWhere(have) } });
+    waiting = (await allCourses(env, 'course:pending:')).find(c => sameName(c) && samePlace(courseWhere(c), location)) ?? null;
+  }
+  const open = (await env.DB.prepare(
+    `SELECT id, location FROM course_requests WHERE match_key = ? AND status IN ${CREQ_OPEN} ORDER BY created_at`
+  ).bind(key).all()).results.find(r => samePlace(r.location, location));
+  if (open && !email) return apiOk({ result: 'requested' });
+
+  // Linked to the player when known, so it is covered by their data export and account deletion.
+  const auth = await authenticate(request, env, ctx);
+  const ts = nowIso(), id = 'cr_' + genCourseId().slice(2);
+  const status = open ? 'duplicate' : waiting ? 'submitted-pending' : 'new';
+  await env.DB.prepare(
+    `INSERT INTO course_requests (id, created_at, updated_at, course_name, location, match_key, notes, requester_name,
+       requester_email, player_id, status, duplicate_of, admin_course_id) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`
+  ).bind(id, ts, name, location, key, creqText(body.notes, 500) || null, creqText(body.requesterName, 60) || null,
+    email, auth?.player?.id ?? null, status, open?.id ?? null, waiting?.id ?? null).run();
+
+  const after = Promise.all([open ? null : creqAlert(env, { name, location, waiting }), creqTidy(env)])
+    .catch(e => console.error('[course-requests] after insert:', e && e.message));
+  if (ctx?.waitUntil) ctx.waitUntil(after); else await after;
+  return apiOk({ result: open || waiting ? 'requested' : 'received', willEmail: !!email }, 201);
+}
+
+const canEmail = env => !!(env.RESEND_API_KEY && env.EMAIL_FROM);
+
+async function creqAlert(env, { name, location, waiting }) {
+  const to = cleanEmail(env.COURSE_ALERT_EMAIL);
+  if (!to || !canEmail(env)) return;
+  if (!(await rateLimit(env, 'creq_alerts', CREQ_ALERTS_DAY, 86400))) return;
+  await sendEmail(env, {
+    to,
+    subject: `Course requested: ${name}, ${location}`,
+    text: `A player has asked for a course.\n\nCourse: ${name}\nLocation: ${location}\n\n` +
+      (waiting ? 'A course with this name is already waiting for your review.\n\n' : '') +
+      `See all requests: ${APP_ORIGIN}/admin#requests\n\nLeaderboard`,
+  });
+}
+
+/** Requests are deleted a year after they were closed, or made if never closed. */
+async function creqTidy(env) {
+  await env.DB.prepare('DELETE FROM course_requests WHERE COALESCE(handled_at, created_at) < ?')
+    .bind(new Date(Date.now() - CREQ_KEEP_MS).toISOString()).run();
+}
+
+// ── GET /api/course-requests?status=new,researching ──────────────
+async function creqList(env, ctx, url, role) {
+  const asked = (url.searchParams.get('status') ?? '').split(',').map(s => s.trim()).filter(Boolean);
+  if (asked.some(s => !CREQ_STATUSES.includes(s))) return apiErr('invalid_status', `status must be one of: ${CREQ_STATUSES.join(', ')}.`, 422);
+  const where = asked.length ? `WHERE status IN (${asked.map(() => '?').join(', ')})` : '';
+  const { results } = await env.DB.prepare(`SELECT * FROM course_requests ${where} ORDER BY created_at DESC LIMIT 200`).bind(...asked).all();
+  const tidy = creqTidy(env).catch(() => {});
+  if (ctx?.waitUntil) ctx.waitUntil(tidy); else await tidy;
+  return apiOk({ requests: results.map(r => creqView(r, role)) });
+}
+
+// ── PATCH /api/course-requests/:id — { status?, courseId?, handlerNotes? } ──
+async function creqUpdate(request, env, row, role) {
+  const { body } = await readJson(request);
+  if (!body) return apiErr('invalid_request', 'Send a JSON object.', 422);
+  const notes = body.handlerNotes === undefined ? row.handler_notes : creqText(body.handlerNotes, 1000) || null;
+  const status = body.status ?? row.status;
+  if (!CREQ_STATUSES.includes(status)) return apiErr('invalid_status', `status must be one of: ${CREQ_STATUSES.join(', ')}.`, 422);
+
+  if (body.courseId !== undefined) {
+    // Joining a request to a course that was added some other way
+    if (role !== 'admin') return apiErr('admin_only', 'Only the admin key can link an existing course.', 403);
+    const id = String(body.courseId);
+    const approved = await env.COURSE_LIBRARY.get('course:approved:' + id, { type: 'json' });
+    if (!approved && !(await env.COURSE_LIBRARY.get('course:pending:' + id))) return apiErr('course_not_found', 'No such course.', 404);
+    await env.DB.prepare(`UPDATE course_requests SET status = 'submitted-pending', admin_course_id = ?, handler_notes = ?, handled_at = NULL, updated_at = ? WHERE id = ?`)
+      .bind(id, notes, nowIso(), row.id).run();
+    if (approved) await creqFinish(env, approved);
+  } else {
+    if (status !== row.status && ['approved', 'submitted-pending'].includes(status)) {
+      return apiErr('use_course_routes', 'This status is set by adding or approving a course.', 409);
+    }
+    if (row.status === 'approved' && status !== 'approved') return apiErr('already_approved', 'This course is already in the library.', 409);
+    const closed = ['rejected', 'duplicate'].includes(status), ts = nowIso();
+    const reopened = status !== row.status && ['new', 'researching'].includes(status);
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE course_requests SET status = ?1, handler_notes = ?2, updated_at = ?3,
+                handled_at = CASE WHEN ?4 THEN COALESCE(handled_at, ?3) WHEN ?5 THEN NULL ELSE handled_at END,
+                admin_course_id = CASE WHEN ?5 THEN NULL ELSE admin_course_id END,
+                duplicate_of = CASE WHEN ?5 THEN NULL ELSE duplicate_of END,
+                requester_email = CASE WHEN ?4 THEN NULL ELSE requester_email END WHERE id = ?6`
+      ).bind(status, notes, ts, closed ? 1 : 0, reopened ? 1 : 0, row.id),
+      // Nobody waiting on a closed request will be emailed, so their addresses go too.
+      ...(closed ? [env.DB.prepare('UPDATE course_requests SET requester_email = NULL, handled_at = COALESCE(handled_at, ?1) WHERE duplicate_of = ?2').bind(ts, row.id)] : []),
+    ]);
+  }
+  return apiOk({ request: creqView(await env.DB.prepare('SELECT * FROM course_requests WHERE id = ?').bind(row.id).first(), role) });
+}
+
+/** Checks a course card. Returns { course } or { problems: [...] }. */
+function checkCourse(input) {
+  const problems = [], text = (v, max) => creqText(v, max).replace(/[<>]/g, '');
+  const name = text(input?.name, 100);
+  if (!name) problems.push('name is missing');
+  const list = Array.isArray(input?.tees) ? input.tees : [];
+  if (!list.length || list.length > 16) problems.push('tees must list 1 to 16 tees');
+  const seen = new Set();
+  const holes = list[0]?.par?.length;
+  const tees = list.slice(0, 16).map((t, i) => {
+    const tee = text(t?.name, 40), at = `tee ${i + 1}${tee ? ` (${tee})` : ''}`;
+    if (!tee) problems.push(`${at}: name is missing`);
+    else if (seen.has(tee.toLowerCase())) problems.push(`${at}: another tee has the same name`);
+    seen.add(tee.toLowerCase());
+    const whole = (a, lo, hi) => Array.isArray(a) && a.length === holes && a.every(v => Number.isInteger(v) && v >= lo && v <= hi);
+    if (holes !== 9 && holes !== 18) problems.push(`${at}: par must have 9 or 18 holes`);
+    else {
+      if (!whole(t?.par, 3, 6)) problems.push(`${at}: par must be ${holes} whole numbers from 3 to 6`);
+      if (!whole(t?.si, 1, 18) || new Set(t.si).size !== holes) problems.push(`${at}: si must be ${holes} different whole numbers from 1 to 18`);
+      if (t?.yards != null && !(Array.isArray(t.yards) && t.yards.length === holes && t.yards.every(v => v === null || (Number.isInteger(v) && v >= 40 && v <= 750)))) {
+        problems.push(`${at}: yards must be ${holes} whole numbers from 40 to 750, or null`);
+      }
+    }
+    const num = (v, lo, hi, label) => {
+      if (v === null || v === undefined) return null;
+      if (typeof v !== 'number' || !(v >= lo && v <= hi)) problems.push(`${at}: ${label} must be a number from ${lo} to ${hi}, or null`);
+      return v;
+    };
+    const first = tee.toLowerCase().split(/[\s(/-]/)[0];
+    const color = [t?.color, first].find(c => TEE_COLOURS.includes(c) || /^#[0-9a-f]{6}$/i.test(c ?? '')) ?? null;
+    return {
+      name: tee, color, ...(['male', 'female'].includes(t?.gender) ? { gender: t.gender } : {}),
+      par: t?.par, si: t?.si, yards: t?.yards ?? Array(holes === 9 ? 9 : 18).fill(null),
+      // A 9-hole card is often rated over 18 holes or over 9, so both ranges pass
+      courseRating: num(t?.courseRating, holes === 9 ? 25 : 50, 90, 'courseRating'), slopeRating: num(t?.slopeRating, 55, 155, 'slopeRating'),
+    };
+  });
+  if (problems.length) return { problems };
+  return { course: { name, location: text(input.location, 100) || null, town: text(input.town, 60) || null, country: text(input.country, 60) || null, tees } };
+}
+
+// ── POST /api/course-requests/:id/course — { course, handlerNotes? } ──
+async function creqSubmitCourse(request, env, row, role) {
+  if (!['new', 'researching', 'submitted-pending'].includes(row.status)) return apiErr('request_closed', `This request is ${row.status}.`, 409);
+  const { body, tooLarge } = await readJson(request, 64 * 1024);
+  if (tooLarge) return apiErr('payload_too_large', 'Request too large.', 413);
+  const { course, problems } = checkCourse(body?.course);
+  if (problems) return apiErr('invalid_course', 'The course card has mistakes.', 422, { problems });
+  // Sending it again replaces the pending copy, but only one that came from this request.
+  const old = row.admin_course_id && await env.COURSE_LIBRARY.get('course:pending:' + row.admin_course_id, { type: 'json' });
+  const id = old?.requestId === row.id ? old.id : genCourseId();
+  const ts = nowIso();
+  await env.COURSE_LIBRARY.put('course:pending:' + id, JSON.stringify({
+    id, ...course, status: 'pending', submittedAt: ts, approvedAt: null, version: 1, requestId: row.id,
+  }));
+  await env.DB.prepare(`UPDATE course_requests SET status = 'submitted-pending', admin_course_id = ?, handler_notes = ?, updated_at = ? WHERE id = ?`)
+    .bind(id, body.handlerNotes === undefined ? row.handler_notes : creqText(body.handlerNotes, 1000) || null, ts, row.id).run();
+  const similar = (await allCourses(env, 'course:approved:')).filter(c => courseKey(c.name) === courseKey(course.name));
+  return apiOk({ courseId: id, status: 'submitted-pending', similarInLibrary: similar.map(c => ({ id: c.id, name: c.name, location: courseWhere(c) })) }, 201);
+}
+
+// ── POST /api/course-requests/:id/approve ────────────────────────
+// Also safe to call again: it only sends "ready" emails that have not gone yet.
+async function creqApprove(env, row, role) {
+  const id = row.admin_course_id;
+  if (!id || !['submitted-pending', 'approved'].includes(row.status)) return apiErr('no_course', 'Add a course to this request first.', 409);
+  let course = await env.COURSE_LIBRARY.get('course:approved:' + id, { type: 'json' });
+  if (!course) {
+    const pending = await env.COURSE_LIBRARY.get('course:pending:' + id, { type: 'json' });
+    if (!pending) return apiErr('course_not_found', 'The pending course is no longer there.', 404);
+    if (role !== 'admin' && pending.requestId !== row.id) {
+      return apiErr('admin_only', 'This course was not submitted through this request, so only the admin key can approve it.', 403);
+    }
+    course = await publishCourse(env, pending);
+  }
+  const emails = await creqFinish(env, course);
+  return apiOk({ courseId: id, status: 'approved', readyEmails: emails });
+}
+
+async function publishCourse(env, pending, overrides = {}) {
+  const approved = { ...pending, ...overrides, id: pending.id, status: 'approved', approvedAt: nowIso() };
+  // Move from pending → approved
+  await env.COURSE_LIBRARY.put('course:approved:' + pending.id, JSON.stringify(approved));
+  await env.COURSE_LIBRARY.delete('course:pending:' + pending.id);
+  return approved;
+}
+
+/** Close every request for a course that is now in the library, and email the people who asked to know. */
+async function creqFinish(env, course) {
+  const ts = nowIso();
+  await env.DB.prepare(
+    `UPDATE course_requests SET status = 'approved', handled_at = COALESCE(handled_at, ?1), updated_at = ?1
+      WHERE admin_course_id = ?2 AND status = 'submitted-pending'`
+  ).bind(ts, course.id).run();
+  const { results } = await env.DB.prepare(
+    `SELECT id, requester_email FROM course_requests WHERE requester_email IS NOT NULL AND
+       ((admin_course_id = ?1 AND status = 'approved') OR
+        duplicate_of IN (SELECT id FROM course_requests WHERE admin_course_id = ?1 AND status = 'approved'))`
+  ).bind(course.id).all();
+  let sent = 0;
+  const done = new Set();
+  for (const r of results) {
+    if (!done.has(r.requester_email)) {
+      if (!canEmail(env) || !(await rateLimit(env, 'creq_ready', CREQ_READY_DAY, 86400))) break;
+      // No text from the request goes in here: anyone can type any address into the form.
+      const res = await sendEmail(env, {
+        to: r.requester_email,
+        subject: `${course.name} is ready in Leaderboard`,
+        text: `Hello,\n\nThe course you asked for is ready: ${course.name}.\n\nIn Leaderboard, open Profile, then Course library, and tap "My Courses" beside it to add it to your phone.\n\n${APP_ORIGIN}\n\nWe have now deleted your email address from this request.\n\nLeaderboard`,
+      });
+      if (!res.ok) continue;
+      done.add(r.requester_email); sent++;
+    }
+    await env.DB.prepare('UPDATE course_requests SET requester_email = NULL, ready_email_at = ?1, handled_at = COALESCE(handled_at, ?1) WHERE id = ?2')
+      .bind(nowIso(), r.id).run();
+  }
+  return { sent, notSent: results.length - results.filter(r => done.has(r.requester_email)).length };
+}
+
+/** The admin page approved or deleted a course: keep any request for it in step. Never blocks that action. */
+async function creqCourseChanged(env, id, course) {
+  if (!env.DB) return;
+  try {
+    if (course) await creqFinish(env, course);
+    else await env.DB.prepare(
+      `UPDATE course_requests SET status = 'researching', admin_course_id = NULL, updated_at = ?1,
+              handler_notes = 'The pending course was deleted by the admin.' WHERE admin_course_id = ?2 AND status = 'submitted-pending'`
+    ).bind(nowIso(), id).run();
+  } catch (e) { console.error('[course-requests] sync:', e && e.message); }
 }
