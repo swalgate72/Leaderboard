@@ -9,6 +9,7 @@ const names = ['Ann', 'Bob', 'Cat', 'Dan'], LONE = S.LONE_WOLF;
 const start = (n, o = {}) => S.buildInitialState({
   format: 'wolf', names: names.slice(0, n), handicapIndexes: Array(n).fill(0), playingHandicaps: Array(n).fill(0), matchHandicaps: Array(n).fill(0),
   si: Array.from({ length: 18 }, (_, i) => i + 1), par: Array(18).fill(4), numHoles: 18, holeOffset: 0, ...(n === 4 ? { wolfCatchUp: true } : {}), ...o });
+const now   = start;
 const play  = (s, holes) => holes.reduce((g, h) => S.processHole(g, h), s);
 const first = (n, grosses, o) => play(start(n, o), [grosses]).log[0];
 const wolf  = (g, h) => S.wolfOnHole(g, h).wolf;
@@ -35,16 +36,16 @@ assert.deepEqual(first(4, [4, 4, 6, 6, 2]).holePts, [0, 0, 0, 0]);
 assert.equal(first(4, [4, 5, 5, 5]).open, true, 'no choice, no points');
 assert.equal(first(4, [4, 5, 5, 5, 0]).open, true, 'the Wolf can’t be their own partner');
 
-// ── Blind Wolf: double points, won or lost ───────────────────────
+// ── Blind Wolf: 3 points won, 2 each lost ───────────────────────
 const BLIND = S.BLIND_WOLF, blindOn = { wolfBlind: true };
-assert.deepEqual(first(4, [4, 5, 5, 5, BLIND], blindOn).holePts, [4, 0, 0, 0]);
+assert.deepEqual(first(4, [4, 5, 5, 5, BLIND], blindOn).holePts, [3, 0, 0, 0]);
 assert.deepEqual(first(4, [5, 4, 6, 6, BLIND], blindOn).holePts, [0, 2, 2, 2]);
-assert.deepEqual(first(3, [4, 5, 5, BLIND], blindOn).holePts, [4, 0, 0]);
+assert.deepEqual(first(3, [4, 5, 5, BLIND], blindOn).holePts, [3, 0, 0]);
 assert.deepEqual(first(3, [5, 4, 6, BLIND], blindOn).holePts, [0, 2, 2]);
 assert.deepEqual(first(4, [4, 4, 6, 6, BLIND], blindOn).holePts, [0, 0, 0, 0]);
 { // changing the choice on a played hole rescores it, and the board and hole detail name it
   const g = play(start(4, blindOn), [[4, 5, 5, 5, BLIND], [4, 3, 5, 5, LONE]]), m = B.boardModel(g, label(g));
-  assert.deepEqual(g.totals, [4, 2, 0, 0]);
+  assert.deepEqual(g.totals, [3, 2, 0, 0]);
   assert.deepEqual(S.editHole(g, 0, [4, 5, 5, 5, LONE]).totals, [2, 2, 0, 0]);
   assert.deepEqual(m.rows.slice(0, 2).map(r => r.right), ['A blind', 'B alone']);
   assert.equal(B.holeDetail(g, 0, label(g)).at(-1).name, 'Ann, Blind Wolf');
@@ -66,7 +67,8 @@ assert.deepEqual(S.wolfHoles(4, 9, 9, true), [[10, 14], [11, 15], [12, 16], [13,
 // ── Catch-up ─────────────────────────────────────────────────────
 const lonely = (w, n = 4) => [...Array.from({ length: n }, (_, i) => (i === w ? 3 : 4)), LONE]; // the Wolf wins alone
 const sixteen = [0, 1, 2, 3].flatMap(r => [0, 1, 2, 3].map(w => (r === 0 && w !== 2 ? lonely(w) : halved(4))));
-{ // Cat has 0 and the others 2 each
+{ // Cat has 0 and the others 2 each. Rounds started before rules version 7 keep the usual order on a tie
+  const start = (n, o) => ({ ...now(n, o), rulesVersion: 6 });
   const g = play(start(4), sixteen), on = S.wolfOnHole(g, 16);
   assert.deepEqual(g.totals, [2, 2, 0, 2]);
   assert.deepEqual([on.wolf, on.by, on.next, on.order], [2, 'catch-up', 0, [1, 3, 0, 2]]);
@@ -91,6 +93,20 @@ const sixteen = [0, 1, 2, 3].flatMap(r => [0, 1, 2, 3].map(w => (r === 0 && w !=
   const again = S.editHole(edited, 16, [4, 4, 3, 4, 2, 0]);
   assert.deepEqual([again.log[16].open, again.log[16].holePts], [undefined, [1, 0, 1, 0]]);
   assert.equal(again.log[17].wolf, 1);
+}
+
+// ── Catch-up ties, rules version 7: the next in the order among those tied ──
+{
+  // Ann won hole 1 alone and everything else was halved: Bob, Cat and Dan are level on 0
+  const g = play(start(4), [lonely(0), ...Array(15).fill(halved(4))]), on = S.wolfOnHole(g, 16);
+  assert.deepEqual([g.totals, on.next, on.wolf, on.by, on.tied, on.order], [[2, 0, 0, 0], 0, 1, 'tied', [1, 2, 3], [2, 3, 0, 1]]);
+  // Hole 18 is Bob's by the order. He has just won 17, so Cat is next of those tied
+  const h18 = S.wolfOnHole(S.processHole(g, [4, 3, 4, 4, LONE, 1]), 17);
+  assert.deepEqual([h18.next, h18.wolf], [1, 2]);
+  assert.equal(wolf(play(start(4), Array(16).fill(halved(4))), 16), 0, 'all level: the order stands');
+  // An edit keeps the round's own rules
+  const old = play({ ...start(4), rulesVersion: 6 }, [lonely(0), ...Array(15).fill(halved(4))]);
+  assert.deepEqual([wolf(old, 16), wolf(S.editHole(old, 3, halved(4)), 16), wolf(S.editHole(g, 3, halved(4)), 16)], [0, 0, 1]);
 }
 
 // ── Every edit equals playing it that way ────────────────────────

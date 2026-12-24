@@ -14,7 +14,7 @@
 import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
   usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed,
-  combinedScoreUsesNet, best2Counting, betterBallCounting, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState, holeIndex,
+  combinedScoreUsesNet, best2Counting, betterBallCounting, underPar, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState, holeIndex,
 } from '../scoring.js?v=20261224b';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -371,14 +371,14 @@ export function holeDetail(gs, h, names) {
 
   if (e && fmt === 'daytona') {
     return [0, 1].flatMap(s => {
-      const two = [s * 2, s * 2 + 1], by = e.birdies.findIndex((b, i) => b && !two.includes(i));
+      const two = [s * 2, s * 2 + 1], by = gs.names.map((_, i) => i).filter(i => !two.includes(i)).sort((a, b) => e.grosses[a] - e.grosses[b])[0];
       const capped = two.some(i => e.counts[i] !== e.nets[i]) ? `, no score over ${gs.daytonaCap} counted` : '';
       return [{
         name: names.side(s), value: twoDigits(e.sideScores[s]), on: (s ? -1 : 1) * e.result > 0,
-        sub: `${gs.daytonaGross ? 'Gross' : 'Net'} ${e.counts[two[0]]} and ${e.counts[two[1]]}${capped}${e.flipped === s ? `. ${twoDigits(e.numbersBefore[s])} flipped by ${names.first(by)}’s birdie` : ''}`,
+        sub: `${gs.daytonaGross ? 'Gross' : 'Net'} ${e.counts[two[0]]} and ${e.counts[two[1]]}${capped}${e.flipped === s ? `. ${twoDigits(e.numbersBefore[s])} flipped by ${names.first(by)}’s ${underPar(e.grosses[by], e.par).toLowerCase()}` : ''}`,
       }, ...two.map(i => ({
         name: names.first(i), on: false, value: String(e.nets[i]),
-        sub: `${work(e.grosses[i], e.extras[i], null, e.pickups?.[i])}${e.birdies[i] ? '. Birdie or better' : ''}`,
+        sub: `${work(e.grosses[i], e.extras[i], null, e.pickups?.[i])}${e.birdies[i] ? `. ${underPar(e.grosses[i], e.par)}` : ''}`,
       }))];
     });
   }

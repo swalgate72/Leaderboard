@@ -27,7 +27,8 @@ export {
 //   4      — Daytona and Shamble added; both are scored entirely in this file
 //   5      — Wolf added, also scored entirely in this file
 //   6      — Rowan added, also scored entirely in this file
-//   7      — Blind Wolf added, for rounds with wolfBlind on
+//   7      — Blind Wolf added, for rounds with wolfBlind on. When players tie for fewest points on a
+//            catch-up hole, the Wolf is the first of those tied in the order (before: the usual Wolf)
 export const RULES_VERSION = 7;
 
 // Setup options that this file understands and the engine does not
@@ -50,6 +51,9 @@ export function shortNames(names) {
     return `${n} (${full.slice(0, i + 1).filter(o => o.toLowerCase() === n.toLowerCase()).length})`;
   });
 }
+
+// A gross score under par in words
+export const underPar = (gross, par) => (gross === 1 ? 'Hole in one' : ['Birdie', 'Eagle', 'Albatross'][par - gross - 1] ?? 'Under par');
 
 // ── What kind of game a round is ─────────────────────────────────
 // Everyone plays their own ball, in two pairs: players 0+1 against 2+3
@@ -253,12 +257,13 @@ function shambleHole(state, grosses, si, par) {
 // old choice no longer fits: the hole is left open and scores nothing until it is chosen again.
 // ================================================================
 export const LONE_WOLF = -1;
-export const BLIND_WOLF = -2;   // alone, declared before anyone tees off: double points, won or lost
+export const BLIND_WOLF = -2;   // alone, declared before anyone tees off
 export const closingHoles = numHoles => (numHoles >= 18 ? 2 : 1);
 const pointsBefore = (state, h) => state.names.map((_, i) => state.log.slice(0, h).reduce((t, e) => t + e.holePts[i], 0));
 
 // Who is Wolf on a hole (0-based), or null on a closing hole that can't be known yet.
-//   by     'rotation', 'catch-up' (fewest points) or 'tied' (level on fewest, so the order stands)
+//   by     'rotation', 'catch-up' (fewest points) or 'tied' (level on fewest, so the order decides)
+//   tied   who is level on fewest, when by is 'tied'
 //   next   who the order gives
 //   order  tee order, with the Wolf last
 export function wolfOnHole(state, h) {
@@ -270,8 +275,9 @@ export function wolfOnHole(state, h) {
   if (h > (state.log?.length ?? 0)) return null;
   const pts = pointsBefore(state, h), fewest = Math.min(...pts);
   const last = pts.flatMap((p, i) => (p === fewest ? [i] : []));
-  const wolf = last.length === 1 ? last[0] : next;
-  return { wolf, by: last.length === 1 ? 'catch-up' : 'tied', next, order: order(wolf) };
+  if (last.length === 1) return { wolf: last[0], by: 'catch-up', next, order: order(last[0]) };
+  const wolf = (state.rulesVersion ?? 0) < 7 ? next : Array.from({ length: n }, (_, k) => (next + k) % n).find(i => last.includes(i));
+  return { wolf, by: 'tied', tied: last, next, order: order(wolf) };
 }
 
 // The holes each player is Wolf on by order alone, for setup: [[1, 5, 9, 13], ...]
@@ -295,7 +301,7 @@ function wolfHole(state, grosses, si) {
   const best  = sides.map(side => Math.min(...side.map(i => nets[i])));
   const result = Math.sign(best[1] - best[0]) || 0;     // 1 = the Wolf's side won
   const winners = result ? sides[result > 0 ? 0 : 1] : [];
-  const each = (lone && result > 0 ? 2 : 1) * (blind ? 2 : 1);
+  const each = blind ? (result > 0 ? 3 : 2) : lone && result > 0 ? 2 : 1;
   return { ...base, partner, lone, ...(blind ? { blind } : {}), sides, best, result, holePts: nets.map((_, i) => (winners.includes(i) ? each : 0)) };
 }
 

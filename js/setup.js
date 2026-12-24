@@ -158,6 +158,7 @@ export function createSetup(app) {
   const first  = i => shortNames(setup.players.map(p => p.name))[i] ?? '';
   const course = () => app.courses().find(c => c.id === setup.courseId) ?? null;
   const teeOf  = p => (p.teeIdx != null && p.teeCourseId === setup.courseId ? p.teeIdx : setup.teeIdx ?? 0);
+  const teePar = t => (t?.par ?? []).reduce((a, b) => a + Number(b), 0);
   const courseHcp = p => app.exactHandicap(p, teeOf(p));
   const from   = () => setup.players.map(p => Math.max(0, flow().basis === 'index' ? Number(p.hcpIndex) || 0 : courseHcp(p)));
   const whole  = n => Math.round(n + 1e-9) || 0;
@@ -575,6 +576,7 @@ export function createSetup(app) {
         ${tees.length > 1 && setup.players.length > 1 ? `${label('Or set tees for one player')}` : ''}
         <div class="su-card">${setup.players.map((p, i) => `<div class="su-row">${avatar(p)}<span class="su-id"><b>${esc(p.name)}</b><small>Course handicap ${whole(courseHcp(p))}</small></span>
           ${tees.length > 1 && setup.players.length > 1 ? `<button type="button" class="su-pill" data-tee="${i}">${esc(tees[teeOf(p)]?.name ?? '')}</button>` : ''}</div>`).join('')}</div>
+        ${setup.players.some(p => teePar(tees[teeOf(p)]) !== teePar(tees[setup.teeIdx])) ? `<p class="su-lead">Everyone is scored to par ${teePar(tees[setup.teeIdx])}. Players on a tee with a different par have the difference added to, or taken off, their course handicap.</p>` : ''}
         ${!tees[setup.teeIdx]?.slopeRating ? '<p class="su-lead">These tees have no slope or rating saved, so course handicaps are the index rounded.</p>' : ''}
 `,
       foot: foot(nextLabel('Next: options'), wrong?.blocked ? 'This course can’t be scored yet' : ''),
@@ -655,7 +657,7 @@ export function createSetup(app) {
           ${toggle('cap', 'Maximum score', f.cap ? `On: no ${f.gross ? 'gross' : 'net'} score counts as more than ${DAYTONA_CAP}.` : 'Off: a ten or more goes first, so 10 and 4 is 104.', f.cap, true)}</div>
           ` : ''}
         ${g.id === 'wolf' && f.size === 4 ? toggle('catchUp', 'Catch-up Wolf', f.catchUp ? `The player with fewest points is Wolf on hole${count >= 18 ? 's' : ''} ${catchUpHoles().join(' and ')}.` : 'Off: the Wolf order carries on to the end.', f.catchUp) : ''}
-        ${g.id === 'wolf' ? toggle('blind', 'Blind Wolf', 'The Wolf can go alone before anyone tees off, for double points. Win: 4 points. Lose: 2 points to each of the others.', f.blind) : ''}
+        ${g.id === 'wolf' ? toggle('blind', 'Blind Wolf', 'The Wolf can go alone before anyone tees off, for more points. Win: 3 points. Lose: 2 points to each of the others.', f.blind) : ''}
         ${g.id === 'rowan' ? `${label('When does 1 vs 2 start?')}<div data-seg="twoUp">${[
           ['', 'Standard', 'The first player to win a hole outright goes 1 up and plays the other two.'],
           ['1', 'Two-up', 'Play as individuals until someone leads by two points.'],

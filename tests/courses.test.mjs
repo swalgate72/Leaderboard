@@ -10,7 +10,7 @@ const rated = tees => tees.map(t => [t.name, t.courseRating, t.slopeRating, sum(
 
 // As first saved on every phone: no ratings, and Red was the women's card
 const old = { name, tees: [tee('White', par, si), tee('Yellow', par, si), tee('Red', ladiesPar, ladiesSi)] }, now = eastBerksUpdate(old);
-assert.deepEqual(rated(now), [['White', 70.8, 125, 69, 6240], ['Yellow', 69.6, 122, 69, 6050], ['Red (women)', 71.9, 128, 71, 5398], ['Red (men)', 66.4, 117, 69, 5398]]);
+assert.deepEqual(rated(now), [['White', 70.8, 125, 69, 6240], ['Yellow', 69.6, 122, 69, 6050], ['Red (women)', 71.9, 128, 72, 5398], ['Red (men)', 66.4, 117, 69, 5398]]);
 assert.deepEqual([now[2].si, now[3].si], [ladiesSi, si]);
 now.forEach(t => assert.deepEqual([...t.si].sort((a, b) => a - b), Array.from({ length: 18 }, (_, i) => i + 1)));
 assert.equal(eastBerksUpdate({ name, tees: now }), null, 'done once');
@@ -19,6 +19,7 @@ assert.equal(eastBerksUpdate({ name, tees: now }), null, 'done once');
 const lib = eastBerksUpdate({ name, tees: [tee('White', par, si, 70.8, 125), tee('Yellow', par, si, 69.6, 122), tee('Red', par, ladiesSi, 66.4, 117)] });
 assert.deepEqual(lib.map(t => t.name), ['White', 'Yellow', 'Red (men)', 'Red (women)']);
 assert.deepEqual(lib[2].si, si);
+assert.deepEqual([lib[3].par, sum(lib[3].par)], [[4,4,5,4,3,4,4,4,3,5,5,4,3,4,4,3,5,4], 72]);
 
 // Anything a person has changed stays, and so do other courses
 assert.equal(eastBerksUpdate({ name, tees: [tee('White', par, si, 70, 120), tee('Red', par, si, 66, 116)] }), null);

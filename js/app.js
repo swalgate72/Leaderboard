@@ -67,12 +67,12 @@ import {
   combinedScoreUsesNet, best2Counting, betterBallCounting, split6Totals, shortNames,
   pairTotalsMode, isScramblePairTotals,
   isOwnBallPairs, isShamblePairs, isBestTwoTeam, usesFullHandicap, drivesUsed,
-  wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF,
+  wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
 } from '../scoring.js?v=20261224b';
 import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261224b';
-import { gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261224b';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261224b';
 import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261224b';
 import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261224b';
 import { scanQr } from './scan.js?v=20261224b';
@@ -937,7 +937,7 @@ async function openSharePlayersModal() {
         label.innerHTML = `
           <input type="checkbox" data-player-id="${p.id}" style="width:1.1rem;height:1.1rem;accent-color:var(--gold);">
           <span style="flex:1;font-size:0.93rem;">${p.name || (p.firstName + ' ' + (p.lastName || '')).trim()}</span>
-          <span style="font-size:0.82rem;opacity:0.55;">${p.hcp != null ? 'HCP '+p.hcp : ''}</span>`;
+          <span style="font-size:0.82rem;opacity:0.55;">${p.hcp != null ? 'HCP '+fmtHandicap(p.hcp) : ''}</span>`;
         list.appendChild(label);
       });
     }
@@ -1056,7 +1056,7 @@ async function _fetchImportCode() {
           style="width:1.1rem;height:1.1rem;margin-top:0.15rem;accent-color:var(--gold);">
         <span style="flex:1;">
           <span style="font-weight:700;font-size:0.95rem;">${p.name}</span>
-          ${p.handicapIndex != null ? `<span style="font-size:0.82rem;opacity:0.6;margin-left:0.4rem;">HCP ${p.handicapIndex}</span>` : ''}
+          ${p.handicapIndex != null ? `<span style="font-size:0.82rem;opacity:0.6;margin-left:0.4rem;">HCP ${fmtHandicap(p.handicapIndex)}</span>` : ''}
           ${p.homeCourse ? `<br><span style="font-size:0.82rem;opacity:0.55;">${p.homeCourse}</span>` : ''}
           ${isDupe ? `<br><span style="font-size:0.8rem;color:#f6ad55;">Already in your list</span>` : ''}
         </span>
@@ -4184,11 +4184,13 @@ function renderDrivesGrids() {
 // Course handicap for a player on a tee, kept unrounded until the allowance is taken.
 // A handicap stored for their home course wins, as in playerHcpValues() below.
 function exactCourseHandicap(p, teeIdx) {
-  const tee = allCourses.find(c => c.id === setup.courseId)?.tees?.[teeIdx], idx = Number(p.hcpIndex) || 0;
+  const tees = allCourses.find(c => c.id === setup.courseId)?.tees, tee = tees?.[teeIdx], idx = Number(p.hcpIndex) || 0;
+  // Everyone is scored to the par of the round's tee, so a player on a tee with another par gets the difference
+  const extra = tee && tees[setup.teeIdx] ? _hcpcPar(tee) - _hcpcPar(tees[setup.teeIdx]) : 0;
   const held = p.home_course_id && p.home_course_id === setup.courseId ? p.home_course_handicaps?.[tee?.name] : null;
   const crs  = held == null || held === '' ? NaN : Number(typeof held === 'object' ? held.course ?? NaN : held);
-  if (Number.isFinite(crs)) return crs;
-  return tee?.courseRating && tee?.slopeRating ? idx * tee.slopeRating / 113 + (tee.courseRating - _hcpcPar(tee)) : idx;
+  if (Number.isFinite(crs)) return crs + extra;
+  return extra + (tee?.courseRating && tee?.slopeRating ? idx * tee.slopeRating / 113 + (tee.courseRating - _hcpcPar(tee)) : idx);
 }
 
 // The tee last played on a course, as its place in the list
@@ -8498,12 +8500,23 @@ function _playerTotals(gs) {
   return Array.from({ length: n }, (_, i) => src?.[i] ?? 0);
 }
 
+// The last hole tied with skins carried: how many nobody wins
+function _skinsLost(gs, entry) {
+  let n = 0;
+  for (let i = gs.log.length - 1; i >= 0; i--) {
+    if (gs.log[i].h1 > entry.h1) continue;
+    if (gs.log[i].winner != null && gs.log[i].winner >= 0) break;
+    n++;
+  }
+  return `Last hole tied, ${_pl(Math.max(1, n), 'skin')} forfeited`;
+}
+
 // What one hole did: "Hole halved", "Steve wins the hole", "Alex wins 3 skins"…
 function _holeOutcome(gs, entry) {
   if (!entry) return '';
   const fmt = gs.format;
   if (fmt === 'skins' && entry.sharedBy) return `Last hole tied, ${_listNames(entry.sharedBy.map(i => _firstName(gs, i)))} share ${_pl(entry.potWon, 'skin')}`;
-  if (fmt === 'skins') return entry.winner == null || entry.winner < 0 ? (gs.skinsCarry === false ? 'Hole tied, no skin won' : (entry.h1 ?? 0) - (gs.holeOffset ?? 0) >= (gs.numHoles ?? 18) ? 'Last hole tied, no skin won' : 'Hole tied, skin carries over') : `${_firstName(gs, entry.winner)} wins ${_pl(entry.potWon, 'skin')}`;
+  if (fmt === 'skins') return entry.winner == null || entry.winner < 0 ? (gs.skinsCarry === false ? 'Hole tied, no skin won' : (entry.h1 ?? 0) - (gs.holeOffset ?? 0) >= (gs.numHoles ?? 18) ? _skinsLost(gs, entry) : 'Hole tied, skin carries over') : `${_firstName(gs, entry.winner)} wins ${_pl(entry.potWon, 'skin')}`;
   if (fmt === 'itc') {
     if (entry.pointScoredBy != null) return `${_firstName(gs, entry.pointScoredBy)} scores a point`;
     if (entry.newChair != null)      return `${_firstName(gs, entry.newChair)} takes the chair`;
@@ -8512,7 +8525,7 @@ function _holeOutcome(gs, entry) {
   if (fmt === 'wolf') {
     if (entry.open) return `${_firstName(gs, entry.wolf)} is now the Wolf, choose again`;
     if (!entry.result) return 'Hole tied, no points';
-    if (entry.lone && entry.result > 0) return entry.blind ? 'Blind Wolf wins, 4 pts' : 'Lone Wolf wins, 2 pts';
+    if (entry.lone && entry.result > 0) return entry.blind ? 'Blind Wolf wins, 3 pts' : 'Lone Wolf wins, 2 pts';
     const won = entry.sides[entry.result > 0 ? 0 : 1];
     return `${_sideNames(gs, won)} ${won.length > 1 ? `win, ${_pl(entry.blind ? 2 : 1, 'pt')} each` : 'wins, 1 pt'}`;
   }
@@ -8604,7 +8617,7 @@ function _roundResult(gs, groups = []) {
     Object.assign(res, { label: 'Result', name: 'No skins won', value: '' });
     res.rows.forEach(r => { r.first = false; r.pos = '='; });
   }
-  return left ? { ...res, note: `The last ${left === 1 ? 'hole was' : `${left} holes were`} tied, so ${_pl(left, 'skin')} ${left === 1 ? 'was' : 'were'} not won.` } : res;
+  return left ? { ...res, note: `The last ${left === 1 ? 'hole was' : `${left} holes were`} tied, so ${_pl(left, 'skin')} ${left === 1 ? 'is' : 'are'} forfeited. Nobody wins ${left === 1 ? 'it' : 'them'}.` } : res;
 }
 
 function _isMatchFormat(gs) {
@@ -8646,8 +8659,14 @@ function _myResult(state) {
   if (_isMatchFormat(g)) return res.winSide < 0 ? 'Halved' : res.winSide === side ? 'Won' : 'Lost';
   const row = res.rows.find(r => r.pi === pi || r.side === side) ?? res.rows[0];
   if (g.format === 'rowan') return !row.first ? 'Lost' : res.label === 'Draw' ? 'Drew' : 'Won';
-  const unit = res.unit === 'pts' || res.unit === 'skins' ? _pl(row.score, res.unit.slice(0, -1)) : `${row.score} ${res.unit}`;
-  return unit;
+  return _scoreTxt(row.score, res.unit);
+}
+const _scoreTxt = (score, unit) => (unit === 'pts' || unit === 'skins' ? _pl(score, unit.slice(0, -1)) : `${score} ${unit ?? ''}`.trim());
+// Whether the signed-in player is the winner, or in the winning pair
+function _iWon(state, res) {
+  const me = _myDisplayName()?.trim().toLowerCase(), names = state.names ?? [], pi = names.findIndex(n => n?.trim().toLowerCase() === me);
+  const top = res.rows.find(r => r.first);
+  return !!top && (top.pi != null ? names[top.pi]?.trim().toLowerCase() === me : top.side === (state.format === 'match' ? pi : pi < 2 ? 0 : 1));
 }
 
 function _courseInitials(name) {
@@ -8680,7 +8699,6 @@ function _chosenDrives(gs) {
   return _shambleTeams(gs).map((_, t) => parseInt(document.querySelector(`.shamble-drive-btn.active[data-pair-driver="${t}"]`)?.dataset.pi ?? '-1', 10));
 }
 
-const _underPar = (gross, par) => (gross === 1 ? 'Hole in one' : ['Birdie', 'Eagle', 'Albatross'][par - gross - 1] ?? 'Under par');
 
 // Daytona and Shamble: repaint what the entered scores make. state and entry are the hole
 // as previewed; ahead = the running totals already include it.
@@ -8689,7 +8707,7 @@ function _paintOwnGames(gs, { state, entry: e }, ahead) {
   const el = (sel, fn) => { const n = document.querySelector(sel); if (n) fn(n); };
   gs.names.forEach((_, i) => {
     const counts = shamble && e.counted.includes(i), birdie = !shamble && gs.daytonaFlip !== false && e.birdies[i];
-    el(`[data-counts="${i}"]`, t => { t.hidden = !(counts || birdie); t.textContent = birdie ? _underPar(e.grosses[i], e.par) : `${_pl(e.holePts?.[i] ?? 0, 'pt')}, counts`; });
+    el(`[data-counts="${i}"]`, t => { t.hidden = !(counts || birdie); t.textContent = birdie ? underPar(e.grosses[i], e.par) : `${_pl(e.holePts?.[i] ?? 0, 'pt')}, counts`; });
     el(`[data-sub="${i}"]`, t => {
       t.hidden = !shamble || counts;
       t.textContent = shamble ? _pl(e.holePts[i], 'pt') : '';
@@ -8703,8 +8721,8 @@ function _paintOwnGames(gs, { state, entry: e }, ahead) {
     const foot = card.querySelector('.pair-number');
     if (!foot) return;
     const two = [s * 2, s * 2 + 1], [a, b] = two.map(i => e.counts[i]).sort((x, y) => (Math.max(x, y) >= 10 && Math.min(x, y) < 10 ? y - x : x - y));
-    const by  = e.birdies.findIndex((on, i) => on && !two.includes(i));
-    const why = e.flipped === s ? `, flipped by ${_esc(_firstName(gs, by))}’s birdie`
+    const by  = [0, 1, 2, 3].filter(i => !two.includes(i)).sort((x, y) => e.grosses[x] - e.grosses[y])[0];
+    const why = e.flipped === s ? `, flipped by ${_esc(_firstName(gs, by))}’s ${underPar(e.grosses[by], e.par).toLowerCase()}`
       : a >= 10 && b < 10 ? '<br>Double figures go first'
       : two.some(i => e.counts[i] !== e.nets[i]) ? `<br>No score counts over ${gs.daytonaCap}` : '';
     const show = n => String(n).padStart(2, '0');
@@ -8751,7 +8769,7 @@ function _renderWolfHole(el, h, par) {
   const gs = gameState, on = wolfOnHole(gs, h), choosing = _wolfChoosing(), partner = _wolfPartner(gs);
   const n = h + 1 + (gs.holeOffset ?? 0), name = i => _esc(_firstName(gs, i)), ord = ['1st', '2nd', '3rd'];
   if (choosing && on.by !== 'rotation') {
-    const [title, text] = on.by === 'tied' ? [`${name(on.wolf)} is the Wolf`, 'Players tie for fewest points, so the usual order stands.']
+    const [title, text] = on.by === 'tied' ? [`${name(on.wolf)} is the catch-up Wolf`, `${on.tied.length === gs.names.length ? 'Everyone is level' : `${_esc(_sideNames(gs, on.tied))} tie for fewest points`} going into hole ${n}. ${on.tied.includes(on.wolf) ? `${name(on.wolf)} is next in the order.` : 'The usual order stands.'}`]
       : [`${name(on.wolf)} is the catch-up Wolf`, `Fewest points going into hole ${n}. ${on.next === on.wolf ? `The order has ${name(on.wolf)} as Wolf here too.` : `The order would have been ${name(on.next)}.`}`];
     el.insertAdjacentHTML('beforeend', `<div class="wolf-note is-amber"><b>${title}</b><span>${text}</span></div>`);
   }
@@ -8763,7 +8781,7 @@ function _renderWolfHole(el, h, par) {
       <div class="gi-main"><div class="gi-id">${_wolfNameHtml(pi, on.wolf, null)}
         <div class="gi-line">${_runningScore(_playerTotals(gs)[pi], 'pts')}${_shotBadge(_shotsOnHole(pi, h))}<span class="gi-hcp">Tees ${isWolf ? 'last' : ord[k]}</span></div></div>
         ${isWolf ? '' : `<button type="button" class="wolf-pick" data-wolf-pick="${pi}" aria-label="Wolf Pack with ${name(pi)}">Wolf Pack</button>`}</div>
-      ${isWolf ? `<div class="wolf-solo"><button type="button" class="wolf-alone" data-wolf-pick="${LONE_WOLF}">${WOLF_LOGO}Lone Wolf</button>${gs.wolfBlind ? `<button type="button" class="wolf-alone is-blind" data-wolf-pick="${BLIND_WOLF}">Blind Wolf</button></div><p class="wolf-hint">Blind Wolf: choose before anyone tees off, for double points.</p>` : '</div>'}` : ''}</div>`);
+      ${isWolf ? `<div class="wolf-solo"><button type="button" class="wolf-alone" data-wolf-pick="${LONE_WOLF}">${WOLF_LOGO}Lone Wolf</button>${gs.wolfBlind ? `<button type="button" class="wolf-alone is-blind" data-wolf-pick="${BLIND_WOLF}">Blind Wolf</button></div><p class="wolf-hint">Blind Wolf: choose before anyone tees off. Win 3 points, or the others get 2 each.</p>` : '</div>'}` : ''}</div>`);
   });
   if (!choosing) el.insertAdjacentHTML('beforeend', `<div class="wolf-note${partner < 0 ? ' is-amber' : ''}" id="wolf-sides"></div>`);
   el.querySelectorAll('[data-wolf-pick]').forEach(b => b.addEventListener('click', () => _pickWolf(Number(b.dataset.wolfPick))));
@@ -8783,7 +8801,7 @@ function _paintWolf(gs, { state, entry: e }, ahead) {
   if (!el || e.open) return;
   const rest = e.sides[1].length, words = { 2: 'two', 3: 'three' };
   el.innerHTML = e.lone
-    ? `<b>${_esc(_sideNames(gs, e.sides[0]))} ${e.best[0]}, best of the other ${words[rest]} ${e.best[1]}</b><span>${e.blind ? 'Blind Wolf' : 'Lone Wolf'} against the other ${words[rest]}${e.blind ? ', double points' : ''}</span>`
+    ? `<b>${_esc(_sideNames(gs, e.sides[0]))} ${e.best[0]}, best of the other ${words[rest]} ${e.best[1]}</b><span>${e.blind ? 'Blind Wolf' : 'Lone Wolf'} against the other ${words[rest]}</span>`
     : `<b>${_esc(_sideNames(gs, e.sides[0]))} ${e.best[0]}, ${_esc(_sideNames(gs, e.sides[1]))} ${e.best[1]}</b><span>Best ${gs.wolfGross ? 'gross' : 'net'} score on each side counts</span>`;
 }
 
@@ -16328,10 +16346,10 @@ async function loadHistory() {
   _renderHistoryTournaments().catch(e => console.warn('[history] tournaments', e));
   try {
     const rounds   = await roundsLoadHistory(currentUser.id);
-    // The games you have rounds of, with the ones that share a name together
+    // Every game in the app, and any older ones you have rounds of, with the ones that share a name together
     const historyGame = r => { const f = r.game_format; return f === 'groupscramble' ? 'texas' : f; };
     const sel = document.getElementById('history-format-select');
-    const names = new Map(rounds.map(r => [historyGame(r), historyGame(r) === 'texas' ? 'Scramble' : fmtLabel(historyGame(r)).replace(/^(Pairs|Team)\s*—\s*/, '')]));
+    const names = new Map([...GAMES.map(g => g.format), ...rounds.map(historyGame)].map(f => [f, f === 'texas' ? 'Scramble' : fmtLabel(f).replace(/^(Pairs|Team)\s*—\s*/, '')]));
     sel.innerHTML = `<option value="all">All games</option>${[...names].sort((a, b) => a[1].localeCompare(b[1])).map(([v, t]) => `<option value="${_esc(v)}">${_esc(t)}</option>`).join('')}`;
     if (!names.has(historyFilter)) historyFilter = 'all';
     sel.value = historyFilter;
@@ -16348,12 +16366,19 @@ async function loadHistory() {
       let state = r.game_state;
       if (typeof state === 'string') { try { state = JSON.parse(state); } catch { state = null; } }
       const groups = state?.allGroupStates?.length ? state.allGroupStates : state ? [state] : [];
-      let outcome = '', mine = '';
+      let outcome = '', head = '', headLabel = '';   // the winner's score is the headline; yours goes underneath
       try {
         if (state) {
           const res = _roundResult(mergeGroupStates(groups, state), groups);
-          outcome = res.label === 'Winner' ? `${res.name} won${res.how ? ` ${res.how}` : ''}${_isMatchFormat(state) && res.value ? ` ${res.value}` : ''}` : res.label === 'Tied' ? `${res.name} tied` : res.label === 'Draw' && res.name !== 'All square' ? `${res.name} drew` : res.name;
-          mine = _myResult(state);
+          outcome = res.label === 'Winner' ? `${res.name} won${res.how ? ` ${res.how}` : ''}` : res.label === 'Tied' ? `${res.name} tied` : res.label === 'Draw' && res.name !== 'All square' ? `${res.name} drew` : res.name;
+          const mine = _myResult(state), won = res.label === 'Winner', team = isBestTwoTeam(state) || _isTeamScramble(state);
+          const score = res.value === '' ? '' : _scoreTxt(res.value, res.unit);
+          if (state.tourn)                          [head, headLabel] = [mine, mine && 'You'];
+          else if (won || res.label === 'Tied')     [head, headLabel] = [score, res.label];
+          else if (team)                            [head, headLabel] = [score, 'Team'];
+          else if (res.rows.length === 1)           [head, headLabel] = [score, mine ? 'You' : ''];
+          else                                      head = score;
+          if (mine && won && !state.tourn && !team && !_iWon(state, res)) outcome += _isMatchFormat(state) || state.format === 'rowan' ? `, you ${mine.toLowerCase()}` : `, you had ${mine}`;
           if (state.tourn) outcome = `${state.tourn.name}, round ${state.tourn.round}, group ${state.tourn.group.slice(1)}`;
         }
       } catch (e) { console.warn('[history] result', e); }
@@ -16366,7 +16391,7 @@ async function loadHistory() {
             <small>${_shortDate(state?.gameDate ?? r.played_at ?? r.completed_at ?? r.started_at)} · ${_esc(state ? _gameTitle(state) : fmtLabel(r.game_format))}${code}</small>
             <small>${_esc(outcome)}</small>
           </div>
-          <div class="history-card-mine">${mine ? `<small>${isBestTwoTeam(state) || _isTeamScramble(state) ? 'Team' : 'You'}</small>${mine}` : ''}</div>
+          <div class="history-card-mine">${head !== '' ? `<small>${headLabel}</small>${head}` : ''}</div>
           <div class="history-card-chevron">›</div>
         </div>`;
     }).join('');

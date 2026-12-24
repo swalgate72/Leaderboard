@@ -221,8 +221,9 @@ export async function courseDelete(id) {
 }
 
 // East Berkshire, from the club's scorecard (Steve, 24 Dec 2026). The Red tees are rated for men
-// and for women, and women play them to their own pars and stroke indexes, so they are two tees.
+// and for women, and women play them to par 72 and their own stroke indexes, so they are two tees.
 const EAST_BERKS = 'East Berkshire Golf Course';
+const FIRST_RED_PAR = [4,4,5,4,3,4,4,4,3,5,4,4,3,4,4,3,5,4]; // the women's card first saved on phones, with hole 11 as a par 4
 function eastBerksTees() {
   const par = [4,4,4,4,3,4,4,4,3,4,5,4,3,4,4,3,4,4], si = [18,14,4,10,16,8,2,6,12,1,15,13,5,3,11,17,7,9];
   const red = [269,292,412,312,124,325,337,384,133,388,381,291,174,377,315,145,394,345];
@@ -230,7 +231,7 @@ function eastBerksTees() {
     { name: 'White',       color: '#e8e8e8', courseRating: 70.8, slopeRating: 125, si, par, yards: [298,342,429,367,148,365,408,419,145,437,495,372,213,430,379,164,416,413] },
     { name: 'Yellow',      color: '#f5c518', courseRating: 69.6, slopeRating: 122, si, par, yards: [289,327,423,357,138,357,400,408,138,426,477,349,203,421,361,160,409,407] },
     { name: 'Red (women)', color: '#e53e3e', courseRating: 71.9, slopeRating: 128, yards: red,
-      si: [18,10,14,6,16,8,4,2,12,15,3,13,7,1,9,17,11,5], par: [4,4,5,4,3,4,4,4,3,5,4,4,3,4,4,3,5,4] },
+      si: [18,10,14,6,16,8,4,2,12,15,3,13,7,1,9,17,11,5], par: [4,4,5,4,3,4,4,4,3,5,5,4,3,4,4,3,5,4] },
     { name: 'Red (men)',   color: '#e53e3e', courseRating: 66.4, slopeRating: 117, si, par, yards: red },
   ];
 }
@@ -242,14 +243,14 @@ export function eastBerksUpdate(course) {
   if (course.name !== EAST_BERKS) return null;
   const [white, yellow, women, men] = eastBerksTees(), same = (a, b) => String(a) === String(b);
   const blank = t => t.courseRating == null && t.slopeRating == null;
-  const fill  = (t, card) => ({ ...t, name: card.name, si: card.si, courseRating: card.courseRating, slopeRating: card.slopeRating, yards: t.yards?.some(y => y != null) ? t.yards : card.yards });
+  const fill  = (t, card) => ({ ...t, name: card.name, par: card.par, si: card.si, courseRating: card.courseRating, slopeRating: card.slopeRating, yards: t.yards?.some(y => y != null) ? t.yards : card.yards });
   let added = null, changed = false;
   const tees = (course.tees ?? []).map(t => {
     const card = t.name === 'White' ? white : t.name === 'Yellow' ? yellow : null;
     let out = t;
     if (card && blank(t) && same(t.par, card.par) && same(t.si, card.si)) out = fill(t, card);
     else if (t.name === 'Red' && same(t.si, women.si)) {
-      if (blank(t) && same(t.par, women.par)) { out = fill(t, women); added = men; }
+      if (blank(t) && same(t.par, FIRST_RED_PAR)) { out = fill(t, women); added = men; }
       // The course library has the men's rating and pars with the women's stroke indexes
       else if (t.courseRating === men.courseRating && t.slopeRating === men.slopeRating && same(t.par, men.par)) { out = fill(t, men); added = women; }
     }
