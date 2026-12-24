@@ -9,14 +9,14 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261223q';
-import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan } from './setup.js?v=20261223q';
-import { boardHtml, signed } from './board.js?v=20261223q';
+import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261224a';
+import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261224a';
+import { boardHtml, signed } from './board.js?v=20261224a';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261223q';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, courseProblem, shuffle } from './tourn-setup.js?v=20261223q';
+} from './standings.js?v=20261224a';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261224a';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -194,7 +194,7 @@ export function createTournaments(app) {
     if (live.length) { await Promise.allSettled(live.map(r => refresh(r.code))); if (shown === 'hub' && isShown()) draw(); }
   }
   const isShown = () => $('screen-tourn').classList.contains('active') && !$('setup-sheet').classList.contains('open');
-  const winners = rec => { const top = standings(rec.live).rows.filter(r => r.pos === 1); return top.length ? list(top.map(r => (top.length > 1 ? r.name.split(' ')[0] : r.name))) : ''; };
+  const winners = rec => { const top = standings(rec.live).rows.filter(r => r.pos === 1); return top.length ? list(top.map(r => (top.length > 1 ? rowName(rec.live.players)(r) : r.name))) : ''; };
 
   // ================================================================
   // JOINING
@@ -387,7 +387,7 @@ export function createTournaments(app) {
         on: {
           next: () => open(code),
           share: () => share({ title: t.name, text: `Join ${t.name} on Leaderboard. Tap the link, or enter code ${code}.`, url }),
-          copy: async (_, b) => { try { await navigator.clipboard.writeText(url); b.textContent = 'Copied'; } catch { prompt('Copy this link:', url); } },
+          copy: async (_, b) => { try { await navigator.clipboard.writeText(url); b.textContent = 'Copied'; } catch { app.showCopy('Copy this link', url); } },
         },
         wire: async el => { const at = el.querySelector('#tn-qr'); try { at.innerHTML = svg ??= await app.qr(url); } catch { at.textContent = 'QR unavailable. Share the code instead.'; } },
       });
@@ -399,7 +399,7 @@ export function createTournaments(app) {
   async function share({ title, text, url }) {
     try { if (navigator.share) { await navigator.share({ title, text, ...(url ? { url } : {}) }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
     const full = [text, url].filter(Boolean).join('\n');
-    try { await navigator.clipboard.writeText(full); say('Copied. Paste it into a message.'); } catch { prompt('Copy this:', full); }
+    try { await navigator.clipboard.writeText(full); say('Copied. Paste it into a message.'); } catch { app.showCopy('Copy this', full); }
   }
 
   // ================================================================
@@ -416,7 +416,8 @@ export function createTournaments(app) {
       const ids = st.list.filter(id => st.on.has(id) && byId.has(id)), who = ids.map(id => byId.get(id)), min = minInGroup(game), wrong = courseProblem(r);
       const others = groupStates(rec.live, r.n).filter(g => g.id !== gid && g.scorer), me = groupStates(rec.live, r.n).find(g => g.id === gid);
       const short = ids.length < min || ids.length > MAX_ON_PHONE;
-      const h = short ? null : flowHandicaps({ ...s, size: ids.length }, who.map(p => handicapFor(p, s, r)));
+      const hcps = who.map(p => handicapFor(p, s, r)), h = short ? null : flowHandicaps({ ...s, size: ids.length }, hcps);
+      const here = h ? shotsByHole({ ...s, size: ids.length }, hcps, r.course.tee.si.slice(offset, offset + count), offset) : [];
       const elsewhere = id => Object.entries(rec.live.scores?.[r.n] ?? {}).find(([k, c]) => k !== gid && c.players?.some(p => p.id === id))?.[0];
       const other = ![offset + 1, 10].includes(st.hole);
       page({
@@ -426,7 +427,7 @@ export function createTournaments(app) {
           <div class="su-card">${st.list.map(id => {
             const p = byId.get(id), k = ids.indexOf(id), u = h?.units.find(x => x.players.includes(k)), at = elsewhere(id);
             const line = k < 0 ? 'Not playing' : !u ? `Handicap ${app.fmtIndex(p?.adj ?? p?.hcp)}` : h.team ? `${u.players.length > 2 ? 'Team' : 'Pair'} handicap ${u.hcp}` : `Playing handicap ${h.playing[k]}`;
-            return `<button type="button" class="su-row tn-tick" role="checkbox" aria-checked="${k >= 0}" data-a="tick" data-v="${id}"><i></i><span class="su-id"><b>${esc(p?.name ?? 'Player')}</b><small>${line}${at ? `. Also on group ${at.slice(1)}’s card` : ''}</small></span>${u && !h.team ? tag(plural(u.shots, 'shot')) : ''}</button>`;
+            return `<button type="button" class="su-row tn-tick" role="checkbox" aria-checked="${k >= 0}" data-a="tick" data-v="${id}"><i></i><span class="su-id"><b>${esc(p?.name ?? 'Player')}</b><small>${line}${at ? `. Also on group ${at.slice(1)}’s card` : ''}</small></span>${u && !h.team ? tag(`${plural(here.find(x => x.players.includes(k)).total, 'shot')}${count < 18 ? ` on these ${count}` : ''}`) : ''}</button>`;
           }).join('')}</div>
           ${solo ? (ids.length >= MAX_ON_PHONE ? '<div class="tint-card"><b>This group is full</b><p>Four is the most one phone can score. Take someone out to swap a player in.</p></div>' : '<button type="button" class="su-add" data-a="swap">Add a player from another group</button>') : ''}
           ${label('Starting hole')}${seg('hole', [[offset + 1, offset + 1], ...(count === 18 ? [[10, 10]] : []), ['other', other ? `Hole ${st.hole}` : 'Other']], other ? 'other' : st.hole)}
@@ -563,7 +564,7 @@ export function createTournaments(app) {
     if (!rec?.live) return T ? { title: 'Tournament leaderboard', sub: 'Tap to open it', sent: '', place: () => '' } : null;
     const { rows, low } = standings(rec.live), mine = rec.rounds[T.round] ?? {}, box = pendingFor(T.code, T.round);
     const row = i => rows.find(r => r.ids.includes(T.ids[i])), keys = [...new Set(T.ids.map((_, i) => row(i)).filter(r => r?.pos))].sort((a, b) => a.pos - b.pos);
-    const short = r => (r.ids.length > 1 ? r.name : r.name.split(' ')[0]), lead = rows.filter(r => r.pos === 1), show = n => (low ? signed(n) : plural(n, 'pt'));
+    const short = rowName(rec.live.players), lead = rows.filter(r => r.pos === 1), show = n => (low ? signed(n) : plural(n, 'pt'));
     const waiting = box ? 'No signal. Not sent yet' : '';
     return {
       title: keys.length ? `${keys.slice(0, 2).map(r => `${short(r)} ${r.tied ? 'joint ' : ''}${ORD(r.pos)}`).join(', ')} overall` : 'Tournament leaderboard',
@@ -640,7 +641,7 @@ export function createTournaments(app) {
       const top = s.rows.filter(r => r.pos).slice(0, 4), me = s.rows.find(r => r.ids.includes(rec.me));
       const cols = top.length ? top : s.rows.slice(0, 4), thru = Math.max(0, ...s.rows.map(r => r.per.find(p => p.n === n)?.thru ?? 0));
       const live = going && Object.values(rec.live.scores?.[going.n] ?? {}).some(c => c.thru > 0);
-      const leadText = !lead.length ? 'No scores yet' : lead.length > 2 ? `${lead.length} level at the top` : `${lead.map(r => (r.ids.length > 1 ? r.name : r.name.split(' ')[0])).join(' and ')} ${final ? 'won' : leadsWord(lead)}`;
+      const leadText = !lead.length ? 'No scores yet' : lead.length > 2 ? `${lead.length} level at the top` : `${lead.map(rowName(rec.live.players)).join(' and ')} ${final ? 'won' : leadsWord(lead)}`;
       const sub = r => { const now = r.per.find(p => p.n === going?.n); return [r.sub ? esc(r.sub) : '', r.per.length > 1 ? r.per.map(p => showTotal(s.low, p.total)).join(' and ') : '', now?.thru ? (now.thru >= now.count ? 'finished' : `through ${now.thru}`) : r.started ? '' : 'not started', r.behind ? `${r.behind} behind` : ''].filter(Boolean).join(', '); };
       page({
         key: `board-${rec.code}-${st.tab}`, title: t.name, pill: rec.stale || !navigator.onLine ? 'OFFLINE' : final ? 'FINAL' : live ? 'LIVE' : '',
@@ -713,7 +714,7 @@ export function createTournaments(app) {
     const need = next && !roundClosed(next) && !next.groups.some(g => g.players.length);
     page({
       key: `between-${rec.code}`, title: `Round ${n} closed`, meta: t.name, back: () => home(rec),
-      lead: `<div class="res-top"><div class="res-lbl"><small>${top.length > 1 ? 'Level' : 'Leads'} after round ${n}</small><b>${esc(list(top.slice(0, 3).map(r => (r.ids.length > 1 ? r.name : r.name.split(' ')[0]))))}</b></div><div class="res-val"><b>${top.length ? showTotal(s.low, top[0].total) : ''}</b><small>${s.low ? 'to par' : 'pts'}</small></div></div>`,
+      lead: `<div class="res-top"><div class="res-lbl"><small>${top.length > 1 ? 'Level' : 'Leads'} after round ${n}</small><b>${esc(list(top.slice(0, 3).map(rowName(rec.live.players))))}</b></div><div class="res-val"><b>${top.length ? showTotal(s.low, top[0].total) : ''}</b><small>${s.low ? 'to par' : 'pts'}</small></div></div>`,
       body: `${s.rows.slice(0, 4).map(r => rowHtml(rec, s, r, { sub: [r.ids.length === 1 && groupOf(rd, r.ids[0]) ? `Group ${groupOf(rd, r.ids[0]).id.slice(1)}` : esc(r.sub ?? ''), r.behind ? `${r.behind} behind` : r.why ? `on ${r.why}` : ''].filter(Boolean).join(', ') })).join('')}
         ${s.rows.length > 4 ? `<button type="button" class="su-second tn-wide" data-a="board">See all ${s.rows.length}</button>` : '<button type="button" class="su-second tn-wide" data-a="board">Hole by hole</button>'}
         ${next ? `${label('Next')}<div class="su-card"><div class="su-row"><span class="su-id"><b>Round ${next.n}, ${esc(next.course?.name ?? 'course to be picked')}</b><small>${[dayText(next.date), next.course ? `${esc(next.course.tee.name)} tees` : ''].filter(Boolean).join(', ') || 'No date set'}</small></span></div></div>` : ''}
@@ -731,7 +732,7 @@ export function createTournaments(app) {
 
   function finalPage(rec) {
     view = { code: rec.code, draw: () => finalPage(all.get(rec.code)) };
-    const { t } = rec.live, s = standings(rec.live), top = s.rows.filter(r => r.pos === 1), first = r => (r.ids.length > 1 ? r.name : r.name.split(' ')[0]);
+    const { t } = rec.live, s = standings(rec.live), top = s.rows.filter(r => r.pos === 1), first = rowName(rec.live.players);
     const tie = s.rows.find((r, i) => i === 0 && r.why && s.rows[1]?.total === r.total) ? s.rows.slice(0, 2) : null;
     const scored = top.length > 0;
     page({

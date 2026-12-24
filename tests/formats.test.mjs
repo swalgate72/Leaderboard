@@ -71,4 +71,24 @@ assert.deepEqual(F.driveChoices(9, 4), [1, 2]);
 assert.equal(U.cardProblem({ par, si }, 0, 18), null);
 assert.equal(U.cardProblem({ par, si: si.map((v, i) => (i ? v : 3)) }, 0, 18).blocked, false);
 assert.equal(U.cardProblem({ par: [], si }, 0, 18).blocked, true);
+
+// Short names never leave two players looking the same
+assert.deepEqual(S.shortNames(['Meta Muse', 'Test User1', 'Test User2']), ['Meta', 'Test User1', 'Test User2']);
+assert.deepEqual(S.shortNames(['Steve Walgate', 'Steve Jones', 'Alex']), ['Steve W', 'Steve J', 'Alex']);
+assert.deepEqual(S.shortNames(['Ann Smith', 'Ann Smyth', 'Ann']), ['Ann Smith', 'Ann Smyth', 'Ann']);
+assert.deepEqual(S.shortNames(['Al Fox', 'Al Fox', '']), ['Al Fox (1)', 'Al Fox (2)', 'Player 3']);
+
+// One score is marked in each Better Ball pair, also when partners are level
+assert.deepEqual(S.betterBallCounting([4, 4, 5, 3], true), [0, 3]);
+assert.deepEqual(S.betterBallCounting([2, 3, 1, 1], false), [1, 2]);
+
+// Nine holes on an 18-hole card: the full handicap gives only the shots that fall on those holes.
+// East Berkshire front 9, 95%: 17, 23 and 14 are 8, 11 and 7 shots. Halving the handicap too would give 4, 6 and 3.
+{
+  const si9 = [18, 14, 4, 10, 16, 8, 2, 6, 12], flow = { ...U.gameDefaults(F.gameById('stableford')), size: 3 }, hcps = [18, 24, 15];
+  const shown = U.shotsByHole(flow, hcps, si9), plan = U.roundPlan(flow, hcps);
+  assert.deepEqual(shown.map(u => [u.hcp, u.total]), [[17, 8], [23, 11], [14, 7]]);
+  assert.deepEqual(plan.state.playingHandicaps.map(h => si9.reduce((t, s) => t + S.indivStrokesOnHole(h, s), 0)), [8, 11, 7]);
+}
+
 console.log(`formats tests passed (${rounds} rounds)`);

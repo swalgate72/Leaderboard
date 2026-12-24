@@ -14,8 +14,8 @@
 import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
   usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed,
-  combinedScoreUsesNet, best2Counting, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState, holeIndex,
-} from '../scoring.js?v=20261223q';
+  combinedScoreUsesNet, best2Counting, betterBallCounting, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState, holeIndex,
+} from '../scoring.js?v=20261224a';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = a => a.reduce((t, v) => t + (v ?? 0), 0);
@@ -34,7 +34,9 @@ function outright(values, low) {
 export function shortInitials(names) {
   const parts = names.map(n => String(n ?? '?').trim().split(/\s+/));
   const one = parts.map(p => (p[0][0] ?? '?').toUpperCase());
-  const two = parts.map((p, i) => one[i] + (p.length > 1 ? p[p.length - 1][0].toUpperCase() : (p[0][1] ?? '')));
+  // "User1" and "User2" differ only by their number, so use that
+  const digit = names.map(n => String(n ?? '').trim().match(/\d$/)?.[0]);
+  const two = parts.map((p, i) => one[i] + (digit[i] ?? (p.length > 1 ? p[p.length - 1][0].toUpperCase() : (p[0][1] ?? ''))));
   const out = one.map((c, i) => (one.filter(x => x === c).length > 1 ? two[i] : c));
   return out.map((c, i) => (out.filter(x => x === c).length > 1 ? `${c[0]}${i + 1}` : c));
 }
@@ -409,13 +411,13 @@ export function holeDetail(gs, h, names) {
   const totals  = pairTotalsMode(gs);
   const inPts   = fmt === 'stableford' || isBestTwoTeam(gs) || totals === 'stableford' || (fmt === 'csm' && !totals && !combinedScoreUsesNet(gs));
   const count2  = e && fmt === 'best2' ? best2Counting(e.holePts) : [];
-  const bbBest  = e && fmt === 'betterball' ? (totals ? e.sideScores : [e.bbA?.net, e.bbB?.net]) : null;
+  const bbCount = e && fmt === 'betterball' ? betterBallCounting(gs.names.map((_, i) => { const x = shotsOnHole(gs, i, h); return inPts ? stablefordPoints(e.grosses[i], x, par) : e.grosses[i] - x; }), !inPts) : null;
   return gs.names.map((_, i) => {
     const extra = shotsOnHole(gs, i, h);
     if (!e) return { name: names.first(i), sub: extra ? `Gets ${shots(extra)}` : 'No shots here', value: '', on: false };
     const gross = e.grosses[i], n = gross - extra;
     const p = inPts ? stablefordPoints(gross, extra, par) : null;
-    const counts = e.counted && fmt === 'shamble' ? e.counted.includes(i) : fmt === 'best2' ? count2.includes(i) : bbBest ? (inPts ? p : n) === bbBest[i < 2 ? 0 : 1] : null;
+    const counts = e.counted && fmt === 'shamble' ? e.counted.includes(i) : fmt === 'best2' ? count2.includes(i) : bbCount ? bbCount.includes(i) : null;
     const share  = fmt === 'split6' ? e.holePts[i] : null;
     return {
       name: names.first(i), on: counts ?? false,

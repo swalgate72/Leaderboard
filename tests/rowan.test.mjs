@@ -99,4 +99,13 @@ const level = Array(17).fill(tie);
   assert.deepEqual(U.flowHandicaps(flow, from).units.map(u => u.shots), [9, 3, 0]);
   assert.deepEqual(U.roundPlan({ ...flow, twoUp: true }, from).options, { allowancePct: 90, rowanTwoUp: true, rowanGross: false });
 }
+
+// From the test of 23 December: Ann wins 1 and 2, the pair win 3 and 4, Ann wins 5 and 6. Changing hole 1
+// to a tie leaves Ann 2 up by a different route: 1–1–1 after four holes, then 3–1–1, which starts 1 vs 2.
+{
+  const g = play(two(), [A, A, Bo, C, A, A]), out = S.editHole(g, 0, [5, 4, 4]);
+  assert.deepEqual([now(g), now(out)], [[0, 2, '200'], [0, 2, '311']]);
+  assert.deepEqual(out.log.map(e => e.after), play(two(), [[5, 4, 4], A, Bo, C, A, A]).log.map(e => e.after));
+  assert.deepEqual([S.rowanBefore(g, 4).solo, S.rowanBefore(out, 4).points], [null, [1, 1, 1]]);
+}
 console.log('rowan tests passed');

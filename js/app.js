@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261223q';
+window.APP_BUILD = '20261224a';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,7 +52,7 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261223q';
+} from '../provider.js?v=20261224a';
 
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
@@ -64,18 +64,18 @@ import {
   buildMultiGroupLeaderboard,
   texasTeamHandicap,
   gpsDistanceYards, buildSideCompResults,
-  combinedScoreUsesNet, best2Counting, split6Totals,
+  combinedScoreUsesNet, best2Counting, betterBallCounting, split6Totals, shortNames,
   pairTotalsMode, isScramblePairTotals,
   isOwnBallPairs, isShamblePairs, isBestTwoTeam, usesFullHandicap, drivesUsed,
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261223q';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261223q';
-import { gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261223q';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261223q';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261223q';
-import { scanQr } from './scan.js?v=20261223q';
+} from '../scoring.js?v=20261224a';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261224a';
+import { gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261224a';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261224a';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261224a';
+import { scanQr } from './scan.js?v=20261224a';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -90,7 +90,7 @@ import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261223q';
+} from './cloud-backup.js?v=20261224a';
 
 
 // ================================================================
@@ -888,7 +888,7 @@ async function openShareProfileModal() {
 
     copyBtn.onclick = async () => {
       try { await navigator.clipboard.writeText(code); }
-      catch { prompt('Profile code:', code); return; }
+      catch { _showCopy('Profile code', code); return; }
       copyBtn.textContent = 'Copied!';
       setTimeout(() => { copyBtn.textContent = 'Copy Code'; }, 2000);
     };
@@ -1549,12 +1549,12 @@ function openFriendInviteModal() {
         if (navigator.share) { await navigator.share({ title: 'Leaderboard', text, url: _fiInvite.url }); return; }
       } catch (e) { if (e?.name === 'AbortError') return; }
       try { await navigator.clipboard.writeText(`${text}\n${_fiInvite.url}`); _fiSetStatus('Link copied — paste it into a message.'); }
-      catch { prompt('Copy this link:', _fiInvite.url); }
+      catch { _showCopy('Copy this link', _fiInvite.url); }
     });
     document.getElementById('btn-fi-copy')?.addEventListener('click', async () => {
       if (!_fiInvite) return;
       try { await navigator.clipboard.writeText(_fiInvite.code); _fiSetStatus('Code copied.'); }
-      catch { prompt('Your code:', _fiInvite.code); }
+      catch { _showCopy('Your code', _fiInvite.code); }
     });
     document.getElementById('btn-fi-new')?.addEventListener('click', () => _fiLoad({ fresh: true }));
 
@@ -1789,7 +1789,7 @@ function _showRecoveryCode(code, onClose = null) {
 
 document.getElementById('btn-cb-recovery')?.addEventListener('click', async e => {
   const btn = e.currentTarget;
-  if (_recoveryInfo() && !confirm('Make a new recovery code? Your old code will stop working.')) return;
+  if (_recoveryInfo() && !(await _ask('Make a new recovery code?', 'Your old code will stop working.', 'Make a new code'))) return;
   btn.disabled = true;
   try {
     if (!cloudIdentity()) await _cloudStartup();
@@ -1814,7 +1814,7 @@ document.getElementById('btn-cb-now')?.addEventListener('click', async e => {
   } finally { btn.disabled = false; }
 });
 document.getElementById('btn-cb-keep-local')?.addEventListener('click', async () => {
-  if (!confirm('Replace the cloud backup with this phone’s data? The newer backup from the other device is kept as an earlier version for a few days.')) return;
+  if (!(await _ask('Replace the cloud backup with this phone’s data?', 'The newer backup from the other device is kept as an earlier version for a few days.', 'Replace it'))) return;
   const st = await backupNow({ manual: true, force: true });
   if (st.status === 'ok') _cloudToast('✅ Backed up this phone’s data');
 });
@@ -2081,7 +2081,7 @@ function openRecoveryEmailSheet() {
     } finally { btn.disabled = false; }
   };
   remove.onclick = async () => {
-    if (!confirm('Remove your recovery email? You can still recover with a recovery code.')) return;
+    if (!(await _ask('Remove your recovery email?', 'You can still recover with a recovery code.', 'Remove it', { danger: true }))) return;
     try {
       await removeRecoveryEmail();
       _setCloudMeInfo({ ..._cloudMeInfo(), email: null });
@@ -2208,7 +2208,7 @@ document.getElementById('btn-pv-export')?.addEventListener('click', async e => {
 });
 document.getElementById('btn-pv-delete-backup')?.addEventListener('click', async () => {
   if (!cloudIdentity()) { _pvStatus('There is no cloud backup for this phone.'); return; }
-  if (!confirm('Delete your cloud backup and all its earlier versions? The data on this phone stays. Automatic backup will make a new one the next time something changes, unless you delete your account.')) return;
+  if (!(await _ask('Delete your cloud backup and all its earlier versions?', 'The data on this phone stays. Automatic backup will make a new one the next time something changes, unless you delete your account.', 'Delete backup', { danger: true }))) return;
   try {
     await deleteCloudBackup();
     clearBackupState();
@@ -2218,8 +2218,8 @@ document.getElementById('btn-pv-delete-backup')?.addEventListener('click', async
 });
 document.getElementById('btn-pv-delete-account')?.addEventListener('click', async () => {
   if (!cloudIdentity()) { _pvStatus('This phone isn’t linked to a Leaderboard cloud account.'); return; }
-  if (!confirm('Delete your Leaderboard cloud account? This removes your cloud backup, recovery email and codes, friend links and signed-in devices. It can’t be undone.')) return;
-  if (!confirm('Are you sure? Other phones will be signed out, and you won’t be able to recover this profile from the cloud.')) return;
+  if (!(await _ask('Delete your Leaderboard cloud account?', 'This removes your cloud backup, recovery email and codes, friend links and signed-in devices. It can’t be undone.', 'Delete account', { danger: true }))) return;
+  if (!(await _ask('Are you sure?', 'Other phones will be signed out, and you won’t be able to recover this profile from the cloud.', 'Yes, delete it', { danger: true }))) return;
   try {
     await deleteCloudAccount();
     clearBackupState();
@@ -2227,7 +2227,7 @@ document.getElementById('btn-pv-delete-account')?.addEventListener('click', asyn
     _setCloudMeInfo(null);
     try { localStorage.setItem(CLOUD_OFF_KEY, '1'); } catch {}
     _renderBackupCard();
-    if (confirm('Your cloud account is deleted. Also erase everything on this phone (profile, rounds, courses)? Choose Cancel to keep using Leaderboard here without cloud backup.')) {
+    if (await _ask('Your cloud account is deleted', 'Also erase everything on this phone (profile, rounds, courses)? Or keep using Leaderboard here without cloud backup.', 'Erase this phone', { danger: true, no: 'Keep my data here' })) {
       try { localStorage.clear(); } catch {}
       for (const name of ['leaderboard_local', 'lb-safety']) { try { indexedDB.deleteDatabase(name); } catch {} }
       setTimeout(() => window.location.replace('/'), 300);
@@ -2428,8 +2428,8 @@ async function openLogout() {
     show(['This phone was already signed out from another device, so it can’t back up any more.',
       'You can log in again to carry on, or clear this phone. Clearing it loses anything added since its last backup.'], [
       ['Log in again', 'btn-primary', go(() => openCloudRestore({ needCode: true }))],
-      ['Clear this phone', 'btn-danger', () => {
-        if (!confirm('Clear your profile, friends, courses and rounds from this phone? Anything not in your cloud backup is lost for good.')) return;
+      ['Clear this phone', 'btn-danger', async () => {
+        if (!(await _ask('Clear this phone?', 'Your profile, friends, courses and rounds are removed from it. Anything not in your cloud backup is lost for good.', 'Clear this phone', { danger: true }))) return;
         busy = true;
         wipe(msg => { busy = false; resumeCloudBackup(); status.textContent = msg; });
       }],
@@ -2692,7 +2692,7 @@ async function toggleTournamentMode() {
   const s = _tournState();
   if (s.active) {
     // Turn off — ask for confirmation
-    if (!confirm('End tournament mode? The code will be cleared.')) return;
+    if (!(await _ask('End tournament mode?', 'The code will be cleared.', 'End it'))) return;
     _saveTournState({ active: false, rounds: 1, currentRound: 1, code: null, sameClub: true });
     updateHeroCodePills(null);
     try { localStorage.removeItem('lb-game-code'); } catch {}
@@ -2767,7 +2767,7 @@ function tournNewRound() {
   const s = _tournState();
   if (!s.active || !s.code) return;
   if (s.currentRound >= s.rounds) {
-    alert('All rounds complete for this tournament.');
+    _tell('All rounds complete for this tournament.');
     return;
   }
   const next = s.currentRound + 1;
@@ -3318,8 +3318,11 @@ function fmtLabel(fmt) { return FORMAT_LABELS[fmt] ?? _LOCAL_FORMAT_LABELS[fmt] 
 
 // Small inline cowboy hat icon for Texas Scramble labels (text-height, inline)
 const TEXAS_HAT_SMALL = `<svg viewBox="0 0 36 28" width="18" height="14" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:inline-block;vertical-align:-0.15em;margin-right:3px;"><ellipse cx="18" cy="22" rx="16" ry="4.5" fill="currentColor" opacity="0.18"/><path d="M4 22c0 0 2-1 14-1s14 1 14 1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 22V14c0-5 2.5-9 8-9s8 4 8 9v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 14H4.5C3 14 2 15.2 2 16.5c0 2 1.5 4 3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M26 14h5.5c1.5 0 2.5 1.2 2.5 2.5c0 2-1.5 4-3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10c0-1 0.5-2.5 4-2.5s4 1.5 4 2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
-function shortName(fullName) {
+// Short enough for a column, and never the same for two players in the round
+function shortName(fullName, names = gameState?.names) {
   if (!fullName) return '';
+  const at = (names ?? []).indexOf(fullName);
+  if (at >= 0) return shortNames(names)[at];
   const parts = fullName.trim().split(' ').filter(Boolean);
   if (parts.length === 1) return parts[0];
   return parts[0] + ' ' + parts[parts.length - 1][0].toUpperCase();
@@ -3649,7 +3652,7 @@ async function onSignedIn(user) {
         const profile = await _workerFetch(`/player/alias/${encodeURIComponent(fromAlias)}`);
         const already = allFriends.some(f => f.cfProfileId === profile.id || f.cfAlias === profile.alias);
         if (!already) {
-          const add = confirm(`Add ${profile.name} (${profile.alias}) to your friends?`);
+          const add = await _ask(`Add ${profile.name} to your friends?`, `Their code is ${profile.alias}.`, 'Add friend');
           if (add) {
             await _addFriendFromCFProfile(profile);
             const t = document.createElement('div');
@@ -4234,7 +4237,7 @@ const tourneyFlow = createTournaments({
   sheet: setupFlow.sheet, closeSheet: setupFlow.closeSheet,
   store: idbTournaments, workerUrl: SYNC_WORKER_URL, siteUrl: 'https://ldrbd.app/',
   qr: async url => (await getQRMod()).toSVG(url, { errorCorrectionLevel: 'M', margin: 1, width: 190, color: { dark: '#06281b', light: '#ffffff' } }),
-  scan: scanQr, toast: _toast,
+  scan: scanQr, toast: _toast, showCopy: _showCopy,
   round: () => gameState, startRound: _startTournamentRound, openRound: _openTournamentRound, endRound: _endTournamentRound,
   toScoring: () => { showScreen('screen-game'); renderGameTopBar(); renderScoreHeader(); renderHolePanel(); },
   older: {
@@ -4254,18 +4257,50 @@ tourneyFlow.onPaint(() => {
   if (document.getElementById('screen-end-round').classList.contains('active')) _renderTournEnd();
 });
 
-function _toast(text) {
+// Messages and questions inside the app. The browser's own alert, confirm and prompt boxes are
+// closed unseen by some browsers, which reads as the answer no. Each opens over everything else.
+function _dialog({ title, text = '', copy = null, buttons }) {
+  return new Promise(done => {
+    const from = document.activeElement, el = document.createElement('div');
+    el.className = 'su-shade app-ask open';
+    el.innerHTML = `<div class="sheet su-sheet" role="alertdialog" aria-modal="true" aria-label="${_esc(title)}"><h2>${_esc(title)}</h2>${text ? `<p>${_esc(text)}</p>` : ''}
+      ${copy != null ? `<label class="su-field"><input type="text" readonly value="${_esc(copy)}" aria-label="${_esc(title)}"></label>` : ''}
+      ${buttons.map(([label, cls], i) => `<button type="button" class="${cls}" data-i="${i}">${_esc(label)}</button>`).join('')}</div>`;
+    const close = i => { el.remove(); from?.focus?.({ preventScroll: true }); done(i); };
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-i]');
+      if (b) close(Number(b.dataset.i)); else if (e.target === el) close(-1);
+    });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') close(-1); });
+    document.body.appendChild(el);
+    (el.querySelector('input') ?? el.querySelector('[data-i]')).focus({ preventScroll: true });
+    el.querySelector('input')?.select();
+  });
+}
+function _tell(msg) { return _dialog({ title: String(msg), buttons: [['OK', 'su-next']] }); }
+// True only when the yes button is pressed
+function _ask(title, text, yes, { danger = false, no = 'Cancel' } = {}) {
+  return _dialog({ title, text, buttons: danger ? [[yes, 'btn-text-danger'], [no, 'su-next']] : [[yes, 'su-next'], [no, 'su-quiet']] }).then(i => i === 0);
+}
+function _showCopy(title, copy) { return _dialog({ title, copy, buttons: [['Done', 'su-next']] }); }
+
+function _toast(text, action = null) {
   document.getElementById('app-toast')?.remove();
-  const t = Object.assign(document.createElement('div'), { id: 'app-toast', className: 'app-toast', textContent: text });
+  const t = Object.assign(document.createElement('div'), { id: 'app-toast', className: `app-toast${document.getElementById('screen-game')?.classList.contains('active') ? ' is-high' : ''}`, textContent: text });
   t.setAttribute('role', 'status');
+  if (action) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: action.label });
+    b.addEventListener('click', () => { t.remove(); action.run(); });
+    t.append(b);
+  }
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), 2600);
+  setTimeout(() => t.remove(), action ? 6000 : 2600);
 }
 
 // Score one group of a tournament with the ordinary scoring screens. Returns the round's id.
 async function _startTournamentRound({ flow, plan, from, players, meId, course, holes, shift, state, tourn }) {
   const was = { ...setup }, scramble = isScramble(plan.game);   // a casual setup in progress is put back afterwards
-  const first = i => { const f = players[i].name.split(' ')[0]; return players.some((p, k) => k !== i && p.name.split(' ')[0] === f) ? shortName(players[i].name) : f; };
+  const short = shortNames(players.map(p => p.name)), first = i => short[i];
   Object.assign(setup, {
     flow, scoring: plan.game.format, teamScoringMode: flow.mode ?? 'match', category: null,
     texasScoringFmt: scramble ? flow.mode : 'stableford', texasMode: flow.method, texasTeamSize: plan.pairs ? 2 : players.length,
@@ -4553,7 +4588,7 @@ document.getElementById('setup-home-pairs') ?.addEventListener('click', () => se
 document.getElementById('setup-home-review')?.addEventListener('click', () => setupHomeAndSave('screen-setup-review'));
 
 document.getElementById('btn-setup-course-next')?.addEventListener('click', () => {
-  if (!setup.courseId) { alert('Please select a course.'); return; }
+  if (!setup.courseId) { _tell('Please select a course.'); return; }
   setup.gameDate  = document.getElementById('setup-game-date').value || new Date().toISOString().slice(0, 10);
   setup.numGroups = 1; // will be set on the groups screen
 
@@ -5088,7 +5123,7 @@ function openFriendsPickerModal() {
         saveSetupState('screen-setup-players'); saveSetupDraft(); renderSetupPlayerList();
       } else {
         const capMsg = playerCapAlert(1);
-        if (capMsg) { alert(capMsg); b.disabled = false; return; }
+        if (capMsg) { _tell(capMsg); b.disabled = false; return; }
         await _addFriendToSetup(f);
       }
       _fpExpandedId = null;
@@ -5322,7 +5357,7 @@ function playerCapAlert(adding = 1, pending = 0) {
 document.getElementById('btn-setup-add-new-player')?.addEventListener('click', () => {
   if (_gateScorer(() => document.getElementById('btn-setup-add-new-player').click())) return;
   const capMsg = playerCapAlert(1);
-  if (capMsg) { alert(capMsg); return; }
+  if (capMsg) { _tell(capMsg); return; }
   // Pre-fill course/playing HCP from tee data if available
   const tee = (() => {
     try {
@@ -5397,7 +5432,7 @@ document.getElementById('modal-add-game-player-close')?.addEventListener('click'
 document.getElementById('btn-setup-add-from-friends')?.addEventListener('click', () => {
   if (_gateScorer(() => document.getElementById('btn-setup-add-from-friends').click())) return;
   const capMsg = playerCapAlert(1);
-  if (capMsg) { alert(capMsg); return; }
+  if (capMsg) { _tell(capMsg); return; }
   openFriendsPickerModal();
 });
 
@@ -5472,7 +5507,7 @@ document.getElementById('btn-game-confirm-player')?.addEventListener('click', as
   const hcpRaw  = document.getElementById('game-manual-hcp').value.trim();
   const name    = first ? `${first} ${last}`.trim() : document.getElementById('game-manual-name').value.trim();
   if (!name) {
-    alert('Please enter a player name.');
+    _tell('Please enter a player name.');
     confirmBtn._busy = false; confirmBtn.disabled = false;
     return;
   }
@@ -5527,7 +5562,7 @@ document.getElementById('btn-game-confirm-player')?.addEventListener('click', as
       });
     } catch(err) {
       console.error('[guest] Update failed:', err.message);
-      alert('Could not update player: ' + err.message);
+      _tell('Could not update player: ' + err.message);
     }
     // Restore UI
     const saveGuestEl2 = document.getElementById('game-manual-save-guest');
@@ -5566,7 +5601,7 @@ document.getElementById('btn-game-confirm-player')?.addEventListener('click', as
       }
     } catch (err) {
       console.error('[guest] FAILED:', err.message);
-      alert('Could not save guest: ' + err.message);
+      _tell('Could not save guest: ' + err.message);
     }
   }
 
@@ -5642,7 +5677,7 @@ document.getElementById('btn-setup-players-next')?.addEventListener('click', () 
     : setup.scoring === 'texas' ? (setup.texasTeamSize ?? 2) * 2
     : ['match','best2','skins','itc'].includes(setup.scoring) ? 2
     : 1;
-  if (filled.length < minPlayers) { alert(`Add at least ${minPlayers} player${minPlayers > 1 ? 's' : ''}.`); return; }
+  if (filled.length < minPlayers) { _tell(`Add at least ${minPlayers} player${minPlayers > 1 ? 's' : ''}.`); return; }
 
   // Formats that need the Arrange Groups / Pair Up screen
   const NEEDS_GROUPS = ['match','betterball','csm','foursomes','greensomes','texas'];
@@ -5781,7 +5816,7 @@ async function openCourseQRModal() {
         await navigator.clipboard.writeText(qrUrl);
         copyBtn.textContent = 'Copied!';
         setTimeout(() => { copyBtn.textContent = 'Copy course link'; }, 2000);
-      } catch { prompt('Copy this course link:', qrUrl); }
+      } catch { _showCopy('Copy this course link', qrUrl); }
     };
   }
 
@@ -5975,7 +6010,7 @@ async function openQRShareModal(competitionRec) {
             await navigator.clipboard.writeText(url);
             shareBtn.textContent = 'Copied!';
             setTimeout(() => { shareBtn.textContent = 'Share join link'; }, 2000);
-          } catch { prompt('Copy this link:', url); }
+          } catch { _showCopy('Copy this link', url); }
         }
       };
     }
@@ -5989,7 +6024,7 @@ async function openQRShareModal(competitionRec) {
           codeBtn.textContent = 'Code copied!';
           setTimeout(() => { codeBtn.textContent = 'Copy competition code'; }, 2000);
         } catch {
-          prompt('Copy this code:', joinCode);
+          _showCopy('Copy this code', joinCode);
         }
       };
     }
@@ -6050,7 +6085,7 @@ document.getElementById('btn-share-competition-qr')?.addEventListener('click', a
     await openQRShareModal(compRec);
   } catch (err) {
     console.error('[QR] error:', err);
-    alert('Could not generate QR code. Please try again.');
+    _tell('Could not generate QR code. Please try again.');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Share Competition QR'; }
   }
@@ -6200,7 +6235,7 @@ document.getElementById('modal-qr-share')?.addEventListener('click', e => {
       c.name?.trim().toLowerCase() === cp?.name?.trim().toLowerCase()
     );
     if (!courseRec) {
-      alert('Course not found. Please scan the Course Info QR first.');
+      _tell('Course not found. Please scan the Course Info QR first.');
       return;
     }
 
@@ -7089,12 +7124,12 @@ document.getElementById('btn-setup-pairs-next')?.addEventListener('click', () =>
   const named      = setup.players.filter(p => p.name);
   const unassigned = named.filter(p => p.pairIndex == null || p.pairIndex === -1);
   if (unassigned.length > 0) {
-    alert(`${unassigned.map(p => p.name).join(', ')} still need${unassigned.length === 1 ? 's' : ''} to be assigned to a pair.`);
+    _tell(`${unassigned.map(p => p.name).join(', ')} still need${unassigned.length === 1 ? 's' : ''} to be assigned to a pair.`);
     return;
   }
   const incompletePairs = setup.pairs.filter(pair => pair.playerIndices.length < 2);
   if (incompletePairs.length > 0) {
-    alert(`${incompletePairs.map(p => `"${p.name}"`).join(', ')} need${incompletePairs.length === 1 ? 's' : ''} a second player.`);
+    _tell(`${incompletePairs.map(p => `"${p.name}"`).join(', ')} need${incompletePairs.length === 1 ? 's' : ''} a second player.`);
     return;
   }
   // Skip the groups screen — go straight to review
@@ -7739,7 +7774,7 @@ async function teeOff(plan = null) {
     try {
       const course = allCourses.find(c => c.id === setup.courseId);
       const tee    = course?.tees?.[setup.teeIdx];
-      if (!course || !tee) { alert('Please select a course and tee.'); return; }
+      if (!course || !tee) { _tell('Please select a course and tee.'); return; }
 
       if (!activeTournPlayers?.length) {
         activeTournPlayers = await tournamentPlayersLoad(setup.tournamentId).catch(() => []);
@@ -7777,7 +7812,7 @@ async function teeOff(plan = null) {
       });
 
       if (!localTournGroups.some(g => g.players.length > 0)) {
-        alert('Could not match players to tournament roster. Please go back and check the player list.');
+        _tell('Could not match players to tournament roster. Please go back and check the player list.');
         return;
       }
 
@@ -7793,7 +7828,7 @@ async function teeOff(plan = null) {
       // TODO: restore legacy tournament round-start via API call if needed.
     } catch (err) {
       console.error('[teeOff] tournament branch failed:', err);
-      alert('Could not start the round: ' + (err.message || 'Unknown error. Please try again.'));
+      _tell('Could not start the round: ' + (err.message || 'Unknown error. Please try again.'));
       if (btn) { btn.disabled = false; btn.textContent = 'TEE OFF →'; }
       return;
     }
@@ -7807,13 +7842,13 @@ async function teeOff(plan = null) {
   // A tournament round is scored from the card saved with the tournament, the same on every phone
   const course = plan?.tournament?.course ?? allCourses.find(c => c.id === setup.courseId);
   if (!course) {
-    alert('Please select a course before teeing off.');
+    _tell('Please select a course before teeing off.');
     return;
   }
   if (!course.tees?.[setup.teeIdx ?? 0]) setup.teeIdx = 0;
   const tee = course.tees?.[setup.teeIdx ?? 0];
   if (!tee) {
-    alert('No tee data found for this course. Please go back and select a course.');
+    _tell('No tee data found for this course. Please go back and select a course.');
     return;
   }
   const { offset, count } = holeRange(setup.holes);
@@ -8111,7 +8146,7 @@ async function teeOff(plan = null) {
     return roundId;
   } catch (err) {
     if (plan?.tournament) throw err;   // shown on the tournament's own page
-    alert('Could not start round: ' + (err.message ?? err));
+    _tell('Could not start round: ' + (err.message ?? err));
   } finally {
     btn.disabled = false; btn.textContent = 'TEE OFF →';
   }
@@ -8392,12 +8427,9 @@ function _sideState(gs, side) {
   return { txt: !ms ? 'All Sq' : ms > 0 ? `${up} Up` : `${up} Dn`, col: paint(!ms, ms > 0) };
 }
 
-// Shortest name that is still unique in the group: "Steve", or "Steve W" when two share a first name.
+// Shortest name that is still unique in the group: "Steve", "Steve W", or the whole name if that still clashes.
 function _firstName(gs, i) {
-  const nm = gs.names?.[i] ?? `Player ${i + 1}`;
-  const first = nm.trim().split(' ')[0];
-  const clash = (gs.names ?? []).some((o, k) => k !== i && o?.trim().split(' ')[0] === first);
-  return clash ? shortName(nm) : first;
+  return shortNames(gs.names ?? [])[i] ?? `Player ${i + 1}`;
 }
 function _sideName(gs, side) {
   const custom = _isPairScored(gs) && gs.names === gameState?.names ? setup.pairs?.[side]?.teamName?.trim() : '';
@@ -8423,7 +8455,7 @@ function _standing(gs) {
     const who  = fmt === 'match' ? _firstName(gs, side) : _sideName(gs, side);
     const verb = fmt === 'match' ? ' is' : ' are';
     if (up > left)  return { title: `${who} won ${left ? `${up}&${left}` : `${up} up`}`, sub: toPlay, side };
-    return { title: `${who}${verb} ${up} up`, sub: toPlay, side };
+    return { title: `${who}${verb} ${up} up`, sub: up === left ? `Dormie, ${toPlay}` : toPlay, side };
   }
   if (_pairsOnTotals(gs)) {
     const stroke = _teamMode(gs) === 'stroke';
@@ -8451,6 +8483,7 @@ function _standing(gs) {
   const best    = low ? Math.min(...scores) : Math.max(...scores);
   const leaders = scores.map((s, i) => (s === best ? i : -1)).filter(i => i >= 0);
   const bestTxt = low ? `${best} net` : _pl(best, unit);
+  if (fmt === 'skins' && !best) return { title: done ? 'No skins won' : 'No skins won yet', sub: thru };
   if (leaders.length === scores.length) return { title: `All level on ${bestTxt}`, sub: thru };
   if (leaders.length > 1) return { title: `${_listNames(leaders.map(i => _firstName(gs, i)))} ${done ? 'tie' : 'lead'} on ${bestTxt}`, sub: thru };
   const rest = scores.filter((_, i) => i !== leaders[0]);
@@ -8559,11 +8592,19 @@ function _roundResult(gs, groups = []) {
 
   const low    = fmt === 'stroke';
   const totals = _playerTotals(gs), wolves = fmt === 'wolf' ? wolfRecord(gs) : null;
-  return _rankResult((gs.names ?? []).map((name, i) => {
+  const res = _rankResult((gs.names ?? []).map((name, i) => {
     let gross = 0, shots = 0, picked = false;
     log.forEach(e => { gross += e.grosses?.[i] ?? 0; shots += e.extras?.[i] ?? 0; if (e.pickups?.[i]) picked = true; });
     return { name, score: totals[i], pi: i, sub: wolves ? _wolfRecordTxt(wolves[i]) : picked ? 'Picked up on a hole' : low ? `Gross ${gross}` : `Gross ${gross} · Net ${gross - shots}` };
   }), low, fmt === 'skins' ? 'skins' : low ? 'net' : 'pts');
+  if (fmt !== 'skins') return res;
+  // Nobody wins a round of ties, and skins still in the pot at the end go to no one
+  const left = log.length >= (gs.numHoles ?? 18) && gs.skinsCarry !== false ? (gs.pot ?? 1) - 1 : 0;
+  if (!totals.some(Boolean)) {
+    Object.assign(res, { label: 'Result', name: 'No skins won', value: '' });
+    res.rows.forEach(r => { r.first = false; r.pos = '='; });
+  }
+  return left ? { ...res, note: `The last ${left === 1 ? 'hole was' : `${left} holes were`} tied, so ${_pl(left, 'skin')} ${left === 1 ? 'was' : 'were'} not won.` } : res;
 }
 
 function _isMatchFormat(gs) {
@@ -8580,8 +8621,8 @@ function _rankResult(rows, lowWins, unit) {
     r.first = r.pos === 1;
     r.unit  = unit;
   });
-  const top = rows.filter(r => r.first);
-  return { label: rows.length < 2 ? 'Result' : top.length > 1 ? 'Tied' : 'Winner', name: _listNames(top.map(r => top.length > 1 ? r.name.split(' ')[0] : r.name)), value: rows[0]?.score ?? '', unit, rows };
+  const top = rows.filter(r => r.first), short = shortNames(rows.map(r => r.name));
+  return { label: rows.length < 2 ? 'Result' : top.length > 1 ? 'Tied' : 'Winner', name: _listNames(top.map(r => top.length > 1 ? short[rows.indexOf(r)] : r.name)), value: rows[0]?.score ?? '', unit, rows };
 }
 
 function _resultRowsHtml(res) {
@@ -8639,6 +8680,8 @@ function _chosenDrives(gs) {
   return _shambleTeams(gs).map((_, t) => parseInt(document.querySelector(`.shamble-drive-btn.active[data-pair-driver="${t}"]`)?.dataset.pi ?? '-1', 10));
 }
 
+const _underPar = (gross, par) => (gross === 1 ? 'Hole in one' : ['Birdie', 'Eagle', 'Albatross'][par - gross - 1] ?? 'Under par');
+
 // Daytona and Shamble: repaint what the entered scores make. state and entry are the hole
 // as previewed; ahead = the running totals already include it.
 function _paintOwnGames(gs, { state, entry: e }, ahead) {
@@ -8646,7 +8689,7 @@ function _paintOwnGames(gs, { state, entry: e }, ahead) {
   const el = (sel, fn) => { const n = document.querySelector(sel); if (n) fn(n); };
   gs.names.forEach((_, i) => {
     const counts = shamble && e.counted.includes(i), birdie = !shamble && gs.daytonaFlip !== false && e.birdies[i];
-    el(`[data-counts="${i}"]`, t => { t.hidden = !(counts || birdie); t.textContent = birdie ? 'Birdie' : `${_pl(e.holePts?.[i] ?? 0, 'pt')}, counts`; });
+    el(`[data-counts="${i}"]`, t => { t.hidden = !(counts || birdie); t.textContent = birdie ? _underPar(e.grosses[i], e.par) : `${_pl(e.holePts?.[i] ?? 0, 'pt')}, counts`; });
     el(`[data-sub="${i}"]`, t => {
       t.hidden = !shamble || counts;
       t.textContent = shamble ? _pl(e.holePts[i], 'pt') : '';
@@ -8656,7 +8699,7 @@ function _paintOwnGames(gs, { state, entry: e }, ahead) {
   if (!isOwnBallPairs(gs)) return;
   [0, 1].forEach(s => el(`.pair-card[data-side="${s}"]`, card => {
     card.classList.toggle('is-winning', (s ? -1 : 1) * e.result > 0);
-    card.querySelector('.pair-total').textContent = _pl((ahead ? state : gs).teamPts[s], 'pt');
+    card.querySelector('.pair-total').textContent = `Total ${_pl((ahead ? state : gs).teamPts[s], 'pt')}`;
     const foot = card.querySelector('.pair-number');
     if (!foot) return;
     const two = [s * 2, s * 2 + 1], [a, b] = two.map(i => e.counts[i]).sort((x, y) => (Math.max(x, y) >= 10 && Math.min(x, y) < 10 ? y - x : x - y));
@@ -8709,7 +8752,7 @@ function _renderWolfHole(el, h, par) {
   const n = h + 1 + (gs.holeOffset ?? 0), name = i => _esc(_firstName(gs, i)), ord = ['1st', '2nd', '3rd'];
   if (choosing && on.by !== 'rotation') {
     const [title, text] = on.by === 'tied' ? [`${name(on.wolf)} is the Wolf`, 'Players tie for fewest points, so the usual order stands.']
-      : [`${name(on.wolf)} is the catch-up Wolf`, `Fewest points going into hole ${n}. ${on.next === on.wolf ? 'They were next anyway.' : `${name(on.next)} was next.`}`];
+      : [`${name(on.wolf)} is the catch-up Wolf`, `Fewest points going into hole ${n}. ${on.next === on.wolf ? `The order has ${name(on.wolf)} as Wolf here too.` : `The order would have been ${name(on.next)}.`}`];
     el.insertAdjacentHTML('beforeend', `<div class="wolf-note is-amber"><b>${title}</b><span>${text}</span></div>`);
   }
   if (!choosing || on.by === 'rotation') el.insertAdjacentHTML('beforeend', `<div class="wolf-top"><span>${!choosing && on.by === 'catch-up' ? 'Catch-up Wolf, tees off last' : 'Order on the tee'}</span>${choosing ? '<span>Wolf goes last</span>' : '<button type="button" id="wolf-change">Change choice</button>'}</div>`);
@@ -8886,7 +8929,7 @@ function _askPlayoffScores(was) {
         n.dataset.value = String(v);
         n.innerHTML = `<b>${v}</b><span>${_netCaption(v, par, extras[k], false, false)}</span>`;
       };
-      _wireStepper(el.querySelector(`[data-k="${k}"]`), `po${k}`, 1, par + extras[k] + 5, set,
+      _wireStepper(el.querySelector(`[data-k="${k}"]`), `po${k}`, 1, _maxScore(par, extras[k]), set,
         () => _openPicker({ name: gs.names[i], h, par, extra: extras[k], current: Number(document.getElementById(`po${k}`).dataset.value), pickupLabel: '', onPick: set }));
     }),
   });
@@ -8989,15 +9032,15 @@ function _refreshHoleSummary() {
       const totals = pairTotalsMode(gameState);
       const useNet = totals ? totals === 'stroke' : fmt === 'betterball' || combinedScoreUsesNet(gameState);
       const tot = e.sideScores ?? (fmt === 'betterball' ? [e.bbA?.net, e.bbB?.net] : [e.totalA, e.totalB]);
-      const each = totals === 'stableford' ? e.sbPts : nets;
+      const each = totals === 'stableford' ? e.sbPts : nets, counting = betterBallCounting(each, totals !== 'stableford');
       [0, 1].forEach(side => {
         const card = document.querySelector(`.pair-card[data-side="${side}"]`);
         if (!card) return;
         card.classList.toggle('is-winning', side === 0 ? e.result > 0 : e.result < 0);
-        card.querySelector('.pair-total').textContent = useNet ? `Pair net ${tot[side]}` : `Pair ${_pl(tot[side], 'pt')}`;
+        card.querySelector('.pair-total').textContent = `${useNet ? `Net ${tot[side]}` : _pl(tot[side], 'pt')} this hole`;
         [side * 2, side * 2 + 1].forEach(pi => {
           const c = card.querySelector(`[data-counts="${pi}"]`);
-          if (c) c.hidden = fmt !== 'betterball' || each[pi] !== tot[side];
+          if (c) c.hidden = fmt !== 'betterball' || counting[side] !== pi;
         });
       });
     } else if (_isPairScored(gameState)) {
@@ -9254,7 +9297,7 @@ function renderHolePanel() {
       _giTouched = true;
       _refreshHoleSummary();
     };
-    _wireStepper(row, 'cv-team', 1, par + teamExtra + 5, setTeam, () => openTeamScorePicker(h, par, teamExtra, setTeam));
+    _wireStepper(row, 'cv-team', 1, _maxScore(par, teamExtra), setTeam, () => openTeamScorePicker(h, par, teamExtra, setTeam));
 
     row.querySelectorAll('.texas-driver-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -9312,7 +9355,7 @@ function renderHolePanel() {
         ${fmtGs === 'greensomes' ? `<div class="gi-next-shot" data-next="${label}"></div>` : ''}`;
       inputsEl.appendChild(row);
 
-      _wireStepper(row, `cv-pair-${label}`, 1, par + extra + 5,
+      _wireStepper(row, `cv-pair-${label}`, 1, _maxScore(par, extra),
         v => setPairScoreValue(label, h, par, v, false),
         () => openPairScorePicker(label, h, par, extra));
 
@@ -9564,7 +9607,7 @@ function openLdBallModal(holeNum, teePos) {
 
   confirmBtn.addEventListener('click', () => {
     const pi = parseInt(modal.dataset.selectedPi, 10);
-    if (isNaN(pi)) { alert('Please select a player first.'); return; }
+    if (isNaN(pi)) { _tell('Please select a player first.'); return; }
     confirmBtn.textContent = 'Locating ball…';
     confirmBtn.disabled    = true;
 
@@ -9655,8 +9698,8 @@ document.getElementById('ld-ntp-cm-save')?.addEventListener('click', async () =>
   const modal = document.getElementById('modal-ld-ntp-mark');
   const pi    = parseInt(modal.dataset.selectedPi, 10);
   const cm    = parseInt(document.getElementById('ld-ntp-cm-input').value, 10);
-  if (isNaN(pi)) { alert('Select a player first.'); return; }
-  if (isNaN(cm) || cm < 0) { alert('Enter a valid distance in cm.'); return; }
+  if (isNaN(pi)) { _tell('Select a player first.'); return; }
+  if (isNaN(cm) || cm < 0) { _tell('Enter a valid distance in cm.'); return; }
 
   const holeNum = parseInt(modal.dataset.holeNum, 10);
   gameState.ntpResults = gameState.ntpResults ?? {};
@@ -9731,6 +9774,9 @@ function _stepperHtml(id, value, caption, isPickup = false) {
     <button type="button" class="gi-arr gi-arr-up" aria-label="One more">${_PLUS_SVG}</button>
   </div>`;
 }
+
+// The most either the + button or the list of numbers will go to
+const _maxScore = (par, extra) => Math.max(par <= 3 ? 9 : par === 4 ? 10 : 11, par + Math.max(0, extra) + 5);
 
 // touchstart acts at once and suppresses the follow-up click, so quick taps never
 // double-fire; _pageScrolling stops a scroll that starts on a button from scoring.
@@ -9857,7 +9903,7 @@ function makePlayerInputRow(pi, h, par) {
       <div class="gi-avatar">${_esc(toInitials(gameState.names[pi]).slice(0, 2))}</div>
       <div class="gi-id">
         <div class="gi-name">${_esc(gameState.names[pi])}</div>
-        <div class="gi-hcp">${isIndiv ? 'Playing' : 'Match'} HCP ${hcp}</div>
+        <div class="gi-hcp">${isIndiv ? 'Playing' : 'Match'} HCP ${hcp}${(gameState.numHoles ?? 18) < 18 && hcp > 0 ? `, ${_pl(gameState.si.reduce((t, _, k) => t + _shotsOnHole(pi, k), 0), 'shot')} on these ${gameState.numHoles}` : ''}</div>
         <div class="gi-line">${_shotBadge(extra)}${tags}</div>
       </div>
       ${hasTotal ? `<div class="gi-total"><b>${total}</b><span>Total ${unit}</span></div>` : ''}
@@ -9866,13 +9912,13 @@ function makePlayerInputRow(pi, h, par) {
     <button type="button" class="gi-pickup-btn${isPickup ? ' is-on' : ''}">${isPickup ? 'Undo pick up' : 'Pick up'}</button>` : `
     <div class="gi-main">
       <div class="gi-id">
-        ${wolf != null ? _wolfNameHtml(pi, wolf, _wolfPartner(gameState)) : `<div class="gi-name">${_esc(isPair ? _firstName(gameState, pi) : shortName(gameState.names[pi]))}</div>`}
+        ${wolf != null ? _wolfNameHtml(pi, wolf, _wolfPartner(gameState)) : `<div class="gi-name">${_esc(_firstName(gameState, pi))}</div>`}
         <div class="gi-line">${hasTotal ? _runningScore(total, unit) : ''}${_shotBadge(extra)}${live ? `<span class="gi-hcp" data-sub="${pi}" hidden></span>` : ''}${tags}</div>
       </div>
       ${stepper}
     </div>`;
 
-  _wireStepper(row, `cv${pi}`, 1, par + extra + 5,
+  _wireStepper(row, `cv${pi}`, 1, _maxScore(par, extra),
     v => setScoreValue(pi, h, par, v, false),
     () => openScorePicker(pi, h, par));
 
@@ -9892,8 +9938,7 @@ function _openPicker({ name, h, par, extra, current, pickupLabel, onPick }) {
   document.getElementById('sp-context').textContent =
     `Hole ${holeNo(gameState, h)} · Par ${par} · ${extra > 0 ? _pl(extra, 'shot') : 'No shot'}`;
 
-  // Par 3: 1-9   Par 4: 1-10   Par 5: 2-11
-  const min = par >= 5 ? 2 : 1, max = par <= 3 ? 9 : par === 4 ? 10 : 11;
+  const min = par >= 5 ? 2 : 1, max = Math.max(_maxScore(par, extra), current || 0);
   const gridEl = document.getElementById('sp-grid');
   gridEl.innerHTML = Array.from({ length: max - min + 1 }, (_, i) => {
     const v = min + i;
@@ -10210,7 +10255,7 @@ function _renderAmendScorecard() {
     cols = pairCols; // keep for iteration count; actual rendering uses pairCols branch
   } else if (_is2v2Scramble(gameState)) {
     // 2v2 scramble: one column per pair, one score per pair per hole
-    const first = i => (names[i] ?? `P${i + 1}`).split(' ')[0];
+    const first = i => shortNames(names)[i] ?? `P${i + 1}`;
     cols = [0, 1].map(ti => ({
       label: setup.pairs?.[ti]?.teamName?.trim() || `${first(ti * 2)} & ${first(ti * 2 + 1)}`,
       color: pHex(ti * 2),
@@ -10776,10 +10821,12 @@ async function recordHole() {
     // texas 2v2 match play AND foursomes/greensomes — two pair scores
     const vA = parseInt(document.getElementById('cv-pair-A')?.dataset?.value, 10);
     const vB = parseInt(document.getElementById('cv-pair-B')?.dataset?.value, 10);
-    if (!vA || !vB) { alert('Please enter scores for both pairs.'); return; }
+    if (!vA || !vB) { _tell('Please enter scores for both pairs.'); return; }
     // For texas 2v2 match: also capture per-pair drivers if selected
     const driverA = parseInt(document.querySelector('[data-pair-driver="A"].active')?.dataset?.pi ?? '-1', 10);
     const driverB = parseInt(document.querySelector('[data-pair-driver="B"].active')?.dataset?.pi ?? '-1', 10);
+    const mustDrive = h >= gameState.log.length && (fmt === 'greensomes' || (isTexas && (gameState.texasDrivesTotal != null || gameState.texasDrivesPar3 != null)));
+    if (mustDrive && (driverA < 0 || driverB < 0)) { _tell(`Choose whose drive ${_sideName(gameState, driverA < 0 ? 0 : 1)} used.`); return; }
     grosses = [vA, vB];
     // Always store both so one pair's choice is never read as the other's (-1 = not chosen)
     if (driverA >= 0 || driverB >= 0) grosses.push(driverA, driverB);
@@ -10788,18 +10835,18 @@ async function recordHole() {
     const gross    = parseInt(scoreEl?.dataset?.value, 10);
     const driverEl = document.querySelector('.texas-driver-btn.active');
     const driver   = driverEl ? parseInt(driverEl.dataset.pi, 10) : -1;
-    if (!gross || gross < 1) { alert('Please enter a score for the team.'); return; }
+    if (!gross || gross < 1) { _tell('Please enter a score for the team.'); return; }
     grosses = [gross, driver === -1 ? 0 : driver];
   } else if (isTexas) {
     const scoreEl  = document.getElementById('cv-team');
     const gross    = parseInt(scoreEl?.dataset?.value, 10);
     const driverEl = document.querySelector('.texas-driver-btn.active');
     const driver   = driverEl ? parseInt(driverEl.dataset.pi, 10) : -1;
-    if (!gross || gross < 1) { alert('Please enter a score for the team.'); return; }
+    if (!gross || gross < 1) { _tell('Please enter a score for the team.'); return; }
     // If drive quotas are set, require a driver to be selected
     const hasQuota = (gameState.texasDrivesTotal != null) || (gameState.texasDrivesPar3 != null);
     if (hasQuota && driver === -1) {
-      alert('Please select whose drive was used for this hole.');
+      _tell('Please select whose drive was used for this hole.');
       return;
     }
     grosses = [gross, driver === -1 ? 0 : driver];
@@ -10807,12 +10854,12 @@ async function recordHole() {
     for (let i = 0; i < gameState.names.length; i++) {
       const el = document.getElementById(`cv${i}`);
       const v  = parseInt(el?.dataset?.value, 10);
-      if (!v || v < 1) { alert(`Please enter a score for ${gameState.names[i]}.`); return; }
+      if (!v || v < 1) { _tell(`Please enter a score for ${gameState.names[i]}.`); return; }
       grosses.push(v);
     }
     const drives = _chosenDrives(gameState);
     if (gameState.minDrives && drives.some(d => d < 0)) {
-      alert('Please select whose drive was used for this hole.');
+      _tell('Please select whose drive was used for this hole.');
       return;
     }
     grosses.push(...drives, ..._wolfChoice(gameState));
@@ -10828,6 +10875,7 @@ async function recordHole() {
   const prevGroupStates  = gameState.allGroupStates;
   const totalPlayedHoles = gameState.log?.length ?? 0;
   const isEditingPast    = h < totalPlayedHoles;
+  const untouched        = !isEditingPast && !_giTouched;
 
   // groupscramble uses the same game.js logic as texas (single team, gross+driverIdx)
   // Temporarily map format so processHole/editHole handle it correctly
@@ -10951,6 +10999,8 @@ async function recordHole() {
   }
   renderScoreHeader();
   renderHolePanel();
+  // Next was pressed with nothing entered. That is right when everyone made par, so say what was saved.
+  if (untouched) _toast(`Hole ${holeNo(gameState, h)} saved as par${gameState.names.length > 1 && !isFoursome && !_isTeamScramble(gameState) ? ' for everyone' : ''}`, { label: 'Change', run: () => { if (gameState?.log?.[h]) jumpToHole(h); } });
 }
 
 // Amend button — enabled once at least one hole is played
@@ -11616,10 +11666,10 @@ function buildMatchLeaderboard(state) {
 
   // Name labels — pairs show both names
   const nameA = isPairs
-    ? `${shortName(state.names[0]??'')} & ${shortName(state.names[1]??'')}`
+    ? `${shortName(state.names[0]??'', state.names)} & ${shortName(state.names[1]??'', state.names)}`
     : (state.names[0] ?? 'Player 1');
   const nameB = isPairs
-    ? `${shortName(state.names[2]??'')} & ${shortName(state.names[3]??'')}`
+    ? `${shortName(state.names[2]??'', state.names)} & ${shortName(state.names[3]??'', state.names)}`
     : (state.names[1] ?? 'Player 2');
 
   // Score column label per format
@@ -11656,11 +11706,11 @@ function buildMatchLeaderboard(state) {
 
   // Header: team name (small) above NET/PTS label
   const teamAShort = isPairs
-    ? `${shortName(state.names[0]??'')} & ${shortName(state.names[1]??'')}`
-    : shortName(state.names[0]??'');
+    ? `${shortName(state.names[0]??'', state.names)} & ${shortName(state.names[1]??'', state.names)}`
+    : shortName(state.names[0]??'', state.names);
   const teamBShort = isPairs
-    ? `${shortName(state.names[2]??'')} & ${shortName(state.names[3]??'')}`
-    : shortName(state.names[1]??'');
+    ? `${shortName(state.names[2]??'', state.names)} & ${shortName(state.names[3]??'', state.names)}`
+    : shortName(state.names[1]??'', state.names);
 
   let html = `
     <div style="display:grid;grid-template-columns:${GRID};
@@ -11929,6 +11979,7 @@ window.jumpToHole = function(holeIdx) {
   if (!gameState) return;
   const played = gameState.log?.length ?? 0;
   // Can only jump to played holes or the current next hole
+  if (holeIdx > played) _toast(`Score hole ${holeNo(gameState, played)} first. Hole ${holeNo(gameState, holeIdx)} opens when you get there.`);
   gameState.hole = Math.min(holeIdx, played);
   renderScoreHeader();
   renderHolePanel();
@@ -12195,7 +12246,7 @@ function _buildGameSummaryHtml(gs) {
   const nHoles  = gs.numHoles ?? 18;
   const offset  = gs.holeOffset ?? 0;
   const texasFmt = gs.texasScoringFmt ?? 'stableford';
-  const first   = i => (names[i] ?? `P${i + 1}`).split(' ')[0];
+  const first   = i => shortNames(names)[i] ?? `P${i + 1}`;
   const row = (k, v) => `<div style="display:flex;justify-content:space-between;gap:1rem;"><span style="color:var(--muted2);">${k}</span><span style="text-align:right;">${v}</span></div>`;
   const dot = i => `<span class="dot" style="background:${pHex(i % 8)};"></span>`;
   const pill = t => `<span style="color:var(--gold);font-weight:800;">${t}</span>`;
@@ -13131,7 +13182,7 @@ document.getElementById('btn-resend-invites')?.addEventListener('click', async (
 document.getElementById('btn-td-resend-invites')?.addEventListener('click', async () => {
   const liveRound = activeTournRounds.find(r => r.status === 'active');
   if (!liveRound?.round_id) {
-    alert('No active round to resend invites for. Start a round first.');
+    _tell('No active round to resend invites for. Start a round first.');
     return;
   }
   const groups = {};
@@ -13220,7 +13271,7 @@ async function openResendInvitesModal({ roundId, isTournament, tournamentRoundId
           const statusSpan = btn.children[2];
           if (statusSpan) { statusSpan.textContent = 'Sent ✓'; statusSpan.style.color = 'var(--gold)'; }
         } catch (err) {
-          alert('Could not resend invite: ' + (err.message || 'unknown error'));
+          _tell('Could not resend invite: ' + (err.message || 'unknown error'));
         } finally {
           btn.style.opacity = '1';
         }
@@ -13328,7 +13379,7 @@ document.getElementById('active-games-delete-selected')?.addEventListener('click
       _agSelectMode = false;
       document.getElementById('active-games-select-toggle').textContent = 'Select';
       document.getElementById('active-games-bulk-bar')?.classList.add('hidden');
-      if (failures.length) alert(`${failures.length} of ${ids.length} game(s) could not be deleted: ${failures[0]}`);
+      if (failures.length) _tell(`${failures.length} of ${ids.length} game(s) could not be deleted: ${failures[0]}`);
     },
   });
 });
@@ -13512,7 +13563,7 @@ document.getElementById('confirm-delete-round-confirm')?.addEventListener('click
   const run = _onCancelConfirmed;
   _onCancelConfirmed = null;
   document.getElementById('modal-confirm-delete-round').classList.remove('open');
-  try { await run?.(); } catch (err) { alert('Could not cancel it: ' + (err.message || 'unknown error')); }
+  try { await run?.(); } catch (err) { _tell('Could not cancel it: ' + (err.message || 'unknown error')); }
   if (document.getElementById('modal-active-games').classList.contains('open')) await renderActiveGamesList();
   updateActiveGamesBadge();
 });
@@ -13545,14 +13596,14 @@ document.getElementById('game-invites-select-all')?.addEventListener('click', ()
 document.getElementById('game-invites-delete-selected')?.addEventListener('click', async () => {
   if (!_giSelectedIds.size) return;
   const count = _giSelectedIds.size;
-  if (!confirm(`Delete ${count} invite${count > 1 ? 's' : ''} from your history? This won't affect anyone who already joined.`)) return;
+  if (!(await _ask(`Delete ${count} invite${count > 1 ? 's' : ''} from your history?`, 'This won’t affect anyone who already joined.', 'Delete', { danger: true }))) return;
   const btn = document.getElementById('game-invites-delete-selected');
   if (btn) { btn.disabled = true; btn.textContent = 'Deleting…'; }
   try {
     await smsInvitesDeleteMany([..._giSelectedIds]);
     _giSelectedIds.clear();
   } catch (err) {
-    alert('Could not delete invites: ' + (err.message || 'unknown error'));
+    _tell('Could not delete invites: ' + (err.message || 'unknown error'));
   } finally {
     if (btn) btn.textContent = 'Delete Selected';
   }
@@ -13652,7 +13703,7 @@ async function acceptAndJoinInvite(invite) {
       await _joinRoundWithRole(invite.round_id, invite.group_number ?? 1, false);
     }
   } catch (err) {
-    alert('Could not join: ' + err.message);
+    _tell('Could not join: ' + err.message);
   } finally {
     _joiningViaInvite = false;
   }
@@ -13736,7 +13787,7 @@ async function doAbandon(shouldDelete) {
       else await roundAbandon(targetRoundId);
     } catch (err) {
       console.error('doAbandon: failed to update round', err);
-      alert('Could not abandon the round — please try again. (' + (err.message || 'unknown error') + ')');
+      _tell('Could not abandon the round — please try again. (' + (err.message || 'unknown error') + ')');
       return; // don't navigate away if the DB update failed — let the user retry
     }
   }
@@ -13825,7 +13876,7 @@ async function showEndRound() {
   document.getElementById('er-result').innerHTML = `
       <div class="res-lbl"><small>${T ? (res.label === 'Tied' ? 'Level in the group' : gameOfRound(merged)?.tab === 'teams' ? 'Team total' : 'Best in the group') : res.label}${res.how ? ` ${res.how}` : ''}</small><b>${_esc(res.name)}</b></div>
       ${res.value !== '' ? `<div class="res-val"><b>${res.value}</b><small>${res.unit}</small></div>` : ''}`;
-  document.getElementById('er-podium').innerHTML = _resultRowsHtml(res);
+  document.getElementById('er-podium').innerHTML = _resultRowsHtml(res) + (res.note ? `<div class="tint-card"><p>${_esc(res.note)}</p></div>` : '');
   _renderPlayoffCard();
   if (merged.format === 'rowan' && rowanLevel(merged).length && !merged.playoff?.length && !merged.rowanDraw) _askPlayoff();
 
@@ -13951,7 +14002,7 @@ document.getElementById('btn-export-group-result')?.addEventListener('click', as
     setTimeout(() => { btn.textContent = 'Export group result'; }, 3000);
   } catch {
     const code = buildGroupExportCode(gameState);
-    prompt('Copy this result code:', code);
+    _showCopy('Copy this result code', code);
   }
 });
 
@@ -13993,7 +14044,7 @@ window._combineRemoveGroup = (i) => {
 
 function _combineAddCode(raw) {
   const group = decodeGroupExportCode(raw);
-  if (!group) { alert('Could not read that code. Please copy it again from the other device.'); return; }
+  if (!group) { _tell('Could not read that code. Please copy it again from the other device.'); return; }
   const idx = _combineGroups.findIndex(g => g.groupNumber === group.groupNumber);
   if (idx >= 0) _combineGroups[idx] = group; else _combineGroups.push(group);
   _combineGroups.sort((a, b) => (a.groupNumber ?? 0) - (b.groupNumber ?? 0));
@@ -14116,7 +14167,7 @@ document.getElementById('btn-combine-show')?.addEventListener('click', async () 
       setTimeout(() => { saveBtn.disabled = false; saveBtn.textContent = '💾 Save combined result'; }, 2000);
     } catch (err) {
       saveBtn.disabled = false;
-      alert('Could not save: ' + err.message);
+      _tell('Could not save: ' + err.message);
     }
   });
 
@@ -14157,11 +14208,9 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
   // The golfer may have unconfirmed scores not yet safely stored.
   const statusEl = document.getElementById('game-save-status');
   if (statusEl && statusEl.dataset.state === 'error') {
-    const proceed = confirm(
-      'Last save failed — some scores may not be safely stored.\n\n' +
-      'Completing the round now may lose the most recent hole scores.\n\n' +
-      'Tap Cancel to retry the save, or OK to complete anyway.'
-    );
+    const proceed = await _ask('The last save failed',
+      'Some scores may not be safely stored. Finishing now may lose the most recent hole.',
+      'Finish anyway', { danger: true, no: 'Go back and try again' });
     if (!proceed) return;
   }
 
@@ -14171,7 +14220,7 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
   // Safety: re-enable button after 20s so the user is never permanently stuck
   const saveTimeout = setTimeout(() => {
     btn.disabled = false; btn.textContent = '✓ Save & Finish';
-    alert('Save is taking longer than expected — please check your connection and try again.');
+    _tell('Save is taking longer than expected — please check your connection and try again.');
   }, 20000);
   try {
     try { stopSyncLoop(); } catch (e) { console.warn('[save] stopSyncLoop failed', e); }
@@ -14272,7 +14321,7 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
   } catch (err) {
     clearTimeout(saveTimeout);
     console.error('[save] failed:', err);
-    alert('Could not save round: ' + (err?.message ?? err));
+    _tell('Could not save round: ' + (err?.message ?? err));
     btn.disabled = false; btn.textContent = '✓ Save & Finish';
   }
 });
@@ -14285,8 +14334,7 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
 // Used for Best 2 of 3/4 formats
 // ----------------------------------------------------------------
 function buildTeamScorecard(state, { isFull18, log, par, si, holeOffset, numHoles }) {
-  const names = state.names;
-  const n     = names.length;
+  const names = state.names, short = shortNames(names);
 
   // Per player data
   const playerData = names.map((name, pi) => {
@@ -14361,7 +14409,7 @@ function buildTeamScorecard(state, { isFull18, log, par, si, holeOffset, numHole
       // Shots row
       t += `<tr style="background:${bg};border-top:1px solid var(--border);">
         <td style="padding:0.3rem 0.5rem 0.1rem 0.5rem;font-weight:600;color:${pHex(p.pi)};font-size:0.78rem;white-space:nowrap;">
-          ${p.name.split(' ')[0]}
+          ${_esc(short[p.pi])}
         </td>`;
       holes.forEach(i => {
         const g = p.grosses[i] ?? null;
@@ -14378,7 +14426,7 @@ function buildTeamScorecard(state, { isFull18, log, par, si, holeOffset, numHole
       t += `<tr style="background:${bg};">
         <td style="padding:0.1rem 0.5rem 0.3rem 1rem;font-size:0.62rem;color:var(--muted);">pts</td>`;
       holes.forEach(i => {
-        const counted = log[i]?.counted ?? [];
+        const counted = state.format === 'best2' && log[i] ? best2Counting(log[i].holePts) : log[i]?.counted ?? [];
         const isCountedPlayer = counted.includes(p.pi);
         const v = p.pts[i];
         t += `<td style="text-align:center;padding:0.1rem 0.2rem;font-size:0.72rem;
@@ -14416,7 +14464,7 @@ function buildTeamScorecard(state, { isFull18, log, par, si, holeOffset, numHole
       const f9pts    = p.pts.slice(0, 9).reduce((s, v) => s + (v ?? 0), 0);
       const b9pts    = p.pts.slice(9).reduce((s, v) => s + (v ?? 0), 0);
       t += `<tr style="border-top:1px solid var(--border);">
-        <td style="padding:0.4rem 0.5rem;font-weight:600;color:${pHex(p.pi)};font-size:0.78rem;">${p.name.split(' ')[0]}</td>
+        <td style="padding:0.4rem 0.5rem;font-weight:600;color:${pHex(p.pi)};font-size:0.78rem;">${_esc(short[p.pi])}</td>
         ${isFull18 ? `<td style="text-align:center;color:var(--muted);padding:0.35rem 0.3rem;">${f9pts || ''}</td><td style="text-align:center;color:var(--muted);padding:0.35rem 0.3rem;">${b9pts || ''}</td>` : ''}
         <td style="text-align:center;color:var(--muted);padding:0.35rem 0.5rem;">${ptsTotal || ''}</td>
       </tr>`;
@@ -14507,7 +14555,7 @@ function mergeGroupStates(states, currentState) {
 function buildLandscapeScorecard(state, opts = {}) {
   state = toCardOrder(state);
   const fmt        = state.format;
-  const names      = state.names;
+  const names      = state.names, short = shortNames(names);
   const log        = state.log ?? [];
   const par        = state.par ?? [];
   const si         = state.si  ?? [];
@@ -14565,9 +14613,8 @@ function buildLandscapeScorecard(state, opts = {}) {
     isStroke ? a.netTotal - b.netTotal : b.score - a.score
   );
 
-  const front9Par = par.slice(0, 9).reduce((s, v) => s + v, 0);
-  const back9Par  = par.slice(9).reduce((s, v) => s + v, 0);
-  const totalPar  = par.reduce((s, v) => s + v, 0);
+  // Level players share a place, as they do in the result above the card
+  const place = row => sorted.filter(o => (isStroke ? o.score < row.score : o.score > row.score)).length + 1;
 
   // Build one table per section (F9, B9, Total)
   function buildSection(holeStart, holeEnd, label) {
@@ -14595,15 +14642,15 @@ function buildLandscapeScorecard(state, opts = {}) {
     t += '</tr></thead><tbody>';
 
     // Player rows
-    sorted.forEach((row, rank) => {
-      const isLead = ranked && rank === 0 && log.length > 0;
+    sorted.forEach(row => {
+      const isLead = ranked && place(row) === 1 && log.length > 0;
       const bg = isLead ? 'rgba(6,122,69,0.07)' : '';
       const nameCol = pHex(row.pi);
 
       // Gross row
       t += `<tr style="background:${bg};border-top:1px solid var(--border);">
         <td style="padding:0.45rem 0.5rem;font-weight:700;color:${nameCol};font-size:0.82rem;white-space:nowrap;">
-          ${ranked ? `${rank + 1}. ` : ''}${row.name.split(' ')[0]}
+          ${ranked ? `${place(row)}. ` : ''}${_esc(short[row.pi])}
         </td>`;
       holes.forEach(i => {
         const g = row.grosses[i] ?? null;
@@ -14661,13 +14708,13 @@ function buildLandscapeScorecard(state, opts = {}) {
         ${showPts  ? '<td style="text-align:center;padding:0.35rem 0.3rem;color:var(--gold);font-size:0.7rem;">Pts</td>' : ''}
       </tr></thead><tbody>`;
 
-    sorted.forEach((row, rank) => {
-      const isLead = ranked && rank === 0 && log.length > 0;
+    sorted.forEach(row => {
+      const isLead = ranked && place(row) === 1 && log.length > 0;
       const bg = isLead ? 'rgba(6,122,69,0.07)' : '';
       const nameCol = pHex(row.pi);
       t += `<tr style="background:${bg};border-top:1px solid var(--border);">
         <td style="padding:0.45rem 0.5rem;font-weight:700;color:${nameCol};font-size:0.82rem;">
-          ${ranked ? `${rank + 1}. ` : ''}${row.name.split(' ')[0]}
+          ${ranked ? `${place(row)}. ` : ''}${_esc(short[row.pi])}
         </td>
         ${isFull18 ? `<td style="text-align:center;padding:0.4rem 0.3rem;font-weight:600;">${row.front9Gross||''}</td><td style="text-align:center;padding:0.4rem 0.3rem;font-weight:600;">${row.back9Gross||''}</td>` : ''}
         <td style="text-align:center;padding:0.4rem 0.5rem;font-weight:700;color:${nameCol};">${row.grossTotal||''}</td>
@@ -14815,7 +14862,7 @@ async function shareScorecardImage(state, title) {
 
   } catch (err) {
     if (err.name !== 'AbortError') {
-      alert('Could not share scorecard: ' + (err.message ?? err));
+      _tell('Could not share scorecard: ' + (err.message ?? err));
     }
   }
 }
@@ -14835,6 +14882,7 @@ function drawScorecardToCanvas(canvas, state, title) {
   const dispNames = isPairs
     ? [`${names[0]} & ${names[1]}`, `${names[2]??''} & ${names[3]??''}`]
     : names;
+  const short = isPairs ? [_sideName(state, 0), _sideName(state, 1)] : shortNames(names);
 
   // ── Layout constants ────────────────────────────────────────────
   const SCALE  = 2;   // retina
@@ -14844,7 +14892,7 @@ function drawScorecardToCanvas(canvas, state, title) {
   const COL_HOLE  = 36;
   const COL_PAR   = 30;
   const COL_SI    = 30;
-  const COL_SCORE = 48;
+  const COL_SCORE = Math.min(96, Math.max(48, ...short.map(n => String(n).length * 9))); // room for "Test User1"
   const COL_PTS   = 38;
   const COL_MATCH = 60;
   const numPlayers = dispNames.length;
@@ -14917,7 +14965,7 @@ function drawScorecardToCanvas(canvas, state, title) {
   dispNames.forEach((nm, i) => {
     ctx.fillStyle = playerColors[i] ?? C.gold;
     ctx.font      = 'bold 14px Inter, Arial';
-    ctx.fillText(shortName(nm), PAD + i * Math.min(160, (totalW - PAD * 2) / dispNames.length), 76);
+    ctx.fillText(short[i], PAD + i * Math.min(160, (totalW - PAD * 2) / dispNames.length), 76, Math.min(152, (totalW - PAD * 2) / dispNames.length - 8));
   });
 
   // ── Build column x positions ──────────────────────────────────────
@@ -14953,7 +15001,7 @@ function drawScorecardToCanvas(canvas, state, title) {
       ctx.font      = `${cell.bold ? 'bold' : 'normal'} ${cell.size ?? 13}px Inter, Arial`;
       ctx.textAlign = cell.align ?? 'center';
       const tx = cell.align === 'left' ? x + 4 : cell.align === 'right' ? x + w - 4 : x + w / 2;
-      ctx.fillText(txt, tx, y + ROW_H * 0.68);
+      ctx.fillText(txt, tx, y + ROW_H * 0.68, w - 4);
 
       // Score decorations (birdie circle, bogey square etc)
       if (cell.relToPar != null && !isHeader && !isSubtotal && txt && txt !== '--') {
@@ -14986,7 +15034,7 @@ function drawScorecardToCanvas(canvas, state, title) {
     { text: 'SI',  color: C.muted, size: 11 },
   ];
   dispNames.forEach((nm, i) => {
-    headerCells.push({ text: nm.split(' ')[0].toUpperCase(), color: playerColors[i], bold: true, size: 12 });
+    headerCells.push({ text: short[i].toUpperCase(), color: playerColors[i], bold: true, size: 12 });
     if (isStableford) headerCells.push({ text: 'Pts', color: playerColors[i], size: 11 });
     if (isStroke)     headerCells.push({ text: 'Net', color: playerColors[i], size: 11 });
   });
@@ -15079,8 +15127,8 @@ function drawScorecardToCanvas(canvas, state, title) {
     const ms  = state.matchScore ?? 0;
     const up  = Math.abs(ms);
     const txt = ms === 0 ? 'A/S' : ms > 0
-      ? `${dispNames[0].split(' ')[0]} ${up}up`
-      : `${dispNames[1]?.split(' ')[0]} ${up}up`;
+      ? `${short[0]} ${up}up`
+      : `${short[1]} ${up}up`;
     totalCells.push({ text: txt, color: ms === 0 ? C.green : ms > 0 ? C.gold : C.blue, bold: true, size: 12 });
   }
   if (lastCol && !isMatch) totalCells.push({ text: state.teamPts?.join('–') ?? String(state.groupTotal ?? ''), color: C.dark, bold: true, size: 12 });
@@ -15104,13 +15152,14 @@ function buildScorecardHTML(state, opts = {}) {
   const dispNames  = isPairs
     ? [`${names[0]} & ${names[1]}`, `${names[2] ?? ''} & ${names[3] ?? ''}`]
     : names;
+  const short = isPairs ? [_sideName(state, 0), _sideName(state, 1)] : shortNames(names);
   const showEdit   = opts.showEdit ?? false;   // scorer can edit
   const showChallenge = opts.showChallenge ?? false; // observer can challenge
 
   let html = '<table class="sc-table"><thead><tr>';
   html += '<th style="font-size:0.62rem;">H</th><th style="font-size:0.62rem;">Par</th><th style="font-size:0.62rem;">SI</th>';
   dispNames.forEach((nm, i) => {
-    html += `<th style="color:${pHex(i)};font-size:0.7rem;">${nm.split(' ')[0]}</th>`;
+    html += `<th style="color:${pHex(i)};font-size:0.7rem;">${_esc(short[i])}</th>`;
     if (fmt === 'stableford') html += `<th class="sc-pts" style="color:${pHex(i)};font-size:0.7rem;">Pts</th>`;
     if (fmt === 'stroke')     html += `<th class="sc-net" style="color:${pHex(i)};font-size:0.7rem;">Net</th>`;
   });
@@ -15176,7 +15225,7 @@ function showProfile() {
   document.getElementById('prof-lname').value     = p.last_name     ?? '';
   document.getElementById('prof-email').value     = currentUser?.email ?? '';
   document.getElementById('prof-mobile').value    = p.mobile        ?? '';
-  document.getElementById('prof-hcp').value       = p.hcp           ?? '';
+  document.getElementById('prof-hcp').value       = p.hcp == null || p.hcp === '' ? '' : Number(p.hcp).toFixed(1);
   document.getElementById('prof-whs').value       = p.whs           ?? '';
 
   // Privacy toggle buttons
@@ -15377,7 +15426,7 @@ document.getElementById('prof-all-courses-btn')?.addEventListener('click', () =>
 
   listEl.querySelectorAll('.ac-delete').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (!confirm(`Delete "${btn.dataset.name}"? This cannot be undone.`)) return;
+      if (!(await _ask(`Delete ${btn.dataset.name}?`, 'This can’t be undone.', 'Delete course', { danger: true }))) return;
       try {
         await courseDelete(btn.dataset.id);
         allCourses = allCourses.filter(c => c.id !== btn.dataset.id);
@@ -15391,7 +15440,7 @@ document.getElementById('prof-all-courses-btn')?.addEventListener('click', () =>
         // Re-render the modal list
         document.getElementById('prof-all-courses-btn')?.click();
       } catch(err) {
-        alert('Could not delete course: ' + err.message);
+        _tell('Could not delete course: ' + err.message);
       }
     });
   });
@@ -15440,13 +15489,13 @@ document.getElementById('btn-save-profile')?.addEventListener('click', async () 
   if (!profile.first_name) {
     document.getElementById('prof-fname').focus();
     document.getElementById('prof-fname').style.borderColor = 'var(--red)';
-    alert('Please enter your first name.');
+    _tell('Please enter your first name.');
     return;
   }
   if (!profile.last_name) {
     document.getElementById('prof-lname').focus();
     document.getElementById('prof-lname').style.borderColor = 'var(--red)';
-    alert('Please enter your surname — this helps friends with the same first name be identified correctly in games.');
+    _tell('Please enter your surname — this helps friends with the same first name be identified correctly in games.');
     return;
   }
   document.getElementById('prof-fname').style.borderColor = '';
@@ -15472,7 +15521,7 @@ document.getElementById('btn-save-profile')?.addEventListener('click', async () 
       btn.style.background = '';
     }, 2500);
   } catch (err) {
-    alert('Could not save profile: ' + err.message);
+    _tell('Could not save profile: ' + err.message);
     btn.disabled = false;
     btn.textContent = 'SAVE PROFILE';
     btn.style.background = '';
@@ -15615,7 +15664,7 @@ document.getElementById('btn-backup-export')?.addEventListener('click', async ()
     // AbortError = user cancelled share sheet; NotAllowedError = browser blocked picker
     // In both cases just reset the button silently — no error dialog needed.
     if (err.name !== 'AbortError' && err.name !== 'NotAllowedError' && err.name !== 'SecurityError') {
-      alert('Export failed: ' + (err.message ?? err));
+      _tell('Export failed: ' + (err.message ?? err));
     }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Download backup file'; }
@@ -15702,7 +15751,7 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
       // Create the cloud identity and show any invite link that brought them here
       _cloudStartup().catch(() => {});
     } catch (err) {
-      alert('Could not save profile: ' + (err.message ?? err));
+      _tell('Could not save profile: ' + (err.message ?? err));
       if (btn) { btn.disabled = false; btn.textContent = 'Save Profile'; }
     }
   });
@@ -15715,12 +15764,12 @@ document.getElementById('backup-import-file')?.addEventListener('change', async 
 
   let json;
   try { json = await file.text(); }
-  catch { alert('Could not read file.'); return; }
+  catch { _tell('Could not read file.'); return; }
 
   // Parse and show summary before confirming
   let backup;
   try { backup = JSON.parse(json); }
-  catch { alert('The selected file is not a valid backup (not valid JSON).'); return; }
+  catch { _tell('The selected file is not a valid backup (not valid JSON).'); return; }
 
   const exportDate = backup.exportedAt
     ? new Date(backup.exportedAt).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' })
@@ -15745,10 +15794,7 @@ document.getElementById('backup-import-file')?.addEventListener('change', async 
     }
   } catch {}
 
-  const confirmed = confirm(
-    `Restore this backup?
-
-` +
+  const confirmed = await _ask('Restore this backup?',
     `Backup date: ${exportDate}
 ` +
     `Players: ${playerCount}  |  Courses: ${courseCount}  |  Rounds: ${roundCount}
@@ -15757,8 +15803,8 @@ document.getElementById('backup-import-file')?.addEventListener('change', async 
     `Your current players, courses, rounds and settings will be REPLACED by the contents of this backup.
 
 ` +
-    `This cannot be undone. Continue?` + activeWarning
-  );
+    `This can’t be undone.` + activeWarning,
+    'Replace my data', { danger: true });
   if (!confirmed) return;
 
   // If there are active rounds, importBackup() will throw — surface a clear message.
@@ -15775,10 +15821,10 @@ document.getElementById('backup-import-file')?.addEventListener('change', async 
     // Clear localStorage pointers that now point to non-existent rounds.
     try { localStorage.removeItem('lb-active-round'); } catch {}
     try { localStorage.removeItem('lb-game-state-cache'); } catch {}
-    alert('Backup restored successfully. The app will now reload.');
+    await _tell('Backup restored. The app will now reload.');
     window.location.reload();
   } catch (err) {
-    alert('Restore failed: ' + (err.message ?? err));
+    _tell('Restore failed: ' + (err.message ?? err));
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Import a backup file'; }
   }
@@ -15933,7 +15979,7 @@ async function renderFriendsList() {
 
   listEl.querySelectorAll('.friend-del-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (!confirm('Remove this player?')) return;
+      if (!(await _ask(`Remove ${btn.closest('[data-fid]')?.querySelector('.friend-name')?.textContent?.trim() || 'this player'}?`, 'They are taken off your friends list. Rounds you have played together stay in History.', 'Remove player', { danger: true }))) return;
       const row = btn.closest('[data-fid]');
       const gid = row.dataset.gid;
       const fid = row.dataset.fid;
@@ -16224,7 +16270,7 @@ document.getElementById('invite-copy-btn')?.addEventListener('click', () => {
 
 document.getElementById('invite-sms-btn')?.addEventListener('click', () => {
   const mobile = document.getElementById('invite-mobile').value.trim();
-  if (!mobile) { alert('Please enter a mobile number.'); return; }
+  if (!mobile) { _tell('Please enter a mobile number.'); return; }
   const msg = buildInviteMessage();
   window.open(`sms:${mobile}?body=${encodeURIComponent(msg)}`);
   document.getElementById('modal-invite').classList.remove('open');
@@ -16232,7 +16278,7 @@ document.getElementById('invite-sms-btn')?.addEventListener('click', () => {
 
 document.getElementById('invite-email-btn')?.addEventListener('click', () => {
   const email = document.getElementById('invite-email').value.trim();
-  if (!email) { alert('Please enter an email address.'); return; }
+  if (!email) { _tell('Please enter an email address.'); return; }
   const msg     = buildInviteMessage();
   const subject = encodeURIComponent('You\'ve been invited to Leaderboard ⛳');
   window.open(`mailto:${email}?subject=${subject}&body=${encodeURIComponent(msg)}`);
@@ -16282,7 +16328,14 @@ async function loadHistory() {
   _renderHistoryTournaments().catch(e => console.warn('[history] tournaments', e));
   try {
     const rounds   = await roundsLoadHistory(currentUser.id);
-    const filtered = historyFilter === 'all' ? rounds : rounds.filter(r => r.game_format === historyFilter);
+    // The games you have rounds of, with the ones that share a name together
+    const historyGame = r => { const f = r.game_format; return f === 'groupscramble' ? 'texas' : f; };
+    const sel = document.getElementById('history-format-select');
+    const names = new Map(rounds.map(r => [historyGame(r), historyGame(r) === 'texas' ? 'Scramble' : fmtLabel(historyGame(r)).replace(/^(Pairs|Team)\s*—\s*/, '')]));
+    sel.innerHTML = `<option value="all">All games</option>${[...names].sort((a, b) => a[1].localeCompare(b[1])).map(([v, t]) => `<option value="${_esc(v)}">${_esc(t)}</option>`).join('')}`;
+    if (!names.has(historyFilter)) historyFilter = 'all';
+    sel.value = historyFilter;
+    const filtered = historyFilter === 'all' ? rounds : rounds.filter(r => historyGame(r) === historyFilter);
     countEl.textContent = `${filtered.length} round${filtered.length !== 1 ? 's' : ''}`;
     if (!filtered.length) {
       listEl.innerHTML = `<div class="empty-card">${logoSvg(56, true)}<b>${rounds.length ? 'No rounds of this game' : 'No rounds yet'}</b>
@@ -16313,7 +16366,7 @@ async function loadHistory() {
             <small>${_shortDate(state?.gameDate ?? r.played_at ?? r.completed_at ?? r.started_at)} · ${_esc(state ? _gameTitle(state) : fmtLabel(r.game_format))}${code}</small>
             <small>${_esc(outcome)}</small>
           </div>
-          <div class="history-card-mine">${mine}</div>
+          <div class="history-card-mine">${mine ? `<small>${isBestTwoTeam(state) || _isTeamScramble(state) ? 'Team' : 'You'}</small>${mine}` : ''}</div>
           <div class="history-card-chevron">›</div>
         </div>`;
     }).join('');
@@ -16323,7 +16376,7 @@ async function loadHistory() {
           showHistoryDetail(item.dataset.rid, filtered);
         } catch(err) {
           console.error('[history] showHistoryDetail failed:', err);
-          alert('Could not open round: ' + (err.message ?? err));
+          _tell('Could not open round: ' + (err.message ?? err));
         }
       };
       // touchstart for instant response on iOS
@@ -16585,13 +16638,13 @@ function showHistoryDetail(rid, rounds) {
   if (delBtn) {
     delBtn.disabled = false; delBtn.textContent = 'Delete round';
     delBtn.onclick = async () => {
-      if (!confirm('Delete this round permanently? This cannot be undone.')) return;
+      if (!(await _ask('Delete this round?', 'It is removed from History for good. This can’t be undone.', 'Delete round', { danger: true }))) return;
       await showHistory();
       try {
         await roundDelete(r.id);
         await loadHistory();
       } catch (err) {
-        alert('Could not delete round: ' + err.message);
+        _tell('Could not delete round: ' + err.message);
       }
     };
   }
@@ -16624,7 +16677,7 @@ function showHistoryDetail(rid, rounds) {
           const data = await resp.json();
           const fetchedRounds = data.rounds ?? [];
           if (!fetchedRounds.length) {
-            alert('No scores found online for this game code.');
+            _tell('No scores found online for this game code.');
             importBtn.disabled = false;
             importBtn.textContent = `Import all group scores · ${importCode}`;
             return;
@@ -16672,10 +16725,10 @@ function showHistoryDetail(rid, rounds) {
           const freshRounds = await roundsLoadHistory(currentUser?.id ?? null);
           importBtn.disabled = false;
           showHistoryDetail(r.id, freshRounds);
-          alert(`Imported ${newAllGroupStates.length} group(s) from online leaderboard.`);
+          _tell(`Imported ${newAllGroupStates.length} group(s) from online leaderboard.`);
         } catch (e) {
           console.error('[import-scores]', e);
-          alert('Import failed: ' + (e.message ?? e));
+          _tell('Import failed: ' + (e.message ?? e));
           importBtn.disabled = false;
           importBtn.textContent = `Import all group scores · ${importCode}`;
         }
@@ -16964,7 +17017,7 @@ function saveCwizHole() {
 document.getElementById('cwiz-hole-next-btn')?.addEventListener('click', () => {
   const h = cwiz.holeIdx;
   const allSet = cwiz.tees.every(t => cwiz.holes[h].si[t.name] > 0);
-  if (!allSet) { alert('Please set the SI for all tees before continuing.'); return; }
+  if (!allSet) { _tell('Please set the SI for all tees before continuing.'); return; }
   if (h < 17) { cwiz.holeIdx++; renderCwizHole(); }
   else { hide('cwiz-phase-holes'); show('cwiz-phase-review'); renderCwizReview(); }
 });
@@ -17050,7 +17103,7 @@ document.getElementById('cwiz-save-btn')?.addEventListener('click', async () => 
     backupSoon();
     // Offer to share to the library
     _promptShareToLibrary(savedId);
-  } catch (err) { alert('Could not save course: ' + err.message); }
+  } catch (err) { _tell('Could not save course: ' + err.message); }
   finally { btn.disabled = false; btn.textContent = 'SAVE COURSE'; }
 });
 
@@ -17095,7 +17148,7 @@ function _promptShareToLibrary(courseId) {
       document.body.appendChild(toast);
       setTimeout(() => toast.remove(), 3500);
     } catch (e) {
-      alert('Could not submit course: ' + e.message);
+      _tell('Could not submit course: ' + e.message);
     } finally {
       yesBtn.disabled = false; yesBtn.textContent = 'Yes, share it';
     }
@@ -17184,7 +17237,7 @@ function _renderExploreResults(courses) {
         btn.style.opacity = '0.5';
       } catch (e) {
         btn.disabled = false; btn.textContent = '＋ My Courses';
-        alert('Could not add course: ' + e.message);
+        _tell('Could not add course: ' + e.message);
       }
     });
   });
@@ -17347,7 +17400,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261223q';
+const APP_BUILD = '20261224a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -17459,7 +17512,7 @@ function _holeEditRows(entry, par) {
     return [{ label: `${gameState.teamName ?? 'Team'} score`, color: pHex(0), value: entry.gross ?? entry.grosses?.[0] ?? par }];
   }
   if (mode === 'pairs') {
-    const first = i => (names[i] ?? `P${i + 1}`).split(' ')[0];
+    const first = i => shortNames(names)[i] ?? `P${i + 1}`;
     return [0, 1].map(ti => ({
       label: setup.pairs?.[ti]?.teamName?.trim() || `${first(ti * 2)} & ${first(ti * 2 + 1)}`,
       color: pHex(ti * 2),
@@ -17483,7 +17536,7 @@ function openHoleEdit(holeNumber) {
   const log        = gameState.log ?? [];
 
   if (holeIdx < 0 || holeIdx >= log.length) {
-    alert(`Hole ${holeNumber} has not been played yet.`);
+    _tell(`Hole ${holeNumber} has not been played yet.`);
     return;
   }
 
@@ -17825,7 +17878,7 @@ document.getElementById('btn-save-privacy')?.addEventListener('click', async () 
       btn.disabled = false;
     }, 1500);
   } catch (err) {
-    alert('Could not save: ' + err.message);
+    _tell('Could not save: ' + err.message);
     btn.disabled = false;
     btn.textContent = 'SAVE PREFERENCES';
   }
@@ -17903,7 +17956,7 @@ const TOURN_HCP_LABELS = {
 
 // ── Hub screen ───────────────────────────────────────────────────
 
-// Tournaments made before build 20261223q still open on the screens below. New ones are in js/tournament.js.
+// Tournaments made before build 20261224a still open on the screens below. New ones are in js/tournament.js.
 async function showTournamentHub() {
   await tourneyFlow.hub();
 }
@@ -18101,7 +18154,7 @@ document.getElementById('tourn-duration-btns')?.querySelectorAll('[data-dur]').f
 
 document.getElementById('btn-wizard-1-next')?.addEventListener('click', () => {
   const name = (document.getElementById('tourn-name')?.value ?? '').trim();
-  if (!name) { alert('Please enter a tournament name.'); return; }
+  if (!name) { _tell('Please enter a tournament name.'); return; }
   _wiz.name        = name;
   _wiz.duration    = document.getElementById('tourn-duration')?.value ?? '3m';
   _wiz.totalRounds = parseInt(document.getElementById('tourn-num-rounds')?.value ?? '3') || 3;
@@ -18337,7 +18390,7 @@ document.getElementById('tournament-hcp-info-back')?.addEventListener('click', (
 document.getElementById('btn-wizard-2-back')?.addEventListener('click', () => _wizGoStep(1));
 document.getElementById('btn-wizard-2-next')?.addEventListener('click', () => {
   _wiz.format      = document.getElementById('tourn-format')?.value ?? 'stableford';
-  if (!_wiz.format) { alert('Please select a scoring format.'); return; }
+  if (!_wiz.format) { _tell('Please select a scoring format.'); return; }
   _wiz.hcpMode     = document.getElementById('tourn-hcp-mode')?.value ?? 'none';
   _wiz.hcpStrength = parseInt(document.getElementById('tourn-hcp-strength')?.value ?? '3') || 3;
   _wiz.pairHcpMode = document.getElementById('tourn-pair-hcp-mode')?.value ?? 'shared';
@@ -18512,7 +18565,7 @@ function _openFriendPickerForWizard() {
   // Use allFriends (already loaded global) — field is .hcp, not .hcpIndex
   const all = allFriends ?? [];
   if (!all.length) {
-    alert('No friends saved yet. Add players in the Friends & Players tab first.');
+    _tell('No friends saved yet. Add players in the Friends & Players tab first.');
     return;
   }
 
@@ -18525,7 +18578,7 @@ function _openFriendPickerForWizard() {
   );
 
   if (!available.length) {
-    alert('All your friends are already in the tournament.');
+    _tell('All your friends are already in the tournament.');
     return;
   }
 
@@ -18947,7 +19000,7 @@ document.getElementById('btn-wizard-5-create')?.addEventListener('click', () => 
 
 async function _wizCreateTournament() {
   if (!_wiz.players.length) {
-    if (!confirm('No players added. Create tournament anyway? (You can add players from Organiser Admin later.)')) return;
+    if (!(await _ask('Create the tournament with no players?', 'You can add players later, from the organiser page.', 'Create it'))) return;
   }
 
   const isTeam = _TOURN_TEAM_FMTS.has(_wiz.format);
@@ -19022,7 +19075,7 @@ async function _wizCreateTournament() {
     showTournamentOrganiserAdmin(code);
 
   } catch (err) {
-    alert('Could not create tournament: ' + err.message);
+    _tell('Could not create tournament: ' + err.message);
     if (btn) { btn.disabled = false; btn.textContent = _TOURN_TEAM_FMTS.has(_wiz.format) ? 'CREATE →' : 'NEXT →'; }
   }
 }
@@ -19122,7 +19175,7 @@ function _renderJoinPreview(code, t) {
       joinBtn.disabled = false; joinBtn.textContent = 'JOIN TOURNAMENT →';
       showTournamentDetail(code);
     } catch (err) {
-      alert('Could not join: ' + err.message);
+      _tell('Could not join: ' + err.message);
       joinBtn.disabled = false; joinBtn.textContent = 'JOIN TOURNAMENT →';
     }
   };
@@ -19251,10 +19304,10 @@ async function showTournamentDetail(code) {
     if (removeBtn) {
       removeBtn.textContent = isOrganiser ? 'Delete Tournament' : 'Remove from My List';
       removeBtn.onclick = async () => {
-        const msg = isOrganiser
-          ? `Delete "${t.name ?? code}" for everyone? This cannot be undone.`
-          : `Remove "${t.name ?? code}" from your tournament list?`;
-        if (!confirm(msg)) return;
+        const sure = isOrganiser
+          ? await _ask(`Delete ${t.name ?? code} for everyone?`, 'This can’t be undone.', 'Delete tournament', { danger: true })
+          : await _ask(`Remove ${t.name ?? code}?`, 'It goes from your tournament list only.', 'Remove it');
+        if (!sure) return;
         // Remove from IDB and local cache
         await idbTournaments.delete(code).catch(() => {});
         try {
@@ -19277,7 +19330,7 @@ async function showTournamentDetail(code) {
 
   } catch (err) {
     if (nameEl) nameEl.textContent = 'Error';
-    alert('Could not load tournament: ' + err.message);
+    _tell('Could not load tournament: ' + err.message);
   }
 }
 
@@ -19482,7 +19535,7 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
               const alreadyChecked = [...listEl.querySelectorAll('input[type=checkbox]:checked')].length;
               if (alreadyChecked > 4) {
                 cb.checked = false;
-                alert('A playing group can have a maximum of 4 players.');
+                _tell('A playing group can have a maximum of 4 players.');
                 return;
               }
             }
@@ -19497,7 +19550,7 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
     if (launchBtn) {
       launchBtn.onclick = async () => {
         const checked = [...(listEl?.querySelectorAll('input[type=checkbox]:checked') ?? [])];
-        if (!checked.length) { alert('Select at least one player for this group.'); return; }
+        if (!checked.length) { _tell('Select at least one player for this group.'); return; }
         launchBtn.disabled = true;
         launchBtn.textContent = 'Checking…';
         const selectedPlayers = checked.map(cb => ({
@@ -19532,7 +19585,7 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
           const claimData = await claimR.json().catch(() => ({}));
           if (claimR.status === 409 && claimData.conflictingPlayers?.length) {
             const names = claimData.conflictingPlayers.map(c => c.name || c.playerId).join(', ');
-            alert(`These players have already been picked by another group:\n${names}\n\nPlease deselect them and try again.`);
+            _tell(`These players have already been picked by another group:\n${names}\n\nPlease deselect them and try again.`);
             // Refresh claimed state and grey out conflicting cards immediately
             try {
               const fresh = await _tournWorkerFetch(`/roster/${code}/claimed/${roundNum}`);
@@ -19596,7 +19649,7 @@ async function showTournamentStartRound(code, roundNum, tournRecord) {
           showScreen('screen-setup-review');
         } catch (err) {
           console.error('[tsr] launch failed:', err);
-          alert('Could not start the round: ' + (err?.message ?? err));
+          _tell('Could not start the round: ' + (err?.message ?? err));
         }
         launchBtn.disabled = false;
         launchBtn.textContent = 'Launch Round →';
@@ -19710,7 +19763,7 @@ async function showTournamentOrganiserAdmin(code) {
 
     // Back + late joiner
     document.getElementById('tournament-organiser-admin-back').onclick = () => showTournamentHub();
-    document.getElementById('btn-oa-add-late-joiner').onclick = () => alert('Late-joiner flow coming soon.');
+    document.getElementById('btn-oa-add-late-joiner').onclick = () => _tell('Late-joiner flow coming soon.');
 
     // Go to tournament hub
     const goHubBtn = document.getElementById('btn-oa-go-hub');
@@ -19768,8 +19821,8 @@ async function _organiserFinaliseRound(code, roundNum, secret, tournData, force 
       // Force-confirm gate: show excluded players and ask organiser to confirm
       const excNames = (resp.excluded ?? []).map(p => p.name ?? p).join(', ') || 'some players';
       const mean = resp.meanPreview != null ? ` (mean: ${resp.meanPreview.toFixed(1)} pts)` : '';
-      const msg = `${resp.validCount ?? 0} valid score${(resp.validCount ?? 0) !== 1 ? 's' : ''} received${mean}.\n\nExcluded (DNF or incomplete): ${excNames}\n\nFinalise anyway and exclude these players from this round's adjustment?`;
-      if (confirm(msg)) {
+      const msg = `${resp.validCount ?? 0} valid score${(resp.validCount ?? 0) !== 1 ? 's' : ''} received${mean}.\n\nExcluded (DNF or incomplete): ${excNames}\n\nThe excluded players get no adjustment for this round.`;
+      if (await _ask('Finalise this round?', msg, 'Finalise anyway')) {
         await _organiserFinaliseRound(code, roundNum, secret, tournData, true);
       } else {
         if (btn) { btn.disabled = false; btn.textContent = 'Finalise'; }
@@ -19785,11 +19838,11 @@ async function _organiserFinaliseRound(code, roundNum, secret, tournData, force 
       await _flushTournamentCache();
     } catch {}
 
-    alert(`Round ${roundNum} finalised! Adjustments applied.`);
+    _tell(`Round ${roundNum} finalised! Adjustments applied.`);
     showTournamentOrganiserAdmin(code);
 
   } catch (err) {
-    alert('Finalise failed: ' + err.message);
+    _tell('Finalise failed: ' + err.message);
     if (btn) { btn.disabled = false; btn.textContent = 'Finalise'; }
   }
 }

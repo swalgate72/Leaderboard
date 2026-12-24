@@ -5,9 +5,10 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261223q';
-import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261223q';
-import { tourneyGames, tourneyModes, makeGroups, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261223q';
+import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261224a';
+import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261224a';
+import { tourneyGames, tourneyModes, makeGroups, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261224a';
+import { shortNames } from '../scoring.js?v=20261224a';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -16,10 +17,11 @@ export const newId = () => {
 export const dayText = iso => (iso ? new Date(`${iso}T12:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '');
 export const holesText = h => ({ front9: 'front 9', back9: 'back 9' }[h] ?? '18 holes');
 export const firstNames = players => {
-  const out = new Map(), firsts = players.map(p => p.name.split(' ')[0]);
-  players.forEach((p, i) => { const clash = firsts.filter(f => f === firsts[i]).length > 1; out.set(p.id, clash && p.name.includes(' ') ? `${firsts[i]} ${p.name.split(' ').pop()[0]}` : firsts[i]); });
+  const short = shortNames(players.map(p => p.name)), out = new Map(players.map((p, i) => [p.id, short[i]]));
   return id => out.get(id) ?? 'Player';
 };
+// The name for a row of the standings: a pair or team in full, a player as short as is clear
+export const rowName = players => { const nm = firstNames(players); return r => (r.ids.length > 1 ? r.name : nm(r.ids[0])); };
 // A tee as it is saved with a round, so every phone scores from the same card
 export const snapCourse = (c, tee) => (c && tee ? { id: c.id, name: c.name, tee: { name: tee.name, par: tee.par.map(Number), si: tee.si.map(Number), courseRating: tee.courseRating ?? null, slopeRating: tee.slopeRating ?? null } } : null);
 export const courseProblem = r => { const { offset, count } = holesOf(r); return r.course ? cardProblem(r.course.tee, offset, count) : null; };
@@ -245,8 +247,8 @@ export function shotsHtml(app, s, round, group, players) {
   if (!who.length) return '';
   if (isPairsGame(g) && who.length < 4) return '<p class="su-lead">Needs four players before shots can be worked out.</p>';
   const { offset, count } = holesOf(round), units = shotsByHole({ ...s, size: who.length }, who.map(p => handicapFor(p, s, round)), round.course.tee.si.slice(offset, offset + count), offset);
-  return `<div class="su-card su-shots">${units.map(u => `<div><div class="su-shots-top"><b>${esc(list(u.players.map(i => name(who[i].id))))}</b><b>${u.total}</b></div>
-    ${Object.entries(u.on).sort((a, b) => b[0] - a[0]).map(([n, h]) => `<p class="is-got"><b>${plural(Number(n), 'shot')}</b> on ${h.join(', ')}</p>`).join('') || '<p>No shots on any hole</p>'}</div>`).join('')}</div>`;
+  return `<div class="su-card su-shots">${units.map(u => `<div><div class="su-shots-top"><b>${esc(list(u.players.map(i => name(who[i].id))))}</b><b>${plural(u.total, 'shot')}</b></div>
+    ${count < 18 ? `<p>Playing handicap ${u.hcp}, over 18 holes</p>` : ''}    ${Object.entries(u.on).sort((a, b) => b[0] - a[0]).map(([n, h]) => `<p class="is-got"><b>${plural(Number(n), 'shot')}</b> on ${h.join(', ')}</p>`).join('') || '<p>No shots on any hole</p>'}</div>`).join('')}</div>`;
 }
 
 // ================================================================
