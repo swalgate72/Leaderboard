@@ -5,7 +5,7 @@
 //
 // To add a game, add an entry to VIEWS. A view returns:
 //   cols   [{ label, total, key }]   one per player or pair; key is { player } or { side }
-//   right  null | { label, cell(entry, i) → text }   the last column
+//   right  null | { label, cell(entry, i) → text, nines? }   the last column; nines = OUT and IN show it too
 //   cell   (entry, colIdx, i) → { v, text?, win?, drop?, pickup?, add? }   add = what OUT and IN add up, if not v
 //   legend one short sentence
 // Rules for shading: only an outright winner of the hole, or exactly the scores that count.
@@ -13,9 +13,9 @@
 
 import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
-  usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed,
+  usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed, isScrambleMatch,
   combinedScoreUsesNet, best2Counting, betterBallCounting, underPar, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState, holeIndex,
-} from '../scoring.js?v=20261224c';
+} from '../scoring.js?v=20261224d';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = a => a.reduce((t, v) => t + (v ?? 0), 0);
@@ -225,8 +225,12 @@ const VIEWS = {
 
   pairs(gs, { side }) {
     const labels = [side(0), side(1)], keys = [{ side: 0 }, { side: 1 }], mode = pairMode(gs);
-    const nets = (e, s) => ({ v: e.nets[s], pickup: e.pairPickups?.[s] });
-    if (mode === 'match') return matchView(gs, labels, keys, nets, is2v2Scramble(gs) ? 'Team net' : 'Pair net');
+    const nets = (e, s) => ({ v: e.nets[s], pickup: e.pairPickups?.[s], ...(e.conceded != null ? { text: e.conceded === s ? 'C' : '–', say: e.conceded === s ? 'conceded' : 'won, conceded' } : {}) });
+    if (isScrambleMatch(gs)) {
+      const view = matchView(gs, labels, keys, nets, 'Pair net');
+      return { ...view, right: { ...view.right, nines: true }, legend: `${view.legend}${(gs.log ?? []).some(e => e.conceded != null) ? ' C = conceded.' : ''}` };
+    }
+    if (mode === 'match') return matchView(gs, labels, keys, nets, 'Pair net');
     if (mode === 'stroke') {
       const par = parSoFar(gs);
       return gapView(gs, labels, keys, nets, { low: true, totals: [0, 1].map(s => signed((gs.teamNets?.[s] ?? 0) - par)), legend: 'Pair net, totals to par.' });
@@ -300,6 +304,7 @@ export function boardModel(gs, names) {
     rows.push({
       nine: h.n <= 9 ? 'OUT' : 'IN', par: sum(nine.map(x => x.par)),
       cells: view.cols.map((_, c) => (played.length ? sum(played.map(x => x.cells[c].add ?? x.cells[c].v)) : null)),
+      right: view.right?.nines && played.length ? played[played.length - 1].right : '',
     });
     nine = [];
   });
@@ -315,7 +320,7 @@ function cellHtml(c) {
 }
 
 function rowLabel(m, r) {
-  const say = !r.played ? ['not played yet'] : r.cells.map((c, i) => `${m.cols[i].label} ${c.pickup ? 'picked up' : c.v}${c.win ? ', shaded' : ''}`);
+  const say = !r.played ? ['not played yet'] : r.cells.map((c, i) => `${m.cols[i].label} ${c.pickup ? 'picked up' : c.say ?? c.v}${c.win ? ', shaded' : ''}`);
   return [`Hole ${r.n}, par ${r.par}, stroke index ${r.si}`, ...say,
     r.played && m.right ? `${m.right.label} ${r.right}` : '', r.edited ? 'edited' : ''].filter(Boolean).join('. ');
 }
@@ -327,7 +332,7 @@ export function boardHtml(m) {
   const rows = m.rows.map(r => {
     if (r.nine) {
       return `<div class="hb-row hb-nine"><span class="hb-n">${r.nine}</span><span class="hb-p"><b>${r.par}</b></span>
-        ${r.cells.map(v => `<span class="hb-c">${v ?? '–'}</span>`).join('')}${m.right ? '<span class="hb-r"></span>' : ''}</div>`;
+        ${r.cells.map(v => `<span class="hb-c">${v ?? '–'}</span>`).join('')}${m.right ? `<span class="hb-r">${esc(r.right)}</span>` : ''}</div>`;
     }
     const cls = `${r.current ? ' is-now' : ''}${r.played ? '' : ' is-future'}`;
     return `<button type="button" class="hb-row${cls}" data-hole="${r.i}" aria-label="${esc(rowLabel(m, r))}">
@@ -354,6 +359,9 @@ export function holeDetail(gs, h, names) {
   if (isOneBallPairs(gs)) {
     if (!e) return [];
     const inPts = pairMode(gs) === 'stableford';
+    if (e.conceded != null) {
+      return [0, 1].map(s => ({ name: names.side(s), value: s === e.conceded ? 'Conceded' : 'Won', on: s !== e.conceded, sub: drive(e.grosses[2 + s]) || 'No score kept' }));
+    }
     return [0, 1].map(s => {
       const p = s ? e.holePtsB : e.holePtsA;
       return {

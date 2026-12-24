@@ -30,11 +30,14 @@ export {
 //   7      — Blind Wolf added, for rounds with wolfBlind on. When players tie for fewest points on a
 //            catch-up hole, the Wolf is the first of those tied in the order (before: the usual Wolf)
 //   8      — Wolf: the others tee off in a different order each time the same player is Wolf
-export const RULES_VERSION = 8;
+//   9      — Scramble Match Play: a pair can concede a hole, and over 9 holes the shots are half the
+//            difference, given on the hardest of those 9 (rounds with nineHoleShots on)
+export const RULES_VERSION = 9;
 
 // Setup options that this file understands and the engine does not
 const OPTIONS = [
   'pairTotals', 'scramblePairs', 'skinsCarry', 'skinsLast',
+  'pairHcps', 'nineHoleShots',                                 // Scramble Match Play: each pair's playing handicap, 9-hole shots
   'daytonaFlip', 'daytonaCap', 'daytonaGross',                 // birdie flip on/off, most a score can count as, gross not net
   'shamblePairs', 'shambleCount', 'minDrives', 'relief',       // 2 vs 2, scores counted per pair, drives each, drop from the drive
   'wolfCatchUp', 'wolfGross', 'wolfBlind',                     // fewest points is Wolf on the closing holes, gross not net, Blind Wolf offered
@@ -193,7 +196,40 @@ function applySkinsOptions(state) {
   return { ...state, log, skins, pot };
 }
 
-const applyRules = state => applySkinsOptions(applyPairTotals(applyCombinedNet(state)));
+// ── Scramble Match Play, 2 vs 2 ──────────────────────────────────
+export const isScrambleMatch = state => state?.format === 'texas' && state.texasScoringFmt === 'match';
+
+// Shots spread over the holes being played, hardest first: how many on each hole.
+// Holes that share a stroke index are taken in the order given, so the total is always right.
+export function spreadShots(shots, si) {
+  const order = si.map((_, i) => i).sort((a, b) => si[a] - si[b] || a - b), out = si.map(() => 0);
+  for (let k = 0; k < shots; k++) out[order[k % order.length]]++;
+  return out;
+}
+
+// Shots a pair gets on a hole (h is the hole's place in the round)
+export function pairShotsOnHole(state, side, h) {
+  const shots = state.matchHandicaps?.[side] ?? 0;
+  return state.nineHoleShots ? spreadShots(shots, state.si)[h] : engine.strokesOnHole(shots, state.si[h]);
+}
+
+// A hole's grosses are each pair's score, whose drive each used (-1 = not recorded), then the
+// pair that conceded, if one did. A conceded hole has no scores: the other pair just wins it.
+export const concededHole = (side, drives = [-1, -1]) => [null, null, ...drives, side];
+function applyScrambleMatch(state) {
+  if (!isScrambleMatch(state)) return state;
+  let matchScore = 0;
+  const log = state.log.map((e, h) => {
+    const extras = [0, 1].map(s => pairShotsOnHole(state, s, h)), conceded = e.grosses[4] ?? null;
+    const nets   = conceded != null ? [null, null] : extras.map((x, s) => e.grosses[s] - x);
+    const result = conceded != null ? (conceded ? 1 : -1) : Math.sign(nets[1] - nets[0]) || 0;
+    matchScore += result;
+    return { ...e, extras, nets, result, matchAfter: matchScore, ...(conceded != null ? { conceded } : {}) };
+  });
+  return { ...state, log, matchScore };
+}
+
+const applyRules = state => applySkinsOptions(applyPairTotals(applyCombinedNet(applyScrambleMatch(state))));
 
 // ================================================================
 // DAYTONA AND SHAMBLE
@@ -575,9 +611,10 @@ const roundHalfUp = n => Math.round(n + 1e-9) || 0;
 //   from    each player's course handicap (or index), unrounded, pairs in order
 //   pct     allowance; method the Scramble team handicap; twoTeams for 2 vs 2 Scramble
 //   gross   gross scores are compared, so everyone plays off nothing
+//   holes   how many are played: Scramble Match Play halves the difference over 9, a half rounding up
 // Returns playing (one per player) and units: who receives shots together, their playing
 // handicap, and the shots they get. relative = shots are the difference from the lowest.
-export function roundHandicaps({ format, mode, from, pct = 100, method = 'average', twoTeams = false, gross = false }) {
+export function roundHandicaps({ format, mode, from, pct = 100, method = 'average', twoTeams = false, gross = false, holes = 18 }) {
   const whole = from.map(roundHalfUp);
   const everyone = from.map((_, i) => i);
   const units = (groups, hcps, relative) => {
@@ -598,7 +635,8 @@ export function roundHandicaps({ format, mode, from, pct = 100, method = 'averag
       const raw = format === 'greensomes' ? (6 * Math.min(a, b) + 4 * Math.max(a, b)) / 10 : (a + b) / 2;
       return roundHalfUp(raw * pct / 100);
     });
-    return { playing: whole, relative, team: true, units: units(sides, hcps, relative) };
+    const nine = format === 'texas' && relative && holes === 9, all = units(sides, hcps, relative);
+    return { playing: whole, relative, team: true, nine, units: nine ? all.map(u => ({ ...u, shots: roundHalfUp(u.shots / 2) })) : all };
   }
 
   const playing  = from.map(h => (gross ? 0 : roundHalfUp(h * pct / 100)));
