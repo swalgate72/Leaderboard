@@ -10,8 +10,8 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261224b';
-import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261224b';
+} from './formats.js?v=20261224c';
+import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261224c';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -537,7 +537,7 @@ export function createSetup(app) {
     return {
       back: back('players'),
       body: `${seg('order', [['random', 'Random order'], ['chosen', 'Choose order']], f.randomOrder ? 'random' : 'chosen')}
-        <p class="su-lead su-gap">${f.randomOrder ? `This is the tee order on hole ${offset + 1}, with the Wolf last. Shuffle until you start the round.` : `Move players up or down. The bottom player is Wolf on hole ${offset + 1}.`}</p>
+        <p class="su-lead su-gap">${f.randomOrder ? `This is the tee order on hole ${offset + 1}, with the Wolf last. The others change places each time someone is Wolf again. Shuffle until you start the round.` : `Move players up or down. The bottom player is Wolf on hole ${offset + 1}. The others change places each time someone is Wolf again.`}</p>
         ${tee.map((i, at) => `<div class="su-wolf${i ? '' : ' is-first'}"><em>${at + 1}</em><span class="su-id"><b>${esc(setup.players[i].name)}</b><small>Wolf on ${holes[i].join(', ')}</small></span>
           ${f.randomOrder ? (i ? '' : `<span class="wolf-badge">${WOLF_LOGO}</span>`) : `<button type="button" data-up="${at}" aria-label="Move ${esc(first(i))} up"${at ? '' : ' disabled'}>${lineIcon('6 15 12 9 18 15')}</button>
           <button type="button" data-up="${at + 1}" aria-label="Move ${esc(first(i))} down"${at < end ? '' : ' disabled'}>${lineIcon('6 9 12 15 18 9')}</button>`}</div>`).join('')}

@@ -29,7 +29,8 @@ export {
 //   6      — Rowan added, also scored entirely in this file
 //   7      — Blind Wolf added, for rounds with wolfBlind on. When players tie for fewest points on a
 //            catch-up hole, the Wolf is the first of those tied in the order (before: the usual Wolf)
-export const RULES_VERSION = 7;
+//   8      — Wolf: the others tee off in a different order each time the same player is Wolf
+export const RULES_VERSION = 8;
 
 // Setup options that this file understands and the engine does not
 const OPTIONS = [
@@ -261,17 +262,30 @@ export const BLIND_WOLF = -2;   // alone, declared before anyone tees off
 export const closingHoles = numHoles => (numHoles >= 18 ? 2 : 1);
 const pointsBefore = (state, h) => state.names.map((_, i) => state.log.slice(0, h).reduce((t, e) => t + e.holePts[i], 0));
 
+// The tee order of the others, as places after the Wolf in the Wolf order: one line for each time
+// the same player is Wolf. Four players: three rotations, then the orders not used yet.
+const WOLF_TEE_ORDERS = {
+  3: [[1, 2], [2, 1]],
+  4: [[1, 2, 3], [2, 3, 1], [3, 1, 2], [1, 3, 2], [3, 2, 1], [2, 1, 3]],
+};
+
 // Who is Wolf on a hole (0-based), or null on a closing hole that can't be known yet.
 //   by     'rotation', 'catch-up' (fewest points) or 'tied' (level on fewest, so the order decides)
 //   tied   who is level on fewest, when by is 'tied'
 //   next   who the order gives
 //   order  tee order, with the Wolf last
 export function wolfOnHole(state, h) {
-  const n = state.names.length, next = h % n;
-  const order = wolf => [...Array.from({ length: n }, (_, k) => (next + 1 + k) % n).filter(i => i !== wolf), wolf];
-  const total = state.numHoles ?? 18;
+  const n = state.names.length, next = h % n, total = state.numHoles ?? 18;
+  const fixed = total - (state.wolfCatchUp ? closingHoles(total) : 0);   // holes where the order alone decides
+  const order = wolf => {
+    if ((state.rulesVersion ?? 0) < 8) return [...Array.from({ length: n }, (_, k) => (next + 1 + k) % n).filter(i => i !== wolf), wolf];
+    let turn = 0;                                                        // times they have been Wolf already
+    for (let k = 0; k < h; k++) if ((k < fixed ? k % n : wolfOnHole(state, k)?.wolf) === wolf) turn++;
+    const turns = WOLF_TEE_ORDERS[n];
+    return [...turns[turn % turns.length].map(k => (wolf + k) % n), wolf];
+  };
   if (h < 0 || h >= total) return null;
-  if (!state.wolfCatchUp || h < total - closingHoles(total)) return { wolf: next, by: 'rotation', next, order: order(next) };
+  if (h < fixed) return { wolf: next, by: 'rotation', next, order: order(next) };
   if (h > (state.log?.length ?? 0)) return null;
   const pts = pointsBefore(state, h), fewest = Math.min(...pts);
   const last = pts.flatMap((p, i) => (p === fewest ? [i] : []));
