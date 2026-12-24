@@ -27,14 +27,15 @@ export {
 //   4      — Daytona and Shamble added; both are scored entirely in this file
 //   5      — Wolf added, also scored entirely in this file
 //   6      — Rowan added, also scored entirely in this file
-export const RULES_VERSION = 6;
+//   7      — Blind Wolf added, for rounds with wolfBlind on
+export const RULES_VERSION = 7;
 
 // Setup options that this file understands and the engine does not
 const OPTIONS = [
   'pairTotals', 'scramblePairs', 'skinsCarry', 'skinsLast',
   'daytonaFlip', 'daytonaCap', 'daytonaGross',                 // birdie flip on/off, most a score can count as, gross not net
   'shamblePairs', 'shambleCount', 'minDrives', 'relief',       // 2 vs 2, scores counted per pair, drives each, drop from the drive
-  'wolfCatchUp', 'wolfGross',                                  // fewest points is Wolf on the closing holes, gross not net
+  'wolfCatchUp', 'wolfGross', 'wolfBlind',                     // fewest points is Wolf on the closing holes, gross not net, Blind Wolf offered
   'rowanTwoUp', 'rowanGross',                                  // 1 vs 2 starts on a two-point lead, gross not net
 ];
 
@@ -247,11 +248,12 @@ function shambleHole(state, grosses, si, par) {
 // ================================================================
 // WOLF, 3 OR 4 PLAYERS
 // The players are listed in Wolf order. After the scores, a hole's grosses hold the Wolf's
-// partner (-1 = Lone Wolf) and who the Wolf was when that was chosen. The Wolf on a closing
+// partner (-1 = Lone Wolf, -2 = Blind Wolf) and who the Wolf was when that was chosen. The Wolf on a closing
 // hole is worked out afresh every time, so if an earlier edit gives the hole a new Wolf the
 // old choice no longer fits: the hole is left open and scores nothing until it is chosen again.
 // ================================================================
 export const LONE_WOLF = -1;
+export const BLIND_WOLF = -2;   // alone, declared before anyone tees off: double points, won or lost
 export const closingHoles = numHoles => (numHoles >= 18 ? 2 : 1);
 const pointsBefore = (state, h) => state.names.map((_, i) => state.log.slice(0, h).reduce((t, e) => t + e.holePts[i], 0));
 
@@ -288,13 +290,13 @@ function wolfHole(state, grosses, si) {
   const nets    = extras.map((x, i) => grosses[i] - x);
   const base    = { extras, nets, wolf, by };
   if (partner == null || chosenBy !== wolf || partner === wolf) return { ...base, open: true, partner: null, holePts: nets.map(() => 0), result: 0 };
-  const lone  = partner === LONE_WOLF;
+  const blind = partner === BLIND_WOLF, lone = blind || partner === LONE_WOLF;
   const sides = [lone ? [wolf] : [wolf, partner], nets.map((_, i) => i).filter(i => i !== wolf && i !== partner)];
   const best  = sides.map(side => Math.min(...side.map(i => nets[i])));
   const result = Math.sign(best[1] - best[0]) || 0;     // 1 = the Wolf's side won
   const winners = result ? sides[result > 0 ? 0 : 1] : [];
-  const each = lone && result > 0 ? 2 : 1;
-  return { ...base, partner, lone, sides, best, result, holePts: nets.map((_, i) => (winners.includes(i) ? each : 0)) };
+  const each = (lone && result > 0 ? 2 : 1) * (blind ? 2 : 1);
+  return { ...base, partner, lone, ...(blind ? { blind } : {}), sides, best, result, holePts: nets.map((_, i) => (winners.includes(i) ? each : 0)) };
 }
 
 // How each player has done as Wolf: { holes, alone, aloneWon, pack, packWon }
@@ -449,7 +451,7 @@ function ownScorecardRows(state) {
       gross: e.grosses[i], extras: e.extras[i], net: e.nets[i], pts: e.holePts?.[i],
       isBest: e.winners?.includes(i) ?? e.counted?.includes(i) ?? (state.format === 'wolf' && e.holePts[i] > 0), pickup: e.pickups?.[i] ?? false,
     })),
-    extra: state.format === 'rowan' ? rowanState(e, short, state.rowanTwoUp) : state.format === 'wolf' ? `${short[e.wolf]}${e.lone ? ', alone' : ''}` : e.sideScores ? e.sideScores.join('–') : `Best 2: ${e.holeB2} pts`,
+    extra: state.format === 'rowan' ? rowanState(e, short, state.rowanTwoUp) : state.format === 'wolf' ? `${short[e.wolf]}${e.blind ? ', blind' : e.lone ? ', alone' : ''}` : e.sideScores ? e.sideScores.join('–') : `Best 2: ${e.holeB2} pts`,
   }));
 }
 

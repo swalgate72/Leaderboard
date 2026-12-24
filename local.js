@@ -220,21 +220,59 @@ export async function courseDelete(id) {
   await coursesStore.delete(id);
 }
 
+// East Berkshire, from the club's scorecard (Steve, 24 Dec 2026). The Red tees are rated for men
+// and for women, and women play them to their own pars and stroke indexes, so they are two tees.
+const EAST_BERKS = 'East Berkshire Golf Course';
+function eastBerksTees() {
+  const par = [4,4,4,4,3,4,4,4,3,4,5,4,3,4,4,3,4,4], si = [18,14,4,10,16,8,2,6,12,1,15,13,5,3,11,17,7,9];
+  const red = [269,292,412,312,124,325,337,384,133,388,381,291,174,377,315,145,394,345];
+  return [
+    { name: 'White',       color: '#e8e8e8', courseRating: 70.8, slopeRating: 125, si, par, yards: [298,342,429,367,148,365,408,419,145,437,495,372,213,430,379,164,416,413] },
+    { name: 'Yellow',      color: '#f5c518', courseRating: 69.6, slopeRating: 122, si, par, yards: [289,327,423,357,138,357,400,408,138,426,477,349,203,421,361,160,409,407] },
+    { name: 'Red (women)', color: '#e53e3e', courseRating: 71.9, slopeRating: 128, yards: red,
+      si: [18,10,14,6,16,8,4,2,12,15,3,13,7,1,9,17,11,5], par: [4,4,5,4,3,4,4,4,3,5,4,4,3,4,4,3,5,4] },
+    { name: 'Red (men)',   color: '#e53e3e', courseRating: 66.4, slopeRating: 117, si, par, yards: red },
+  ];
+}
+
+// The tees of a saved East Berkshire course brought up to the card, or null if nothing changes.
+// Tees keep their places, because players and rounds being set up point to them by position.
+// A tee someone has changed is left as it is.
+export function eastBerksUpdate(course) {
+  if (course.name !== EAST_BERKS) return null;
+  const [white, yellow, women, men] = eastBerksTees(), same = (a, b) => String(a) === String(b);
+  const blank = t => t.courseRating == null && t.slopeRating == null;
+  const fill  = (t, card) => ({ ...t, name: card.name, si: card.si, courseRating: card.courseRating, slopeRating: card.slopeRating, yards: t.yards?.some(y => y != null) ? t.yards : card.yards });
+  let added = null, changed = false;
+  const tees = (course.tees ?? []).map(t => {
+    const card = t.name === 'White' ? white : t.name === 'Yellow' ? yellow : null;
+    let out = t;
+    if (card && blank(t) && same(t.par, card.par) && same(t.si, card.si)) out = fill(t, card);
+    else if (t.name === 'Red' && same(t.si, women.si)) {
+      if (blank(t) && same(t.par, women.par)) { out = fill(t, women); added = men; }
+      // The course library has the men's rating and pars with the women's stroke indexes
+      else if (t.courseRating === men.courseRating && t.slopeRating === men.slopeRating && same(t.par, men.par)) { out = fill(t, men); added = women; }
+    }
+    if (out !== t) changed = true;
+    return out;
+  });
+  if (added && !tees.some(t => t.name === added.name)) tees.push(added);
+  return changed ? tees : null;
+}
+
 export async function coursesEnsureDefaults(userId) {
   const existing = await coursesStore.getAll();
-  if (existing.length > 0) return; // already seeded
+  if (existing.length > 0) {        // already seeded
+    for (const c of existing) {
+      const tees = eastBerksUpdate(c);
+      if (tees) await coursesStore.put({ ...c, tees, updatedAt: now() });
+    }
+    return;
+  }
 
   // Exact same course definitions as data.js — verified from source
   const defaults = [
-    {
-      name: 'East Berkshire Golf Course', location: 'Crowthorne, England',
-      tees: [
-        { name: 'White',  color: '#e8e8e8', si: [18,14,4,10,16,8,2,6,12,1,15,13,5,3,11,17,7,9],  par: [4,4,4,4,3,4,4,4,3,4,5,4,3,4,4,3,4,4] },
-        { name: 'Yellow', color: '#f5c518', si: [18,14,4,10,16,8,2,6,12,1,15,13,5,3,11,17,7,9],  par: [4,4,4,4,3,4,4,4,3,4,5,4,3,4,4,3,4,4] },
-        { name: 'Red',    color: '#e53e3e', si: [18,10,14,6,16,8,4,2,12,15,3,13,7,1,9,17,11,5],  par: [4,4,5,4,3,4,4,4,3,5,4,4,3,4,4,3,5,4] },
-      ],
-      isDefault: true,
-    },
+    { name: EAST_BERKS, location: 'Crowthorne, England', tees: eastBerksTees(), isDefault: true },
     {
       name: 'Pennard Golf Club', location: 'Swansea, Wales',
       tees: [

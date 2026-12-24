@@ -35,6 +35,22 @@ assert.deepEqual(first(4, [4, 4, 6, 6, 2]).holePts, [0, 0, 0, 0]);
 assert.equal(first(4, [4, 5, 5, 5]).open, true, 'no choice, no points');
 assert.equal(first(4, [4, 5, 5, 5, 0]).open, true, 'the Wolf can’t be their own partner');
 
+// ── Blind Wolf: double points, won or lost ───────────────────────
+const BLIND = S.BLIND_WOLF, blindOn = { wolfBlind: true };
+assert.deepEqual(first(4, [4, 5, 5, 5, BLIND], blindOn).holePts, [4, 0, 0, 0]);
+assert.deepEqual(first(4, [5, 4, 6, 6, BLIND], blindOn).holePts, [0, 2, 2, 2]);
+assert.deepEqual(first(3, [4, 5, 5, BLIND], blindOn).holePts, [4, 0, 0]);
+assert.deepEqual(first(3, [5, 4, 6, BLIND], blindOn).holePts, [0, 2, 2]);
+assert.deepEqual(first(4, [4, 4, 6, 6, BLIND], blindOn).holePts, [0, 0, 0, 0]);
+{ // changing the choice on a played hole rescores it, and the board and hole detail name it
+  const g = play(start(4, blindOn), [[4, 5, 5, 5, BLIND], [4, 3, 5, 5, LONE]]), m = B.boardModel(g, label(g));
+  assert.deepEqual(g.totals, [4, 2, 0, 0]);
+  assert.deepEqual(S.editHole(g, 0, [4, 5, 5, 5, LONE]).totals, [2, 2, 0, 0]);
+  assert.deepEqual(m.rows.slice(0, 2).map(r => r.right), ['A blind', 'B alone']);
+  assert.equal(B.holeDetail(g, 0, label(g)).at(-1).name, 'Ann, Blind Wolf');
+  assert.deepEqual([S.wolfRecord(g)[0].alone, S.wolfRecord(g)[0].aloneWon], [1, 1]);
+}
+
 // ── Rotation and tee order ───────────────────────────────────────
 {
   const g = start(3);
@@ -104,6 +120,8 @@ for (const n of [3, 4]) {
   const flow = { ...U.gameDefaults(F.gameById('wolf')), size: 4 }, from = [20, 13, 10, 23];
   assert.deepEqual(U.flowHandicaps(flow, from).units.map(u => u.shots), [9, 3, 0, 12], '90% of the difference, as in the mock-up');
   assert.equal(U.roundPlan(flow, from).options.wolfCatchUp, true);
+  assert.equal(U.roundPlan(flow, from).options.wolfBlind, false, 'off unless chosen');
+  assert.equal(U.roundPlan({ ...flow, blind: true }, from).options.wolfBlind, true);
   assert.equal(U.roundPlan({ ...flow, size: 3 }, from.slice(0, 3)).options.wolfCatchUp, null);
   assert.deepEqual(U.flowHandicaps({ ...flow, gross: true }, from).units.map(u => u.shots), [0, 0, 0, 0]);
 }
