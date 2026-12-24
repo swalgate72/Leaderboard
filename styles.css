@@ -4007,7 +4007,7 @@ button.hb-row { cursor: pointer; }
 .hb-head .hb-n { background: none; font-size: 10px; color: var(--text-muted); }
 .hb-h { flex-direction: column; gap: 3px; padding: 0 2px; border: 0; background: none; color: var(--text); font-family: var(--font-ui); }
 button.hb-h:not(:disabled) { cursor: pointer; }
-.hb-h span { max-width: 100%; overflow: hidden; padding: 1px 0; font-size: 11.5px; font-weight: 800; line-height: 1.15; white-space: nowrap; text-overflow: ellipsis; }
+.hb-h span { max-width: 100%; overflow: hidden; padding: 1px 0; font-size: 11.5px; font-weight: 800; line-height: 1.05; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .hb-h b { font-size: 16px; font-weight: 900; letter-spacing: -.3px; color: var(--accent); }
 .hb-r.hb-h span { color: var(--text-muted); }
 .hb-n { position: relative; background: var(--mint); font-weight: 900; }
@@ -4246,7 +4246,7 @@ button.su-row { cursor: pointer; }
 .wolf-badge { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--wolf); color: var(--wolf-ink); }
 .wolf-logo { display: block; width: 70%; height: 70%; }
 .wolf-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.wolf-name .gi-name { min-width: 0; white-space: nowrap; }
+.wolf-name .gi-name { min-width: 0; }
 .is-wolf .wolf-name, .wolf-name:has(.wolf-tag) { flex-wrap: wrap; gap: 2px 5px; }
 .wolf-name:has(.wolf-tag) .gi-name { font-size: 15.5px; }
 .wolf-name em { flex: none; font-size: 15px; font-style: normal; font-weight: 800; color: #7a4300; }
@@ -4452,6 +4452,12 @@ button.res-row { width: 100%; color: var(--text); font-family: var(--font-ui); t
 #game-overall em.is-bad { color: #ffb3a8; }
 .app-toast { position: fixed; left: 16px; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 680; max-width: 420px; margin: 0 auto; padding: 13px 16px; border-radius: 16px; background: var(--ink); color: #fff; font: 700 15px/1.35 var(--font-ui); text-align: center; box-shadow: 0 8px 26px rgba(6,40,27,.3); pointer-events: none; }
 button.history-card { width: 100%; color: inherit; font-family: inherit; text-align: left; }
+/* Clear of the Next hole button while scoring */
+.app-toast.is-high { bottom: calc(158px + env(safe-area-inset-bottom, 0px)); }
+.app-toast button { margin-left: 12px; padding: 8px 14px; border: 0; border-radius: 12px; background: var(--lime, #d9ff62); color: var(--ink); font: 800 14px/1 var(--font-ui); pointer-events: auto; cursor: pointer; }
+.app-ask { z-index: 10060; }
+.app-ask p { white-space: pre-line; }
+.history-card-mine small { display: block; font-size: 11px; font-weight: 700; color: var(--text-muted); }
 .tn-scan { position: fixed; inset: 0; z-index: 850; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 14px; padding: 20px 20px calc(24px + env(safe-area-inset-bottom, 0px)); background: #000; }
 .tn-scan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tn-scan i { position: absolute; top: 24%; left: 50%; width: 240px; height: 240px; transform: translateX(-50%); border: 4px solid var(--lime); border-radius: 26px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); }

@@ -102,6 +102,7 @@ assert.deepEqual(right(model(play(start('skins', 3, { skinsCarry: false }), [[4,
   assert.deepEqual(right(m, 2), ['SW', 'A']);
 }
 assert.deepEqual(B.shortInitials(['Steve W', 'Sam W', 'Ana']), ['S1', 'S2', 'A']);
+assert.deepEqual(B.shortInitials(['Meta Muse', 'Test User1', 'Test User2']), ['M', 'T1', 'T2']);
 // Back nine only: one IN row
 {
   const m = model(start('stableford', 2, { numHoles: 9, holeOffset: 9, si: si.slice(9), par: par.slice(9) }));

@@ -38,6 +38,18 @@ const OPTIONS = [
   'rowanTwoUp', 'rowanGross',                                  // 1 vs 2 starts on a two-point lead, gross not net
 ];
 
+// The shortest name for each player that nobody else in the list shares: "Steve", then "Steve W",
+// then the whole name. Two people with exactly the same name are numbered.
+export function shortNames(names) {
+  const full  = names.map((n, i) => String(n ?? '').trim().replace(/\s+/g, ' ') || `Player ${i + 1}`);
+  const tries = [n => n.split(' ')[0], n => (n.includes(' ') ? `${n.split(' ')[0]} ${n.split(' ').pop()[0].toUpperCase()}` : n), n => n];
+  return full.map((n, i) => {
+    if (!String(names[i] ?? '').trim()) return n;
+    for (const cut of tries) if (!full.some((o, k) => k !== i && cut(o).toLowerCase() === cut(n).toLowerCase())) return cut(n);
+    return `${n} (${full.slice(0, i + 1).filter(o => o.toLowerCase() === n.toLowerCase()).length})`;
+  });
+}
+
 // ── What kind of game a round is ─────────────────────────────────
 // Everyone plays their own ball, in two pairs: players 0+1 against 2+3
 export const isShamblePairs = state => state?.format === 'shamble' && state.shamblePairs === true;
@@ -399,6 +411,10 @@ const OWN_SCORING = {
   },
 };
 
+// Better Ball: the player in each pair whose score counts on a hole, so one is marked in each
+// pair. Partners who are level count as the first of them. low = lowest score wins.
+export const betterBallCounting = (scores, low) => SIDES.map(([a, b]) => ((low ? scores[b] < scores[a] : scores[b] > scores[a]) ? b : a));
+
 // Shamble: how many times each player's drive has been used so far
 export function drivesUsed(state) {
   return state.names.map((_, i) => (state.log ?? []).filter(e => e.drives?.includes(i)).length);
@@ -426,13 +442,14 @@ function editOwnHole(state, holeIdx, newGrosses) {
 }
 
 function ownScorecardRows(state) {
+  const short = shortNames(state.names);
   return state.log.map(e => ({
     holeDisplay: e.h1, par: e.par, si: e.si, matchStr: null,
     players: state.names.map((_, i) => ({
       gross: e.grosses[i], extras: e.extras[i], net: e.nets[i], pts: e.holePts?.[i],
       isBest: e.winners?.includes(i) ?? e.counted?.includes(i) ?? (state.format === 'wolf' && e.holePts[i] > 0), pickup: e.pickups?.[i] ?? false,
     })),
-    extra: state.format === 'rowan' ? rowanState(e, state.names.map(n => n.split(' ')[0]), state.rowanTwoUp) : state.format === 'wolf' ? `${state.names[e.wolf].split(' ')[0]}${e.lone ? ', alone' : ''}` : e.sideScores ? e.sideScores.join('–') : `Best 2: ${e.holeB2} pts`,
+    extra: state.format === 'rowan' ? rowanState(e, short, state.rowanTwoUp) : state.format === 'wolf' ? `${short[e.wolf]}${e.lone ? ', alone' : ''}` : e.sideScores ? e.sideScores.join('–') : `Best 2: ${e.holeB2} pts`,
   }));
 }
 
@@ -442,6 +459,11 @@ export function buildScorecardRows(state) {
   const pairs = state.format === 'texas' && (state.texasScoringFmt === 'match' || isScramblePairTotals(state));
   const rows  = engine.buildScorecardRows(pairs ? { ...state, format: 'foursomes' } : state);
   if (pairTotalsMode(state) || isScramblePairTotals(state)) rows.forEach(r => { r.matchStr = null; });
+  // The engine can name the wrong second player when two share the best score
+  if (state.format === 'best2') rows.forEach((r, h) => {
+    const on = best2Counting(state.log[h].holePts);
+    r.players.forEach((p, i) => { p.isBest = on.includes(i); });
+  });
   if (state.format === 'skins') rows.forEach((r, h) => {
     const e = state.log[h];
     if (e.sharedBy) r.extra = `Shared (${e.potWon})`;

@@ -10,8 +10,8 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261223q';
-import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles } from '../scoring.js?v=20261223q';
+} from './formats.js?v=20261224a';
+import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261224a';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -72,7 +72,7 @@ export function shotsByHole(flow, from, si, offset = 0) {
       total += n;
       if (n) (on[n] ??= []).push(offset + i + 1); else none.push(offset + i + 1);
     });
-    return { players: u.players, total, on, none };
+    return { players: u.players, hcp: u.hcp, shots: u.shots, total, on, none };
   });
 }
 
@@ -155,11 +155,7 @@ export function createSetup(app) {
 
   const flow   = () => setup.flow;
   const game   = () => gameById(flow()?.game);
-  const first  = i => {
-    const nm = setup.players[i]?.name ?? '', f = nm.split(' ')[0];
-    const clash = setup.players.some((p, k) => k !== i && p.name.split(' ')[0] === f);
-    return clash && nm.includes(' ') ? `${f} ${nm.split(' ').pop()[0]}` : f;
-  };
+  const first  = i => shortNames(setup.players.map(p => p.name))[i] ?? '';
   const course = () => app.courses().find(c => c.id === setup.courseId) ?? null;
   const teeOf  = p => (p.teeIdx != null && p.teeCourseId === setup.courseId ? p.teeIdx : setup.teeIdx ?? 0);
   const courseHcp = p => app.exactHandicap(p, teeOf(p));
@@ -376,7 +372,7 @@ export function createSetup(app) {
   const back = step => () => { flow().back = null; go(step); };
 
   // ── Step 3: players ─────────────────────────────────────────────
-  const kindOf = p => (p.kind === 'you' ? 'you' : p.isGuest ? 'guest' : 'friend');
+  const kindOf = p => (p.kind === 'you' ? 'you' : p.isGuest && !p.connected ? 'guest' : 'friend');
   const inGame = f => setup.players.some(p => (f.profileId && p.profileId === f.profileId) || p.name.trim().toLowerCase() === String(f.name ?? '').trim().toLowerCase());
   const byPlays = () => [...app.friends()].sort((a, b) => (b.playCount ?? 0) - (a.playCount ?? 0) || String(a.name).localeCompare(String(b.name)));
 
@@ -414,7 +410,7 @@ export function createSetup(app) {
     on(el, '[data-friend]', b => {
       const x = shown[Number(b.dataset.friend)];
       if (!x || inGame(x)) return;
-      put({ name: x.name, hcpIndex: Number(x.hcp) || 0, profileId: x.isGuestTable || x.is_guest ? null : x.profileId ?? null, isGuest: !!(x.isGuestTable || x.is_guest),
+      put({ name: x.name, hcpIndex: Number(x.hcp) || 0, profileId: x.isGuestTable || x.is_guest ? null : x.profileId ?? null, isGuest: !!(x.isGuestTable || x.is_guest), connected: !!(x.cloudPlayerId || x.cfProfileId),
         mobile: x.mobile ?? null, home_course_id: x.home_course_id ?? null, home_course_handicaps: x.home_course_handicaps ?? {}, groupNumber: 1 });
     });
   }
@@ -644,6 +640,7 @@ export function createSetup(app) {
     const size = isPairsGame(g) ? 2 : f.size, three = (tee?.par ?? []).slice(offset, offset + count).filter(p => Number(p) === 3).length;
     const drives = scr ? driveChoices(count, size) : [], drives3 = scr ? [1, 2].filter(n => n * size <= three) : [];
     const hcp = p => (f.basis === 'index' ? '–' : whole(courseHcp(p)));
+    const here = shotsByHole(f, from(), tee.si.slice(offset, offset + count), offset);   // only the shots on the holes played
     const low = h.relative ? h.units.filter(u => u.shots === 0) : [];
     const who = u => list(u.players.map(first));
     const toggle = (key, title, text, onNow, inCard = false) => `<button type="button" class="${inCard ? '' : 'su-card '}su-row su-toggle" role="switch" aria-checked="${onNow}" data-toggle="${key}"><span class="su-id"><b>${title}</b><small>${text}</small></span><i></i></button>`;
@@ -676,10 +673,10 @@ export function createSetup(app) {
         ${drives3.length ? `${label('Of those, on par 3s')}${seg('drives3', [['', 'No minimum'], ...drives3.map(n => [n, n])], f.drives3 ?? '')}` : ''}
         ${label('Handicaps for this game')}
         <div class="su-card"><table class="su-table"><thead><tr><th>Player</th><th>Index</th><th>Course</th>${h.team ? '' : '<th>Allow</th><th>Playing</th><th>Shots</th>'}</tr></thead><tbody>
-          ${setup.players.map((p, i) => `<tr><th>${esc(first(i))}</th><td>${app.fmtIndex(p.hcpIndex)}</td><td>${hcp(p)}</td>${h.team ? '' : `<td>${f.pct}%</td><td>${h.playing[i]}</td><td><b>${h.units[i].shots}</b></td>`}</tr>`).join('')}
+          ${setup.players.map((p, i) => `<tr><th>${esc(first(i))}</th><td>${app.fmtIndex(p.hcpIndex)}</td><td>${hcp(p)}</td>${h.team ? '' : `<td>${f.pct}%</td><td>${h.playing[i]}</td><td><b>${here[i].total}</b></td>`}</tr>`).join('')}
         </tbody></table>
         ${h.team ? `<table class="su-table su-table2"><thead><tr><th>${isPairsGame(g) ? 'Pair' : 'Team'}</th><th>Allow</th><th>Playing</th><th>Shots</th></tr></thead><tbody>
-          ${h.units.map(u => `<tr><th>${esc(u.players.length > 2 ? 'Everyone' : who(u))}</th><td>${f.pct}%</td><td>${u.hcp}</td><td><b>${u.shots}</b></td></tr>`).join('')}</tbody></table>` : ''}</div>
+          ${h.units.map((u, k) => `<tr><th>${esc(u.players.length > 2 ? 'Everyone' : who(u))}</th><td>${f.pct}%</td><td>${u.hcp}</td><td><b>${here[k].total}</b></td></tr>`).join('')}</tbody></table>` : ''}</div>
         <p class="su-lead">${esc(handicapNote(g, f, h, low.map(who)))}</p>`}
         ${isShamble(g) ? `${label('Drop from the chosen drive, within')}${seg('relief', Object.entries(RELIEF), f.relief)}
         <p class="su-lead su-gap">Always no nearer the hole.${f.minDrives != null ? ' The app shows how many drives each player still needs.' : ''}</p>` : ''}`,
@@ -703,7 +700,7 @@ export function createSetup(app) {
     };
   }
   function handicapNote(g, f, h, low) {
-    const nine = setup.holes === 18 ? '' : ' Over 9 holes, only the shots that fall on those holes count.';
+    const nine = setup.holes === 18 ? '' : ' Handicaps are for 18 holes. Shots are the ones that fall on the 9 you are playing.';
     const team = isPairsGame(g) ? 'pair' : 'team';
     const how = !h.team ? '' : g.id === 'foursomes' ? 'Half of the two handicaps added together. ' : g.id === 'greensomes' ? '60% of the lower handicap plus 40% of the higher. '
       : f.method === 'average' ? `The average of the ${team}’s handicaps, rounded up. `
@@ -720,7 +717,7 @@ export function createSetup(app) {
   function reviewPage() {
     const f = flow(), g = game(), c = course(), tee = c?.tees?.[setup.teeIdx], pairs = isPairsGame(g);
     const { offset, count } = app.holeRange(setup.holes);
-    const wrong = cardProblem(tee, offset, count);
+    const wrong = cardProblem(tee, offset, count), h = flowHandicaps(f, from());
     const units = shotsByHole(f, from(), tee.si.slice(offset, offset + count), offset);
     const row = (k, v, to) => `<div class="su-row"><span class="su-id"><small>${k}</small><b>${v}</b></span><button type="button" class="su-pill" data-edit="${to}" aria-label="Edit ${k.toLowerCase()}">Edit</button></div>`;
     const teeNames = [...new Set(setup.players.map(p => c.tees[teeOf(p)]?.name))];
@@ -750,7 +747,7 @@ export function createSetup(app) {
         ${wrong ? warning(wrong) : ''}
         ${isGross(f) ? '' : `${label('Shots by hole')}
         <div class="su-card su-shots"><small>Actual hole numbers, not stroke index</small>
-          ${units.map(u => `<div><div class="su-shots-top"><b>${esc(u.players.length > 2 ? 'Everyone' : list(u.players.map(first)))}</b><b>${u.total}</b></div>${shots(u)}</div>`).join('')}</div>`}`,
+          ${units.map(u => `<div><div class="su-shots-top"><b>${esc(u.players.length > 2 ? 'Everyone' : list(u.players.map(first)))}</b><b>${plural(u.total, 'shot')}</b></div>${count < 18 ? `<p>Playing handicap ${u.hcp}${h.relative ? `, ${u.shots} more than the lowest` : ''}, over 18 holes</p>` : ''}${shots(u)}</div>`).join('')}</div>`}`,
       foot: foot(starting ? 'Starting…' : 'Start round', '', wolf ? 'The Wolf order locks when you start' : ''),
       next: start,
       wire: el => {
