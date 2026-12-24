@@ -28,6 +28,11 @@
   ],
   "redirects": [
     {
+      "source": "/(admin|Admin)",
+      "destination": "/admin-courses.html",
+      "permanent": false
+    },
+    {
       "source": "/f/:code",
       "destination": "/?f=:code",
       "permanent": false
