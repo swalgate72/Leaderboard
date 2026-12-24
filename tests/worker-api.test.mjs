@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { makeD1 } from './d1-shim.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const worker = (await import(root + 'cloudflare-worker.js')).default;
-const env = { DB: makeD1(root + 'cloudflare/migrations/0001_identity_invites.sql', root + 'cloudflare/migrations/0002_cloud_backup.sql', root + 'cloudflare/migrations/0003_recovery_security.sql') };
+const env = { DB: makeD1(root + 'cloudflare/migrations/0001_identity_invites.sql', root + 'cloudflare/migrations/0002_cloud_backup.sql', root + 'cloudflare/migrations/0003_recovery_security.sql', root + 'cloudflare/migrations/0004_course_requests.sql') };
 const ctx = { waitUntil: p => p };
 async function call(method, path, { body, token, ip = '1.1.1.1', raw, headers: extra } = {}) {
   const headers = { 'CF-Connecting-IP': ip, ...(extra ?? {}) };
@@ -183,7 +183,7 @@ r = await call('GET', '/api/me/backup', { token: newDev }); assert.equal(r.j.dat
 // ================= Phase 3: recovery email, moves, devices, privacy =================
 // Unknown vs revoked tokens
 r = await call('GET', '/api/me', { token: 'z'.repeat(43) }); assert.equal(r.j.error.reason, 'unknown_device');
-r = await call('GET', '/api/health'); assert.deepEqual(r.j.data, { db: true, email: false });
+r = await call('GET', '/api/health'); assert.deepEqual({ db: r.j.data.db, email: r.j.data.email }, { db: true, email: false });
 r = await call('POST', '/api/recovery/email/start', { body: { email: 'a@b.co' } }); assert.equal(r.status, 503, 'email off without secrets');
 // Turn email on with a fake Resend
 const sent = [];

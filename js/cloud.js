@@ -238,6 +238,11 @@ export function getCloudMe() {
   return cloudFetch('/me', { auth: 'required' });
 }
 
+/** Ask for a course to be added to the library. Works with or without a cloud identity. */
+export function requestCourse(request) {
+  return cloudFetch('/course-requests', { method: 'POST', body: request });
+}
+
 export function getBackupMeta() {
   return cloudFetch('/me/backup', { auth: 'required' });
 }

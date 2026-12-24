@@ -86,3 +86,27 @@ and nothing here touches the database. Do this before merging, or publishing and
    `"code":"not_found"`. If there is no `code` in the answer, the old Worker is still running.
 
 Tournaments are deleted automatically 400 days after their last change.
+
+---
+
+# Course requests (build 20261224e)
+
+Do steps 1 to 4 in the Cloudflare dashboard **before** merging. Until then the request form says requests aren't available.
+Run the SQL before the new Worker code: "Download my data" and "Delete my account" read the new table too.
+
+1. **Add the table.** Storage & Databases → D1 SQL Database → `leaderboard-eu` → Console.
+   Paste and run `cloudflare/migrations/0004_course_requests.sql` (safe to run again).
+   Check: `SELECT version, name FROM schema_migrations;` lists `4 course_requests`.
+2. **Say where alerts go.** Workers & Pages → `leaderboardsync` → Settings → Variables and Secrets → Add.
+   Type **Secret**, name `COURSE_ALERT_EMAIL`, value: the inbox that should hear about new requests.
+   This repository is public, so never write the address in a file here.
+3. **Make a key for the assistant.** Same place: type **Secret**, name `COURSE_KEY`, value: a new random password of
+   at least 20 characters. It can read course requests and add the courses they ask for, and nothing else.
+   Never give an assistant `ADMIN_SECRET`: that key can also read player profiles and delete courses.
+4. **Update the Worker code.** Edit code → replace everything with `cloudflare-worker.js` from this branch → Deploy.
+5. **Check it.** `https://leaderboardsync.sw-77d.workers.dev/api/health` should show
+   `"courseRequests":true,"courseKey":true,"courseAlerts":true`.
+
+Requests are deleted 12 months after they are closed. Alerts stop at 20 a day and "ready" emails at 40 a day, because
+Resend's free plan allows 100 emails a day and recovery emails need some of them. Requests are still saved past that.
+How an assistant works through the queue: `cloudflare/COURSE-REQUESTS.md`.

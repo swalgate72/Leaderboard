@@ -168,6 +168,20 @@
   .empty { text-align: center; padding: 2.5rem; color: var(--muted); font-size: 0.9rem; }
   .error-msg { color: var(--red); font-size: 0.85rem; padding: 0.5rem; }
 
+  /* ── Course requests ── */
+  .req-row { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+             padding: 0.75rem 0.85rem; margin-bottom: 0.4rem; overflow-wrap: anywhere; }
+  .req-row.is-new { border-color: var(--blue); }
+  .req-row p { font-size: 0.86rem; margin-top: 0.35rem; line-height: 1.45; }
+  .req-row .course-meta { white-space: normal; margin-top: 0.2rem; }
+  .req-badge { background: var(--surface2); color: var(--text); font-size: 0.7rem; font-weight: 800;
+               padding: 0.1rem 0.45rem; border-radius: 999px; white-space: nowrap; }
+  .is-new .req-badge { background: var(--blue); color: #111; }
+  .req-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; margin-top: 0.6rem; }
+  .req-actions select { max-width: 100%; padding: 0.35rem 0.5rem; background: var(--bg); color: var(--text);
+                        border: 1px solid var(--border); border-radius: var(--radius); font-size: 0.82rem; }
+  #requests-msg { font-size: 0.85rem; margin: 0.4rem 0; }
+
   /* ── Submit JSON panel ── */
   #submit-panel { background: var(--surface); border: 1px solid var(--border);
                   border-radius: var(--radius); margin-bottom: 1.25rem; overflow: hidden; }
@@ -218,6 +232,14 @@
       <div class="stat"><strong id="stat-approved">–</strong>Approved</div>
       <div class="stat"><strong id="stat-pending">–</strong>Pending review</div>
       <div class="stat"><strong id="stat-total">–</strong>Total</div>
+    </div>
+
+    <!-- Course requests from players -->
+    <div id="requests">
+      <div class="section-label">🙋 Course requests <span id="requests-count"></span></div>
+      <div id="requests-msg" role="status"></div>
+      <div id="requests-list"></div>
+      <button class="btn btn-outline btn-sm" id="requests-toggle" onclick="toggleClosedRequests()">Show closed requests</button>
     </div>
 
     <!-- Submit JSON panel -->
@@ -383,6 +405,100 @@ function logout() {
   location.reload();
 }
 
+// ── Course requests ──────────────────────────────────────────────
+const REQ_LABELS = { new: 'New', researching: 'Researching', 'submitted-pending': 'Course pending', approved: 'Added', rejected: 'Turned down', duplicate: 'Duplicate' };
+let allRequests = [], showClosed = false;
+
+async function requestApi(path = '', method = 'GET', body = null) {
+  const r = await fetch(WORKER + '/api/course-requests' + path, {
+    method, headers: { 'X-Admin-Key': ADMIN_KEY, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j?.ok) throw new Error(j?.error?.message ?? 'Server error ' + r.status);
+  return j.data;
+}
+
+function requestMsg(text, bad = false) {
+  const el = document.getElementById('requests-msg');
+  el.textContent = text;
+  el.style.color = bad ? 'var(--red)' : 'var(--green)';
+}
+
+async function loadRequests() {
+  try {
+    allRequests = (await requestApi()).requests;
+    renderRequests();
+  } catch (e) {
+    requestMsg('Could not load requests: ' + e.message, true);
+  }
+}
+
+function toggleClosedRequests() { showClosed = !showClosed; renderRequests(); }
+
+function renderRequests() {
+  const isOpen = r => ['new', 'researching', 'submitted-pending'].includes(r.status);
+  const open = allRequests.filter(isOpen), shown = showClosed ? allRequests : open;
+  document.getElementById('requests-count').textContent = `(${open.length} open)`;
+  document.getElementById('requests-toggle').textContent = showClosed ? 'Hide closed requests' : 'Show closed requests';
+  document.getElementById('requests-toggle').style.display = allRequests.length > open.length ? '' : 'none';
+  const names = Object.fromEntries([...allPending, ...allApproved].map(c => [c.id, c.name]));
+  const options = [...allPending.map(c => [c, 'pending']), ...allApproved.map(c => [c, 'in library'])]
+    .map(([c, where]) => `<option value="${esc(c.id)}">${esc(c.name)} (${where})</option>`).join('');
+  const btn = (act, label, cls = 'btn-outline') => `<button class="btn btn-sm ${cls}" data-act="${act}">${label}</button>`;
+
+  document.getElementById('requests-list').innerHTML = shown.map(r => {
+    const pending = r.status === 'submitted-pending';
+    const email = r.readyEmailSentAt ? `Ready email sent ${fmtDate(r.readyEmailSentAt)}` : r.wantsReadyEmail ? 'Wants an email when ready' : '';
+    return `<div class="req-row ${r.status === 'new' ? 'is-new' : ''}" data-id="${esc(r.id)}">
+      <div class="course-main"><span class="course-name">${esc(r.courseName)}</span><span class="req-badge">${REQ_LABELS[r.status] ?? esc(r.status)}</span></div>
+      <div class="course-meta"><span>${esc(r.location)}</span><span>${fmtDate(r.createdAt)}</span>${r.requesterName ? `<span>From ${esc(r.requesterName)}</span>` : ''}${email ? `<span>${email}</span>` : ''}</div>
+      ${r.notes ? `<p>“${esc(r.notes)}”</p>` : ''}
+      ${r.handlerNotes ? `<p style="color:var(--muted);">Handling note: ${esc(r.handlerNotes)}</p>` : ''}
+      ${r.courseId ? `<p>Course: <strong>${esc(names[r.courseId] ?? r.courseId)}</strong></p>` : ''}
+      <div class="req-actions">
+        ${pending ? btn('review', 'Review course', 'btn-edit') + btn('approve', 'Approve', 'btn-approve') : ''}
+        ${r.status === 'new' ? btn('researching', 'Mark researching') : ''}
+        ${isOpen(r) && !pending ? `<select aria-label="Course that answers this request"><option value="">Link a course…</option>${options}</select>` : ''}
+        ${isOpen(r) ? btn('duplicate', 'Duplicate') + btn('rejected', 'Turn down') : ''}
+        ${['rejected', 'duplicate', 'researching'].includes(r.status) ? btn('new', 'Back to new') : ''}
+        ${r.status === 'approved' && r.wantsReadyEmail && !r.readyEmailSentAt ? btn('approve', 'Send ready email again') : ''}
+      </div></div>`;
+  }).join('') || '<div class="empty" style="padding:1rem;">No open requests.</div>';
+}
+
+async function requestAction(id, act, courseId) {
+  const r = allRequests.find(x => x.id === id);
+  if (!r) return;
+  if (act === 'review') {
+    if (allPending.some(c => c.id === r.courseId)) return openCourse(r.courseId, true);
+    return requestMsg('That course is no longer pending. Refresh the page.', true);
+  }
+  if (['rejected', 'duplicate'].includes(act) && r.wantsReadyEmail &&
+      !confirm('This deletes the email address left with the request, so they will not hear from us. Carry on?')) return;
+  try {
+    if (act === 'approve') {
+      const { readyEmails: e } = await requestApi(`/${id}/approve`, 'POST');
+      requestMsg(`${r.courseName} is in the library.` + (e.sent ? ` Ready emails sent: ${e.sent}.` : '') + (e.notSent ? ` Not sent: ${e.notSent}. Try again later.` : ''), !!e.notSent);
+    } else {
+      await requestApi('/' + id, 'PATCH', act === 'link' ? { courseId } : { status: act });
+      requestMsg('Saved.');
+    }
+    await loadCourses();
+  } catch (e) { requestMsg(e.message, true); }
+}
+
+document.getElementById('requests-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (b) { b.disabled = true; requestAction(b.closest('.req-row').dataset.id, b.dataset.act).finally(() => { b.disabled = false; }); }
+});
+document.getElementById('requests-list').addEventListener('change', e => {
+  const name = e.target.selectedOptions?.[0]?.textContent;
+  if (!e.target.value) return;
+  if (confirm(`Link this request to ${name}?`)) requestAction(e.target.closest('.req-row').dataset.id, 'link', e.target.value);
+  else e.target.value = '';
+});
+
 // ── Data ──────────────────────────────────────────────────────────
 let allApproved = [];
 let allPending  = [];
@@ -399,7 +515,12 @@ async function loadCourses() {
     allApproved = (aData.courses ?? []).sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
     allPending  = (pData.courses ?? []).sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
 
-    renderList();
+    renderList(document.getElementById('search').value);
+    await loadRequests();
+    if (location.hash === '#requests' && !loadCourses.jumped) {
+      loadCourses.jumped = true;
+      document.getElementById('requests').scrollIntoView();
+    }
   } catch (e) {
     document.getElementById('load-msg').style.display = 'none';
     document.getElementById('load-error').style.display = 'block';
@@ -544,7 +665,7 @@ function renderTeeCards(tees) {
           <label style="position:relative;">
             <button type="button" class="colour-btn" id="cbtn-${ti}" onclick="toggleColourPopover(${ti},this)">
               <span class="btn-dot" id="cdot-${ti}" style="background:${colHex || 'var(--surface2)'};${!colHex?'border-style:dashed':''}"></span>
-              <span id="clabel-${ti}">${col ? col.charAt(0).toUpperCase()+col.slice(1) : 'None'}</span>
+              <span id="clabel-${ti}">${col ? esc(col.charAt(0).toUpperCase()+col.slice(1)) : 'None'}</span>
               <span style="margin-left:auto;opacity:.5;font-size:0.75rem;">▾</span>
             </button>
             <div class="colour-popover" id="cp-${ti}" style="display:none;margin-top:0.25rem;"></div>
@@ -552,11 +673,11 @@ function renderTeeCards(tees) {
           <div class="rating-row">
             <label>Course rating
               <input type="number" step="0.1" min="55" max="85"
-                id="cr-${ti}" value="${t.courseRating ?? ''}" placeholder="e.g. 69.4">
+                id="cr-${ti}" value="${esc(t.courseRating)}" placeholder="e.g. 69.4">
             </label>
             <label>Slope rating
               <input type="number" step="1" min="55" max="155"
-                id="sr-${ti}" value="${t.slopeRating ?? ''}" placeholder="e.g. 125">
+                id="sr-${ti}" value="${esc(t.slopeRating)}" placeholder="e.g. 125">
             </label>
           </div>
           ${yards > 0 ? `<div class="tee-stats">Total yards: <strong>${yards.toLocaleString()}</strong></div>` : ''}
@@ -567,8 +688,8 @@ function renderTeeCards(tees) {
       card.innerHTML = `
         <div class="tee-name" style="color:${teeTextColor(t.color)}">${esc(t.name ?? 'Tee')} ${colorSwatch(t.color)}</div>
         <div class="tee-stats">
-          ${t.courseRating != null ? `Course rating: <strong>${t.courseRating}</strong><br>` : ''}
-          ${t.slopeRating  != null ? `Slope rating: <strong>${t.slopeRating}</strong><br>`  : ''}
+          ${t.courseRating != null ? `Course rating: <strong>${esc(t.courseRating)}</strong><br>` : ''}
+          ${t.slopeRating  != null ? `Slope rating: <strong>${esc(t.slopeRating)}</strong><br>`  : ''}
           ${yards           > 0    ? `Total yards: <strong>${yards.toLocaleString()}</strong>` : ''}
         </div>`;
     }
@@ -662,13 +783,13 @@ function renderHoleTable(course, oldCourse) {
   // Helper: read-only cell
   function roCell(val, changed) {
     const cls = changed ? 'changed' : '';
-    const disp = (val !== null && val !== '' && val !== undefined) ? val : '–';
+    const disp = (val !== null && val !== '' && val !== undefined) ? esc(val) : '–';
     return `<td class="${cls}">${disp}</td>`;
   }
 
   // Helper: editable cell
   function edCell(ti, row, holeIdx, val, min, max) {
-    const v = (val !== null && val !== '' && val !== undefined) ? val : '';
+    const v = (val !== null && val !== '' && val !== undefined) ? esc(val) : '';
     return `<td class="edit-cell"><input type="number" class="cell-input" min="${min}" max="${max}"
       data-ti="${ti}" data-row="${row}" data-hole="${holeIdx}"
       value="${v}" placeholder="–"></td>`;
@@ -782,6 +903,7 @@ async function approveCourse() {
     document.getElementById('btn-edit-approved').style.display = 'none';
     document.getElementById('btn-delete').style.display        = 'none';
     enterEditMode();
+    loadRequests();
   } else {
     btn.disabled = false; btn.textContent = '✅ Approve & Edit';
     alert('Approve failed: ' + r.status);
@@ -792,16 +914,15 @@ async function discardPending() {
   if (!_currentCourse || !confirm(`Discard pending submission for "${_currentCourse.name}"?`)) return;
   const id = _currentCourse.id;
 
-  const r = await fetch(`${WORKER}/admin/courses/approve/${id}`, {
-    method:  'POST',
-    headers: { 'X-Admin-Key': ADMIN_KEY, 'Content-Type': 'application/json' },
+  const r = await fetch(`${WORKER}/admin/courses/pending/${id}`, {
+    method:  'DELETE',
+    headers: { 'X-Admin-Key': ADMIN_KEY },
   });
-  // There's no delete route yet, so we just delete the pending key directly
-  // via approve then immediately delete — for now we'll just remove from local view
-  // TODO: add DELETE /admin/courses/pending/:id to worker if needed
+  if (!r.ok) { alert('Discard failed: ' + r.status); return; }
   allPending = allPending.filter(c => c.id !== id);
   showList();
   renderList(document.getElementById('search').value);
+  loadRequests();
 }
 
 function enterEditMode() {
@@ -1000,7 +1121,7 @@ function esc(s) {
 function colorSwatch(color) {
   if (!color) return '';
   const map = { yellow:'#f6e05e', red:'#fc8181', blue:'#63b3ed', white:'#e2e8f0', black:'#1a202c', green:'#68d391', gold:'#d4af37' };
-  const hex = map[color?.toLowerCase()] ?? color;
+  const hex = esc(map[String(color).toLowerCase()] ?? color);
   return `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${hex};border:1px solid rgba(255,255,255,0.2);vertical-align:middle;margin-left:3px;"></span>`;
 }
 

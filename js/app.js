@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261224d';
+window.APP_BUILD = '20261224e';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,7 +52,7 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261224d';
+} from '../provider.js?v=20261224e';
 
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
@@ -70,12 +70,12 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261224d';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261224d';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261224d';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261224d';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261224d';
-import { scanQr } from './scan.js?v=20261224d';
+} from '../scoring.js?v=20261224e';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261224e';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261224e';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261224e';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261224e';
+import { scanQr } from './scan.js?v=20261224e';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -84,13 +84,13 @@ import {
   getCloudMe, createRecoveryCode, redeemRecoveryCode,
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
-  takeRecoveryParams, deleteCloudBackup, cloudHealth,
-} from './cloud.js?v=20261223o';
+  takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse,
+} from './cloud.js?v=20261224e';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261224d';
+} from './cloud-backup.js?v=20261224e';
 
 
 // ================================================================
@@ -17264,20 +17264,91 @@ function _promptShareToLibrary(courseId) {
   noBtn?.addEventListener('click', onNo);
 }
 
+// ── Request a course ─────────────────────────────────────────────
+function openCourseRequest(name = '') {
+  const modal = document.getElementById('modal-course-request');
+  if (!modal) return;
+  const el = id => document.getElementById(id);
+  const form = el('crq-form'), done = el('crq-done'), status = el('crq-status'), send = el('btn-crq-send');
+  const close = () => modal.classList.remove('open');
+  const showForm = () => { form.style.display = ''; done.style.display = 'none'; el('crq-title').textContent = 'Request a course'; };
+
+  // The outcome, with one or two buttons: [label, class, action]
+  const showDone = (title, text, buttons) => {
+    form.style.display = 'none'; done.style.display = '';
+    el('crq-title').textContent = title;
+    el('crq-done-text').textContent = text;
+    el('crq-done-btns').replaceChildren(...buttons.map(([label, cls, run]) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: `btn ${cls} btn-full`, textContent: label });
+      b.addEventListener('click', run);
+      return b;
+    }));
+    el('crq-done-btns').firstElementChild?.focus();
+  };
+
+  const submit = async (different = false) => {
+    const v = id => el(id).value.trim();
+    const fail = (id, text) => { showForm(); status.textContent = text; el(id).focus(); };
+    if (v('crq-name').length < 2) return fail('crq-name', 'Please enter the course name.');
+    if (v('crq-location').length < 2) return fail('crq-location', 'Please enter the town, county or postcode.');
+    if (v('crq-email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('crq-email'))) return fail('crq-email', 'Please check the email address, or leave it blank.');
+    if (send.disabled) return;
+    send.disabled = true; status.textContent = 'Sending…';
+    try {
+      const d = await requestCourse({
+        courseName: v('crq-name'), location: v('crq-location'), notes: v('crq-notes'),
+        requesterName: v('crq-who'), email: v('crq-email'), leaveBlank: v('crq-blank'), different,
+      });
+      status.textContent = '';
+      if (d.result === 'available') {
+        showDone('We already have it', `${d.course.name}${d.course.location ? `, ${d.course.location}` : ''} is in the course library.`, [
+          ['Show it in the library', 'btn-primary', () => { close(); openExploreLibrary(d.course.name); }],
+          ['Mine is a different course', 'btn-ghost', () => submit(true)],
+        ]);
+        return;
+      }
+      const mail = d.willEmail ? ' We’ll email you when it’s ready.' : '';
+      showDone(...(d.result === 'requested'
+        ? ['Already on the list', `Someone has asked for this course and we’re working on it. It will appear in the course library once checked.${mail}`]
+        : ['Thanks', `We’ll add it, and it will appear in the course library once checked.${mail}`]), [['Done', 'btn-primary', close]]);
+    } catch (e) {
+      showForm();
+      status.textContent = e.code === 'not_found' || e.code === 'unauthorised' || e.status >= 500
+        ? 'Course requests aren’t available right now. Please try again later.' : e.message || 'Couldn’t connect. Try again.';
+    } finally { send.disabled = false; }
+  };
+
+  showForm();
+  status.textContent = '';
+  for (const id of ['crq-location', 'crq-notes', 'crq-email', 'crq-blank']) el(id).value = '';
+  el('crq-name').value = name;
+  el('crq-who').value = _myDisplayName() ?? '';
+  el('btn-crq-close').onclick = close;
+  form.onsubmit = e => { e.preventDefault(); submit(); };
+  modal.classList.add('open');
+  setTimeout(() => el(name ? 'crq-location' : 'crq-name').focus(), 50);
+}
+document.getElementById('request-course-btn')?.addEventListener('click', () => openCourseRequest());
+document.getElementById('explore-request-btn')?.addEventListener('click', () => {
+  const typed = document.getElementById('explore-search-input').value.trim();
+  document.getElementById('modal-explore-library')?.classList.remove('open');
+  openCourseRequest(typed);
+});
+
 // ── Explore course library ────────────────────────────────────────────────
-async function openExploreLibrary() {
+async function openExploreLibrary(q = '') {
   const modal = document.getElementById('modal-explore-library');
   if (!modal) return;
   modal.classList.add('open');
   _renderExploreResults([]);
-  document.getElementById('explore-search-input').value = '';
+  document.getElementById('explore-search-input').value = q;
   document.getElementById('explore-status').textContent = 'Loading…';
-  await _searchLibrary('');
+  await _searchLibrary(q);
 }
 
 async function _searchLibrary(q) {
   const statusEl = document.getElementById('explore-status');
-  const url      = SYNC_WORKER_URL + '/courses' + (q ? '?q=' + encodeURIComponent(q) : '');
+  const url      = SYNC_WORKER_URL + '/courses?limit=200' + (q ? '&q=' + encodeURIComponent(q) : '');
   try {
     const resp = await fetch(url);
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -17305,9 +17376,9 @@ function _renderExploreResults(courses) {
     return `<div style="padding:0.65rem 0.75rem;background:var(--surface);
                         border:1px solid var(--border);border-radius:10px;">
       <div style="font-family:var(--font-ui);font-weight:700;font-size:1rem;
-                  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.name}</div>
-      ${location ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${location}</div>` : ''}
-      ${teeNames ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:1px;">${teeNames}</div>` : ''}
+                  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(c.name)}</div>
+      ${location ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${_esc(location)}</div>` : ''}
+      ${teeNames ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:1px;">${_esc(teeNames)}</div>` : ''}
       <div style="display:flex;gap:0.5rem;margin-top:0.5rem;">
         <button class="btn btn-ghost explore-add-btn" data-sid="${c.id}"
           style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;
@@ -17364,7 +17435,7 @@ document.getElementById('explore-search-input')?.addEventListener('input', e => 
   clearTimeout(_exploreSearchTimer);
   _exploreSearchTimer = setTimeout(() => _searchLibrary(e.target.value.trim()), 400);
 });
-document.getElementById('explore-library-btn')?.addEventListener('click', openExploreLibrary);
+document.getElementById('explore-library-btn')?.addEventListener('click', () => openExploreLibrary());
 document.getElementById('explore-close-btn')?.addEventListener('click', () => {
   document.getElementById('modal-explore-library')?.classList.remove('open');
 });
@@ -17505,7 +17576,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261224d';
+const APP_BUILD = '20261224e';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
