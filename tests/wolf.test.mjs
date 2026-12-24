@@ -99,7 +99,7 @@ const sixteen = [0, 1, 2, 3].flatMap(r => [0, 1, 2, 3].map(w => (r === 0 && w !=
 {
   // Ann won hole 1 alone and everything else was halved: Bob, Cat and Dan are level on 0
   const g = play(start(4), [lonely(0), ...Array(15).fill(halved(4))]), on = S.wolfOnHole(g, 16);
-  assert.deepEqual([g.totals, on.next, on.wolf, on.by, on.tied, on.order], [[2, 0, 0, 0], 0, 1, 'tied', [1, 2, 3], [2, 3, 0, 1]]);
+  assert.deepEqual([g.totals, on.next, on.wolf, on.by, on.tied, on.order], [[2, 0, 0, 0], 0, 1, 'tied', [1, 2, 3], [0, 3, 2, 1]]);
   // Hole 18 is Bob's by the order. He has just won 17, so Cat is next of those tied
   const h18 = S.wolfOnHole(S.processHole(g, [4, 3, 4, 4, LONE, 1]), 17);
   assert.deepEqual([h18.next, h18.wolf], [1, 2]);
@@ -107,6 +107,19 @@ const sixteen = [0, 1, 2, 3].flatMap(r => [0, 1, 2, 3].map(w => (r === 0 && w !=
   // An edit keeps the round's own rules
   const old = play({ ...start(4), rulesVersion: 6 }, [lonely(0), ...Array(15).fill(halved(4))]);
   assert.deepEqual([wolf(old, 16), wolf(S.editHole(old, 3, halved(4)), 16), wolf(S.editHole(g, 3, halved(4)), 16)], [0, 0, 1]);
+}
+
+// ── Tee order: the others change places each time the same player is Wolf ──
+{
+  const tee = (g, h) => S.wolfOnHole(g, h).order, off = start(4, { wolfCatchUp: false });
+  assert.deepEqual([0, 4, 8, 12, 16].map(h => tee(off, h)), [[1, 2, 3, 0], [2, 3, 1, 0], [3, 1, 2, 0], [1, 3, 2, 0], [3, 2, 1, 0]], 'Steve’s example: holes 1, 5, 9, 13');
+  for (const w of [0, 1, 2, 3]) assert.equal(new Set([0, 1, 2, 3].map(t => String(tee(off, w + t * 4)))).size, 4, 'four turns, four orders');
+  assert.deepEqual([0, 3, 6].map(h => tee(start(3), h)), [[1, 2, 0], [2, 1, 0], [1, 2, 0]]);
+  // Catch-up: Cat is Wolf on 17 and 18, a fifth and sixth order after four turns
+  const g = play(start(4), [0, 1, 2, 3].flatMap(r => [0, 1, 2, 3].map(w => (r === 0 && w !== 2 ? lonely(w) : halved(4)))));
+  const all = [2, 6, 10, 14, 16].map(h => tee(g, h)).concat([tee(S.processHole(g, halved(4)), 17)]);
+  assert.deepEqual([all.every(o => o[3] === 2), new Set(all.map(String)).size], [true, 6]);
+  assert.deepEqual(tee({ ...off, rulesVersion: 7 }, 4), [1, 2, 3, 0], 'a round already started keeps its order');
 }
 
 // ── Every edit equals playing it that way ────────────────────────
