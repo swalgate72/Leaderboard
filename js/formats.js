@@ -80,7 +80,7 @@ export const canBeGross = game => ['daytona', 'wolf', 'rowan'].includes(game?.id
 export function gameChoices(game, o) {
   if (game?.id === 'daytona') return [o.gross ? 'gross scores' : 'net scores', `birdie flip ${o.flip === false ? 'off' : 'on'}`, o.cap ? `maximum score ${DAYTONA_CAP}` : 'no maximum score'];
   // Only four players have a catch-up Wolf: with three, everyone is Wolf equally often
-  if (game?.id === 'wolf') return [o.gross ? 'gross scores' : 'net scores', o.size === 3 || o.catchUp == null ? '' : `catch-up Wolf ${o.catchUp ? 'on' : 'off'}`].filter(Boolean);
+  if (game?.id === 'wolf') return [o.gross ? 'gross scores' : 'net scores', o.size === 3 || o.catchUp == null ? '' : `catch-up Wolf ${o.catchUp ? 'on' : 'off'}`, o.blind ? 'Blind Wolf on' : ''].filter(Boolean);
   if (game?.id === 'rowan') return [o.gross ? 'gross scores' : 'net scores', `${o.twoUp ? 'Two-up' : 'Standard'} start to 1 vs 2`];
   if (isShamble(game)) return [
     isPairsGame(game) ? (o.count === 2 ? 'both scores count' : 'best 1 counts') : 'best 2 count',
@@ -89,7 +89,7 @@ export function gameChoices(game, o) {
   ].filter(Boolean);
   return [];
 }
-export const choicesOf = gs => ({ gross: gs.daytonaGross ?? gs.wolfGross ?? gs.rowanGross, twoUp: gs.rowanTwoUp, catchUp: gs.wolfCatchUp, flip: gs.daytonaFlip, cap: gs.daytonaCap, count: gs.shambleCount, minDrives: gs.minDrives, relief: gs.relief });
+export const choicesOf = gs => ({ gross: gs.daytonaGross ?? gs.wolfGross ?? gs.rowanGross, twoUp: gs.rowanTwoUp, catchUp: gs.wolfCatchUp, blind: gs.wolfBlind, flip: gs.daytonaFlip, cap: gs.daytonaCap, count: gs.shambleCount, minDrives: gs.minDrives, relief: gs.relief });
 
 // ── Rules pages ──────────────────────────────────────────────────
 // chips: at a glance. Sections: aim, how, scoring, handicaps, example, choices, note.
@@ -132,7 +132,7 @@ export const RULES = {
     chips: ['2 to 4 players', 'Own ball', 'Most skins wins'],
     aim: 'Win holes outright. When nobody does, the value rolls forward and the pressure builds.',
     how: ['Everyone plays their own ball.', 'The lowest net score wins the skin for that hole.', 'If two or more players tie for lowest, nobody wins it.'],
-    scoring: ['With carry-over on, a tied skin is added to the next hole, and the next outright winner takes the lot.', 'With carry-over off, a tied hole awards no skin.', 'If the last hole is tied, the skins left over are not won, or are shared between the players who tied. You choose at setup.'],
+    scoring: ['With carry-over on, a tied skin is added to the next hole, and the next outright winner takes the lot.', 'With carry-over off, a tied hole awards no skin.', 'If the last hole is tied, the skins left over are forfeited, or are shared between the players who tied. You choose at setup.'],
     handicaps: 'Net scores are compared. The player with the lowest handicap plays off zero and the others get the difference.',
     example: 'Holes 4 and 5 are tied, so three skins are waiting on hole 6. One outright winner takes all three.',
     choices: ['Carry-over on or off', 'Skins left after the last hole: nobody wins them, or shared', 'Handicap allowance, 100% suggested'],
@@ -153,11 +153,11 @@ export const RULES = {
     lead: 'Pick a partner on the tee, or take everyone on alone.',
     chips: ['3 or 4 players', 'Own ball', 'Most points wins'],
     aim: 'Every hole makes new sides. One player is the Wolf, who chooses a partner for the hole or plays alone against the rest.',
-    how: ['The Wolf changes on every hole, in the order set before you start.', 'The others tee off first and the Wolf tees off last. The scoring screen lists players in that order.', 'The Wolf picks a partner: tap Wolf Pack on that player.', 'Or the Wolf plays alone against everyone else: tap Lone Wolf.', 'Everyone then plays their own ball. The best net score on each side counts.'],
-    scoring: ['Wolf and partner win: 1 point each.', 'Lone Wolf wins: 2 points.', 'The other side wins: 1 point to each of its players.', 'A tied hole scores no points.', 'Catch-up Wolf, four players only: whoever has fewest points is Wolf on holes 17 and 18, or on the last hole of 9. If players tie for fewest, the usual order stands.'],
+    how: ['The Wolf changes on every hole, in the order set before you start.', 'The others tee off first and the Wolf tees off last. The scoring screen lists players in that order.', 'The Wolf picks a partner: tap Wolf Pack on that player.', 'Or the Wolf plays alone against everyone else: tap Lone Wolf.', 'If your round has Blind Wolf on, the Wolf can go alone before anyone tees off, for more points: tap Blind Wolf.', 'Everyone then plays their own ball. The best net score on each side counts.'],
+    scoring: ['Wolf and partner win: 1 point each.', 'Lone Wolf wins: 2 points.', 'The other side wins: 1 point to each of its players.', 'Blind Wolf, if it is on: 3 points if the Wolf wins, or 2 points to each of the others if they win.', 'A tied hole scores no points.', 'Catch-up Wolf, four players only: whoever has fewest points is Wolf on holes 17 and 18, or on the last hole of 9. If players tie for fewest, the Wolf is whichever of them comes next in the order.'],
     handicaps: 'Net scores are compared. The player with the lowest handicap plays off zero and the others get the difference. Shots are shown before you tee off, because a shot can change who the Wolf picks. You can choose gross scores instead, with no shots.',
-    example: 'The Wolf picks Alex. Their best net score is 4 and the other side’s best is 5, so the Wolf and Alex score 1 point each. Had the Wolf won alone, it would be 2 points.',
-    choices: ['Wolf order: random, or chosen by you', 'Catch-up Wolf on or off, for four players', 'Net or gross scores', 'Handicap allowance, 90% suggested'],
+    example: 'The Wolf picks Alex. Their best net score is 4 and the other side’s best is 5, so the Wolf and Alex score 1 point each. Had the Wolf won alone, it would be 2 points, or 3 as Blind Wolf.',
+    choices: ['Wolf order: random, or chosen by you', 'Catch-up Wolf on or off, for four players', 'Blind Wolf on or off', 'Net or gross scores', 'Handicap allowance, 90% suggested'],
     note: 'Some groups make the Wolf decide on each player before the next one tees off. The app lets you choose at any time, so agree that before you start.',
   },
   rowan: {

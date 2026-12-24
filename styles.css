@@ -4259,6 +4259,9 @@ button.su-row { cursor: pointer; }
 .is-wolf .gi-shots.is-none, .is-wolf .gi-hcp { color: var(--wolf-ink); }
 .wolf-pick { flex: none; min-height: 50px; padding: 8px 14px; border: 0; border-radius: 15px; background: var(--wolf); color: var(--wolf-ink); font: 800 15px/1.1 var(--font-ui); white-space: nowrap; cursor: pointer; touch-action: manipulation; }
 .wolf-alone { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 52px; margin-top: 11px; border: 0; border-radius: 15px; background: var(--wolf-ink); color: #fff; font: 800 16px/1 var(--font-ui); cursor: pointer; touch-action: manipulation; }
+.wolf-solo { display: flex; gap: 8px; }
+.wolf-alone.is-blind { background: var(--wolf); color: var(--wolf-ink); }
+.wolf-hint { margin: 7px 2px 0; color: var(--wolf-ink); font-size: 12.5px; line-height: 1.35; }
 .wolf-alone .wolf-logo { width: 24px; height: 24px; color: var(--wolf); }
 .wolf-note { margin-bottom: 9px; padding: 10px 13px; border: 1px solid var(--border); border-radius: 16px; background: #fff; }
 .wolf-note.is-amber { border-color: var(--wolf-line); background: var(--wolf-tint); color: var(--wolf-ink); }

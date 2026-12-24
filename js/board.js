@@ -14,8 +14,8 @@
 import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
   usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed,
-  combinedScoreUsesNet, best2Counting, betterBallCounting, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState, holeIndex,
-} from '../scoring.js?v=20261224a';
+  combinedScoreUsesNet, best2Counting, betterBallCounting, underPar, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState, holeIndex,
+} from '../scoring.js?v=20261224b';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = a => a.reduce((t, v) => t + (v ?? 0), 0);
@@ -174,9 +174,9 @@ const VIEWS = {
     const tag = shortInitials(gs.names), now = wolfOnHole(gs, gs.log?.length ?? 0);
     return {
       cols: playerCols(gs, first, gs.totals),
-      right: { label: 'Wolf', cell: e => (e.open ? `${tag[e.wolf]} ?` : `${tag[e.wolf]}${e.lone ? ' alone' : ''}`) },
+      right: { label: 'Wolf', cell: e => (e.open ? `${tag[e.wolf]} ?` : `${tag[e.wolf]}${e.blind ? ' blind' : e.lone ? ' alone' : ''}`) },
       cell: (e, pi) => ({ v: e.holePts[pi], pickup: false, text: `${e.holePts[pi]}${e.pickups?.[pi] ? '<sup>P</sup>' : ''}`, win: e.holePts[pi] > 0 }),
-      legend: `Points. Shaded = won the hole. Alone = Lone Wolf.${now ? ` Next Wolf: ${first(now.wolf)}.` : ''}`,
+      legend: `Points. Shaded = won the hole. Alone = Lone Wolf.${gs.wolfBlind ? ' Blind = Blind Wolf.' : ''}${now ? ` Next Wolf: ${first(now.wolf)}.` : ''}`,
     };
   },
 
@@ -371,14 +371,14 @@ export function holeDetail(gs, h, names) {
 
   if (e && fmt === 'daytona') {
     return [0, 1].flatMap(s => {
-      const two = [s * 2, s * 2 + 1], by = e.birdies.findIndex((b, i) => b && !two.includes(i));
+      const two = [s * 2, s * 2 + 1], by = gs.names.map((_, i) => i).filter(i => !two.includes(i)).sort((a, b) => e.grosses[a] - e.grosses[b])[0];
       const capped = two.some(i => e.counts[i] !== e.nets[i]) ? `, no score over ${gs.daytonaCap} counted` : '';
       return [{
         name: names.side(s), value: twoDigits(e.sideScores[s]), on: (s ? -1 : 1) * e.result > 0,
-        sub: `${gs.daytonaGross ? 'Gross' : 'Net'} ${e.counts[two[0]]} and ${e.counts[two[1]]}${capped}${e.flipped === s ? `. ${twoDigits(e.numbersBefore[s])} flipped by ${names.first(by)}’s birdie` : ''}`,
+        sub: `${gs.daytonaGross ? 'Gross' : 'Net'} ${e.counts[two[0]]} and ${e.counts[two[1]]}${capped}${e.flipped === s ? `. ${twoDigits(e.numbersBefore[s])} flipped by ${names.first(by)}’s ${underPar(e.grosses[by], e.par).toLowerCase()}` : ''}`,
       }, ...two.map(i => ({
         name: names.first(i), on: false, value: String(e.nets[i]),
-        sub: `${work(e.grosses[i], e.extras[i], null, e.pickups?.[i])}${e.birdies[i] ? '. Birdie or better' : ''}`,
+        sub: `${work(e.grosses[i], e.extras[i], null, e.pickups?.[i])}${e.birdies[i] ? `. ${underPar(e.grosses[i], e.par)}` : ''}`,
       }))];
     });
   }
@@ -387,7 +387,7 @@ export function holeDetail(gs, h, names) {
   if (fmt === 'wolf') {
     const on = wolfOnHole(gs, h), order = on?.order ?? gs.names.map((_, i) => i);
     return order.map(i => {
-      const role = i === on?.wolf ? (e?.lone ? 'Lone Wolf' : 'Wolf') : e?.partner === i ? 'Wolf Pack' : '';
+      const role = i === on?.wolf ? (e?.blind ? 'Blind Wolf' : e?.lone ? 'Lone Wolf' : 'Wolf') : e?.partner === i ? 'Wolf Pack' : '';
       const extra = shotsOnHole(gs, i, h);
       return {
         name: names.first(i) + (role ? `, ${role}` : ''), on: !!e && e.holePts[i] > 0, value: e ? pts(e.holePts[i]) : '',

@@ -9,14 +9,14 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261224a';
-import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261224a';
-import { boardHtml, signed } from './board.js?v=20261224a';
+import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261224b';
+import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261224b';
+import { boardHtml, signed } from './board.js?v=20261224b';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261224a';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261224a';
+} from './standings.js?v=20261224b';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261224b';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -426,7 +426,7 @@ export function createTournaments(app) {
           ${label('Who is this phone scoring?', `${ids.length} of ${MAX_ON_PHONE}`)}
           <div class="su-card">${st.list.map(id => {
             const p = byId.get(id), k = ids.indexOf(id), u = h?.units.find(x => x.players.includes(k)), at = elsewhere(id);
-            const line = k < 0 ? 'Not playing' : !u ? `Handicap ${app.fmtIndex(p?.adj ?? p?.hcp)}` : h.team ? `${u.players.length > 2 ? 'Team' : 'Pair'} handicap ${u.hcp}` : `Playing handicap ${h.playing[k]}`;
+            const line = k < 0 ? 'Not playing' : !u ? `Handicap ${app.fmtIndex(p?.adj ?? p?.hcp)}` : h.team ? `${u.players.length > 2 ? 'Team' : 'Pair'} handicap ${u.hcp}` : `Playing handicap ${h.playing[k]}${count < 18 ? ' over 18 holes' : ''}`;
             return `<button type="button" class="su-row tn-tick" role="checkbox" aria-checked="${k >= 0}" data-a="tick" data-v="${id}"><i></i><span class="su-id"><b>${esc(p?.name ?? 'Player')}</b><small>${line}${at ? `. Also on group ${at.slice(1)}’s card` : ''}</small></span>${u && !h.team ? tag(`${plural(here.find(x => x.players.includes(k)).total, 'shot')}${count < 18 ? ` on these ${count}` : ''}`) : ''}</button>`;
           }).join('')}</div>
           ${solo ? (ids.length >= MAX_ON_PHONE ? '<div class="tint-card"><b>This group is full</b><p>Four is the most one phone can score. Take someone out to swap a player in.</p></div>' : '<button type="button" class="su-add" data-a="swap">Add a player from another group</button>') : ''}

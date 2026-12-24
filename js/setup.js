@@ -10,8 +10,8 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261224a';
-import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261224a';
+} from './formats.js?v=20261224b';
+import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261224b';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -34,7 +34,7 @@ export function gameDefaults(game) {
     flip: true, cap: false, gross: false,              // Daytona
     count: 1, minDrives: null, relief: 'club1',        // Shamble
     twoUp: false,                                      // Rowan
-    catchUp: true, randomOrder: true, drawnFor: null,  // Wolf; drawnFor = the players the random order was drawn for
+    catchUp: true, blind: false, randomOrder: true, drawnFor: null,  // Wolf; drawnFor = the players the random order was drawn for
   };
 }
 
@@ -54,7 +54,7 @@ export function roundPlan(flow, from) {
   if (isScramble(game)) Object.assign(options, { texasScoringFmt: flow.mode, ...(pairs && totals ? { scramblePairs: true } : {}) });
   if (game.id === 'skins') Object.assign(options, { skinsCarry: flow.carry, skinsLast: flow.last });
   if (game.id === 'daytona') Object.assign(options, { daytonaFlip: flow.flip, daytonaGross: flow.gross, daytonaCap: flow.cap ? DAYTONA_CAP : null });
-  if (game.id === 'wolf') Object.assign(options, { wolfGross: flow.gross, wolfCatchUp: from.length === 4 ? flow.catchUp : null });
+  if (game.id === 'wolf') Object.assign(options, { wolfGross: flow.gross, wolfBlind: !!flow.blind, wolfCatchUp: from.length === 4 ? flow.catchUp : null });
   if (game.id === 'rowan') Object.assign(options, { rowanTwoUp: flow.twoUp, rowanGross: flow.gross });
   if (isShamble(game)) Object.assign(options, { shamblePairs: pairs, shambleCount: pairs ? flow.count : 2, minDrives: flow.minDrives, relief: flow.relief });
   return { game, h, pairs, options, state: handicapState(h, { format: game.format, twoTeams: game.id === 'scramble2' }) };
@@ -158,6 +158,7 @@ export function createSetup(app) {
   const first  = i => shortNames(setup.players.map(p => p.name))[i] ?? '';
   const course = () => app.courses().find(c => c.id === setup.courseId) ?? null;
   const teeOf  = p => (p.teeIdx != null && p.teeCourseId === setup.courseId ? p.teeIdx : setup.teeIdx ?? 0);
+  const teePar = t => (t?.par ?? []).reduce((a, b) => a + Number(b), 0);
   const courseHcp = p => app.exactHandicap(p, teeOf(p));
   const from   = () => setup.players.map(p => Math.max(0, flow().basis === 'index' ? Number(p.hcpIndex) || 0 : courseHcp(p)));
   const whole  = n => Math.round(n + 1e-9) || 0;
@@ -575,6 +576,7 @@ export function createSetup(app) {
         ${tees.length > 1 && setup.players.length > 1 ? `${label('Or set tees for one player')}` : ''}
         <div class="su-card">${setup.players.map((p, i) => `<div class="su-row">${avatar(p)}<span class="su-id"><b>${esc(p.name)}</b><small>Course handicap ${whole(courseHcp(p))}</small></span>
           ${tees.length > 1 && setup.players.length > 1 ? `<button type="button" class="su-pill" data-tee="${i}">${esc(tees[teeOf(p)]?.name ?? '')}</button>` : ''}</div>`).join('')}</div>
+        ${setup.players.some(p => teePar(tees[teeOf(p)]) !== teePar(tees[setup.teeIdx])) ? `<p class="su-lead">Everyone is scored to par ${teePar(tees[setup.teeIdx])}. Players on a tee with a different par have the difference added to, or taken off, their course handicap.</p>` : ''}
         ${!tees[setup.teeIdx]?.slopeRating ? '<p class="su-lead">These tees have no slope or rating saved, so course handicaps are the index rounded.</p>' : ''}
 `,
       foot: foot(nextLabel('Next: options'), wrong?.blocked ? 'This course can’t be scored yet' : ''),
@@ -655,6 +657,7 @@ export function createSetup(app) {
           ${toggle('cap', 'Maximum score', f.cap ? `On: no ${f.gross ? 'gross' : 'net'} score counts as more than ${DAYTONA_CAP}.` : 'Off: a ten or more goes first, so 10 and 4 is 104.', f.cap, true)}</div>
           ` : ''}
         ${g.id === 'wolf' && f.size === 4 ? toggle('catchUp', 'Catch-up Wolf', f.catchUp ? `The player with fewest points is Wolf on hole${count >= 18 ? 's' : ''} ${catchUpHoles().join(' and ')}.` : 'Off: the Wolf order carries on to the end.', f.catchUp) : ''}
+        ${g.id === 'wolf' ? toggle('blind', 'Blind Wolf', 'The Wolf can go alone before anyone tees off, for more points. Win: 3 points. Lose: 2 points to each of the others.', f.blind) : ''}
         ${g.id === 'rowan' ? `${label('When does 1 vs 2 start?')}<div data-seg="twoUp">${[
           ['', 'Standard', 'The first player to win a hole outright goes 1 up and plays the other two.'],
           ['1', 'Two-up', 'Play as individuals until someone leads by two points.'],
@@ -739,7 +742,7 @@ export function createSetup(app) {
       body: `${wolf ? `<div class="su-wolf-first"><div><span class="wolf-badge">${WOLF_LOGO}</span><span class="su-id"><b>${esc(first(0))} is Wolf first</b><small>Then ${esc(setup.players.slice(1).map((_, i) => first(i + 1)).join(', '))}</small></span></div>
           <div><button type="button" class="su-amber" data-shuffle>Shuffle again</button><button type="button" class="su-pill" data-choose>Choose order</button></div></div>` : ''}
         <div class="su-card">
-          ${row('Game', esc(wolf ? `Wolf, ${plural(f.size, 'player')}, ${f.gross ? 'gross' : 'net'} scores` : gameName()), 'game')}
+          ${row('Game', esc(wolf ? `Wolf, ${plural(f.size, 'player')}, ${f.gross ? 'gross' : 'net'} scores${f.blind ? ', Blind Wolf on' : ''}` : gameName()), 'game')}
           ${wolf ? (f.size === 4 ? row(last.length > 1 ? 'Last two holes' : 'Last hole', f.catchUp ? `Fewest points is Wolf on ${last.join(' and ')}` : 'Wolf order carries on', 'options') : '') : pairs ? row('Pairs', `${esc(list([first(0), first(1)]))}<br>vs ${esc(list([first(2), first(3)]))}`, 'pairs') : row(f.size === 1 ? 'Player' : 'Players', esc(list(setup.players.map((_, i) => first(i)))), 'players')}
           ${row('Course', `${esc(c.name)}${teeNames.length > 1 ? '' : `, ${teeTxt}`}<br>${teeNames.length > 1 ? `${teeTxt}<br>` : ''}${holesTxt()}, ${setup.gameDate && setup.gameDate !== isoToday() ? longDate(setup.gameDate) : 'today'}`, 'course')}
           ${row(extra ? 'Handicaps and options' : 'Handicaps', `${isGross(f) ? 'No handicap shots' : `${f.pct}% of ${f.basis === 'index' ? 'index' : 'course handicap'}`}${extra ? `<br>${esc(extra[0].toUpperCase() + extra.slice(1))}` : ''}`, 'options')}
