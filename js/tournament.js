@@ -9,14 +9,14 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261224e';
-import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261224e';
-import { boardHtml, signed } from './board.js?v=20261224e';
+import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261224f';
+import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261224f';
+import { boardHtml, signed } from './board.js?v=20261224f';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261224e';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261224e';
+} from './standings.js?v=20261224f';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261224f';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -116,6 +116,7 @@ export function createTournaments(app) {
   const failPage = (title, e, retry, back) => page({ key: 'fail', title, back, nav: true, body: `<div class="empty-card"><b>${e.code === 'offline' ? 'No connection' : 'Couldn’t open this'}</b><p>${esc(e.message)}</p><button type="button" class="btn btn-primary btn-full" data-a="retry">Try again</button></div>`, on: { retry } });
   const say = text => app.toast(text);
   const menuRow = (a, title, text) => `<button type="button" class="su-row" data-a="${a}"><span class="su-id"><b>${title}</b><small>${text}</small></span>${chevron}</button>`;
+  const prov = c => (app.provisional(c) ? app.badge : '');
   const badge = (n, on = false) => `<span class="tn-no${on ? ' is-on' : ''}">${n}</span>`;
   const tag = (text, kind = '') => `<em class="tn-tag${kind ? ` is-${kind}` : ''}">${text}</em>`;
 
@@ -151,9 +152,10 @@ export function createTournaments(app) {
       page({
         key: 'course', title: 'Choose a course', back: () => done(null, true),
         body: `<label class="su-field"><input id="tc-q" type="search" placeholder="Search courses" autocomplete="off" aria-label="Search courses"></label>
-          <div class="su-card" id="tc-list">${rows.map((c, i) => `<button type="button" class="su-row" data-a="pick" data-v="${i}"><span class="gi-avatar">${esc(initials(c.name))}</span><span class="su-id"><b>${esc(c.name)}</b><small>${c.id === home ? 'Your home course' : esc(c.location ?? '')}</small></span>${chevron}</button>`).join('')}</div>
-          <button type="button" class="su-add" data-a="add">Add a course</button>`,
-        on: { pick: v => done(rows[Number(v)]), add: () => app.addCourse(id => { const c = app.courses().find(x => x.id === id); if (c) done(c); else draw(); }) },
+          <div class="su-card" id="tc-list">${rows.map((c, i) => `<button type="button" class="su-row" data-a="pick" data-v="${i}"><span class="gi-avatar">${esc(initials(c.name))}</span><span class="su-id"><b>${esc(c.name)}</b><small>${c.id === home ? 'Your home course' : esc(c.location ?? '')}</small>${prov(c)}</span>${chevron}</button>`).join('')}</div>
+          <button type="button" class="su-add" data-a="add">Add a course</button>
+          <button type="button" class="tn-link" data-a="ask">Can’t find it? Request a course</button>`,
+        on: { pick: v => app.checkFirst(rows[Number(v)], () => done(rows[Number(v)])), ask: () => app.requestCourse(), add: () => app.addCourse(id => { const c = app.courses().find(x => x.id === id); if (c) done(c); else draw(); }) },
         wire: el => { const input = el.querySelector('#tc-q'), items = el.querySelectorAll('#tc-list .su-row'); input.addEventListener('input', () => { q = input.value.trim().toLowerCase(); items.forEach((r, i) => { r.style.display = `${rows[i].name} ${rows[i].location ?? ''}`.toLowerCase().includes(q) ? '' : 'none'; }); }); },
       });
     };
@@ -257,7 +259,7 @@ export function createTournaments(app) {
       key: 'check', title: 'Join a tournament', meta: 'Check the details', back: () => join(rec.code),
       body: `<h2 class="tn-name">${esc(t.name)}</h2>${t.desc ? `<p class="su-lead">${esc(t.desc)}</p>` : ''}
         <dl class="su-card tn-facts">${t.organiser ? fact('Organiser', esc(t.organiser)) : ''}${fact('Format', `${esc(gameName(t.settings))}, ${t.settings.pct}%`)}
-          ${t.rounds.map(x => fact(`Round ${x.n}`, `${esc(x.course?.name ?? 'Course to be picked')}${x.date ? `, ${dayText(x.date)}` : ''}`)).join('')}</dl>
+          ${t.rounds.map(x => fact(`Round ${x.n}`, `${esc(x.course?.name ?? 'Course to be picked')}${x.date ? `, ${dayText(x.date)}` : ''}${prov(x.course) && `<br>${prov(x.course)}`}`)).join('')}</dl>
         ${t.status === 'finished' ? '<div class="su-note is-amber"><b>This tournament has finished</b><span>You can still see the result.</span></div>' : `
         ${label('Joining as')}<div class="su-card"><div class="su-row">${who ? `<span class="gi-avatar">${esc(initials(who.name))}</span><span class="su-id"><b>${esc(who.name)}</b><small>Handicap ${app.fmtIndex(who.adj ?? who.hcp)}</small></span>` : '<span class="su-id"><b>Who are you?</b></span>'}<button type="button" class="su-pill" data-a="other">${who ? 'Not me' : 'Choose'}</button></div></div>
         ${who ? `${label('Your group')}<div class="su-card"><div class="su-row">${g ? `${badge(g.id.slice(1), true)}<span class="su-id"><b>Group ${g.id.slice(1)}${g.time ? `, tee time ${esc(g.time)}` : ''}</b><small>${g.players.length > 1 ? `With ${esc(list(g.players.filter(i => i !== who.id).map(name)))}` : 'Just you so far'}</small></span>` : '<span class="su-id"><b>Group to be assigned</b><small>The organiser will put you in a group</small></span>'}</div></div>
@@ -340,11 +342,11 @@ export function createTournaments(app) {
     page({
       key: `home-${rec.code}`, title: t.name, nav: true, back: hub, pill: going ? 'LIVE' : '',
       meta: seenText(rec) || (r ? `Round ${r.n} of ${t.rounds.length}, ${going ? 'in progress' : 'not started'}` : ''),
-      body: `${r ? `<div class="tn-hero on-dark"><small>Round ${r.n}${r.date ? `, ${dayText(r.date)}` : ''}</small><h2>${esc(r.course?.name ?? 'Course to be picked')}</h2><p>${where}</p>${act}</div>` : ''}
+      body: `${r ? `<div class="tn-hero on-dark"><small>Round ${r.n}${r.date ? `, ${dayText(r.date)}` : ''}</small><h2>${esc(r.course?.name ?? 'Course to be picked')}</h2>${prov(r.course)}<p>${where}</p>${act}</div>` : ''}
         <button type="button" class="su-second tn-wide" data-a="board">View leaderboard</button>
         ${last ? `<button type="button" class="su-second tn-wide" data-a="between">Round ${last.n} result</button>` : ''}
         ${states.length ? `${label('Groups')}<div class="su-card">${states.map(x => `<button type="button" class="su-row" data-a="group" data-v="${x.id}">${badge(no(x.id), x.id === g?.id)}<span class="su-id"><b>${esc(x.players.map(name).join(', '))}</b><small>${esc([x.time, x.scorer && x.state !== 'in' ? `${x.scorer} scoring` : ''].filter(Boolean).join(', ')) || (isTeamGame(gameById(t.settings.game)) ? 'Team' : 'No tee time')}</small></span>${status(x) || (x.id === g?.id ? tag('Yours', 'lime') : '')}</button>`).join('')}</div>` : ''}
-        ${next ? `${label('Next round')}<div class="su-card"><div class="su-row"><span class="su-id"><b>Round ${next.n}, ${esc(next.course?.name ?? 'course to be picked')}</b><small>${next.date ? `${dayText(next.date)}, opens` : 'Opens'} when round ${r.n} is closed</small></span></div></div>` : ''}
+        ${next ? `${label('Next round')}<div class="su-card"><div class="su-row"><span class="su-id"><b>Round ${next.n}, ${esc(next.course?.name ?? 'course to be picked')}</b><small>${next.date ? `${dayText(next.date)}, opens` : 'Opens'} when round ${r.n} is closed</small>${prov(next.course)}</span></div></div>` : ''}
         ${t.desc ? `<p class="su-lead su-gap">${esc(t.desc)}</p>` : ''}
         <div class="su-two"><button type="button" class="su-pill" data-a="share">Share code</button>${org ? '<button type="button" class="su-pill" data-a="controls">Organiser controls</button>' : '<button type="button" class="su-pill" data-a="rules">Rules</button>'}</div>
         ${!rec.me ? '<button type="button" class="tn-link" data-a="joinNow">Join as a player</button>' : ''}
@@ -423,6 +425,7 @@ export function createTournaments(app) {
       page({
         key: 'start', title: `Start round ${r.n}`, meta: `${r.course.name}, ${r.course.tee.name} tees`, back,
         body: `${me?.scorer ? `<div class="su-note is-amber tn-first"><b>${esc(me.scorer)} is already scoring this group</b><span>${me.thru ? `Through ${me.thru}. If you take over, you carry on from there.` : 'If you take over, their phone stops sending scores.'}</span></div>` : ''}
+          ${prov(r.course) ? `<div class="su-note is-amber"><b>Provisional — awaiting validation</b><span>This course’s card has not been validated yet. The round keeps the card it starts with.</span></div>` : ''}
           ${label('Who is this phone scoring?', `${ids.length} of ${MAX_ON_PHONE}`)}
           <div class="su-card">${st.list.map(id => {
             const p = byId.get(id), k = ids.indexOf(id), u = h?.units.find(x => x.players.includes(k)), at = elsewhere(id);
@@ -717,7 +720,7 @@ export function createTournaments(app) {
       lead: `<div class="res-top"><div class="res-lbl"><small>${top.length > 1 ? 'Level' : 'Leads'} after round ${n}</small><b>${esc(list(top.slice(0, 3).map(rowName(rec.live.players))))}</b></div><div class="res-val"><b>${top.length ? showTotal(s.low, top[0].total) : ''}</b><small>${s.low ? 'to par' : 'pts'}</small></div></div>`,
       body: `${s.rows.slice(0, 4).map(r => rowHtml(rec, s, r, { sub: [r.ids.length === 1 && groupOf(rd, r.ids[0]) ? `Group ${groupOf(rd, r.ids[0]).id.slice(1)}` : esc(r.sub ?? ''), r.behind ? `${r.behind} behind` : r.why ? `on ${r.why}` : ''].filter(Boolean).join(', ') })).join('')}
         ${s.rows.length > 4 ? `<button type="button" class="su-second tn-wide" data-a="board">See all ${s.rows.length}</button>` : '<button type="button" class="su-second tn-wide" data-a="board">Hole by hole</button>'}
-        ${next ? `${label('Next')}<div class="su-card"><div class="su-row"><span class="su-id"><b>Round ${next.n}, ${esc(next.course?.name ?? 'course to be picked')}</b><small>${[dayText(next.date), next.course ? `${esc(next.course.tee.name)} tees` : ''].filter(Boolean).join(', ') || 'No date set'}</small></span></div></div>` : ''}
+        ${next ? `${label('Next')}<div class="su-card"><div class="su-row"><span class="su-id"><b>Round ${next.n}, ${esc(next.course?.name ?? 'course to be picked')}</b><small>${[dayText(next.date), next.course ? `${esc(next.course.tee.name)} tees` : ''].filter(Boolean).join(', ') || 'No date set'}</small>${prov(next.course)}</span></div></div>` : ''}
         ${changes(rec, n)}
         ${mine ? `<button type="button" class="su-second tn-wide" data-a="fix">Fix a score in round ${n}</button>` : ''}
         <button type="button" class="su-second tn-wide" data-a="share">Share standings</button>`,

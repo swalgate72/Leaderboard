@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261224e';
+window.APP_BUILD = '20261224f';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -33,7 +33,7 @@ import {
   authSignIn, authSignUp, authSignOut,
   authForgotPassword, authUpdatePassword, authOnStateChange, authGetUser,
   profileLoad, profileSave, profileFindByEmail, profileFindByUsername,
-  coursesLoadAll, courseLoadById, courseSave, courseDelete, coursesEnsureDefaults, courseSubmitToLibrary,
+  coursesLoadAll, courseLoadById, courseSave, courseDelete, coursesEnsureDefaults, courseSubmitToLibrary, coursesSync,
   playersShareExport, playersShareImport,
   roundCreate, roundSaveState, roundPlayerClaimScorer, roundComplete, roundAbandon, roundReactivate, roundDelete,
   roundsLoadActive, roundLoadById, roundsLoadHistory,
@@ -52,8 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261224e';
+} from '../provider.js?v=20261224f';
 
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261224f';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261224f';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -70,12 +72,12 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261224e';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261224e';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261224e';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261224e';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261224e';
-import { scanQr } from './scan.js?v=20261224e';
+} from '../scoring.js?v=20261224f';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261224f';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261224f';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261224f';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261224f';
+import { scanQr } from './scan.js?v=20261224f';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -84,13 +86,13 @@ import {
   getCloudMe, createRecoveryCode, redeemRecoveryCode,
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
-  takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse,
-} from './cloud.js?v=20261224e';
+  takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
+} from './cloud.js?v=20261224f';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261224e';
+} from './cloud-backup.js?v=20261224f';
 
 
 // ================================================================
@@ -423,9 +425,12 @@ async function shareGameSetup({ ttlHours = 48, expiresAt = null, name = null } =
     course: {
       name:     course.name,
       location: course.location ?? null,
-      tees: [{ name: tee.name, par: tee.par, si: tee.si,
-               courseRating: tee.courseRating ?? null,
-               slopeRating:  tee.slopeRating  ?? null }],
+      sharedId: course.sharedId ?? null, version: course.version ?? 1,
+      // The chosen tee first. A provisional course can't be fetched by the others, so all of it goes along.
+      ...(course.provisional ? { provisional: true } : {}),
+      tees: (course.provisional ? [tee, ...course.tees.filter(t => t !== tee)] : [tee]).map(t => ({
+        name: t.name, color: t.color, par: t.par, si: t.si, yards: t.yards ?? null,
+        courseRating: t.courseRating ?? null, slopeRating: t.slopeRating ?? null })),
     },
     format: {
       type:       setup.scoring     ?? setup.format ?? 'stableford',
@@ -457,6 +462,24 @@ async function fetchGameByCode(code) {
 }
 
 /**
+ * The course somebody else's game or code is played on: the one already here, or a copy of theirs.
+ * A provisional course is matched by its id only, because a namesake may have another card.
+ */
+async function _courseFromOthers(c, via = null) {
+  const same = c.sharedId ? allCourses.find(x => x.sharedId === c.sharedId) : null;
+  const here = same ?? (c.provisional ? null : allCourses.find(x => !x.provisional && x.name.toLowerCase() === c.name.toLowerCase()));
+  // Their card may have been corrected since this copy came
+  const older = same?.provisional && !same.mine && (c.version ?? 1) > (same.version ?? 1) && (c.tees?.length ?? 0) >= same.tees.length;
+  if (here && !older) return here;
+  const id = await courseSave({
+    id: older ? same.id : undefined, name: c.name, location: c.location ?? '', tees: c.tees ?? [], isDefault: false,
+    ...(c.provisional && c.sharedId ? { sharedId: c.sharedId, version: c.version ?? 1, provisional: true, viaGame: via ?? 'code' } : {}),
+  });
+  allCourses = await coursesLoadAll();
+  return allCourses.find(x => x.id === id);
+}
+
+/**
  * Import a fetched game record into the current setup.
  * Saves the course locally if not already present.
  */
@@ -465,15 +488,7 @@ async function importGameRecord(rec) {
   if (!courseData) throw new Error('No course in game record');
 
   // Find or create course
-  let course = allCourses.find(c => c.name.toLowerCase() === courseData.name.toLowerCase());
-  if (!course) {
-    course = await courseSave({
-      name:     courseData.name,
-      location: courseData.location ?? '',
-      tees:     courseData.tees ?? [],
-    });
-    allCourses = await coursesLoadAll();
-  }
+  const course = await _courseFromOthers(courseData, rec.code ?? null);
 
   // Match tee by name
   const teeIdx = course.tees?.findIndex(
@@ -3505,6 +3520,7 @@ async function onSignedIn(user) {
     currentProfile = await profileLoad(user.id);
     allCourses     = await coursesLoadAll();
     allFriends     = await friendsLoad(user.id);
+    _syncCourses({ force: true });
 
     // ── Repair unnamed CF friends (added before name-fix was deployed) ──
     // Fire-and-forget: re-fetches the CF profile for any friend stored with
@@ -4045,7 +4061,7 @@ function showHcpCalc() {
   allCourses.forEach(c => {
     const opt = document.createElement('option');
     opt.value = c.id;
-    opt.textContent = c.name + (c.location ? ` (${c.location})` : '');
+    opt.textContent = c.name + (c.location ? ` (${c.location})` : '') + (c.provisional ? ', provisional' : '');
     sel.appendChild(opt);
   });
   // Keep the last chosen course if it still exists, else the home/default course
@@ -4209,6 +4225,12 @@ async function _keepGuest(name, hcp) {
   } catch (e) { console.warn('[setup] guest not kept for next time', e); }
 }
 
+const _isProv = c => isProvisional(c, allCourses);
+// A provisional course this player asked for is checked before it is used, or used with a tap to check later
+function _checkFirst(course, use) {
+  if (_isProv(course) && course.mine && !course.checked) openCourseCheck(course, { use }); else use();
+}
+
 const setupFlow = createSetup({
   setup,
   courses: () => allCourses, friends: () => allFriends, profile: () => currentProfile, user: () => currentUser,
@@ -4222,6 +4244,7 @@ const setupFlow = createSetup({
   inviteFriend: onAdded => { _onFriendAdded = onAdded; openFriendInviteModal(); },
   addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
   start: plan => teeOff(plan),
+  provisional: c => _isProv(c), badge: badgeHtml, checkFirst: _checkFirst, requestCourse: () => openCourseRequest(),
 });
 
 // ================================================================
@@ -4234,6 +4257,7 @@ const tourneyFlow = createTournaments({
   lastTee: _lastTee, saveGuest: _keepGuest,
   fmtIndex: _hcpcFmtIndex, parseIndex: _hcpcParseIndex, nameMatches: _friendNameMatches,
   addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
+  provisional: c => _isProv(c), badge: badgeHtml, checkFirst: _checkFirst, requestCourse: () => openCourseRequest(),
   showScreen, goHome: () => showHome(),
   showNav: on => { document.getElementById('bottom-nav').style.display = on ? 'flex' : 'none'; if (on) setActiveBottomNav(null); },
   sheet: setupFlow.sheet, closeSheet: setupFlow.closeSheet,
@@ -4316,7 +4340,7 @@ async function _startTournamentRound({ flow, plan, from, players, meId, course, 
     pairs: plan.pairs ? [0, 1].map(s => ({ name: `${first(s * 2)} and ${first(s * 2 + 1)}`, playerIndices: [s * 2, s * 2 + 1], groupNumber: 1 })) : [],
   });
   try {
-    const id = await teeOff({ ...plan, tournament: { course: { id: course.id, name: course.name, tees: [course.tee] }, shift, state, tourn } });
+    const id = await teeOff({ ...plan, tournament: { course: { ...course, tees: [course.tee] }, shift, state, tourn } });
     if (!id) throw new Error('Could not start the round. Try again.');
     tourneyFlow.saved(gameState).catch(e => console.warn('[tournament]', e));
     return id;
@@ -4391,7 +4415,7 @@ function populateCourseSelect() {
   allCourses.forEach(c => {
     const opt = document.createElement('option');
     opt.value = c.id;
-    opt.textContent = c.name + (c.location ? ` (${c.location})` : '');
+    opt.textContent = c.name + (c.location ? ` (${c.location})` : '') + (c.provisional ? ', provisional' : '');
     if (c.is_default) opt.selected = true;
     sel.appendChild(opt);
   });
@@ -5754,6 +5778,7 @@ function buildCourseQRPayload() {
       ...(tee.courseRating != null ? { cr: tee.courseRating } : {}),
       ...(tee.slopeRating  != null ? { sr: tee.slopeRating  } : {}),
     },
+    ...(course.provisional ? { sid: course.sharedId, ver: course.version ?? 1, pv: 1 } : {}),
   };
 }
 
@@ -5777,6 +5802,7 @@ function decodeCourseQRPayload(raw) {
     }
     return {
       courseName: obj.cn,
+      ...(obj.pv && typeof obj.sid === 'string' ? { sharedId: obj.sid, version: Number(obj.ver) || 1, provisional: true } : {}),
       tee: {
         name: obj.t.n ?? '',
         si,
@@ -5862,7 +5888,7 @@ function importCourseFromCode(raw) {
   }
 
   // Check if course already exists (by name, case-insensitive)
-  const existing = allCourses.find(c => c.name.toLowerCase() === data.courseName.toLowerCase());
+  const existing = allCourses.find(c => (data.provisional ? c.sharedId === data.sharedId : c.name.toLowerCase() === data.courseName.toLowerCase()));
   if (existing) {
     // Just select it and pick the matching tee
     const teeIdx = existing.tees?.findIndex(t => t.name.toLowerCase() === data.tee.name.toLowerCase()) ?? -1;
@@ -5880,9 +5906,9 @@ function importCourseFromCode(raw) {
     return;
   }
 
-  // Save as new course via courseSave (async)
+  // Save as new course (async)
   const newCourse = {
-    name: data.courseName,
+    name: data.courseName, sharedId: data.sharedId, version: data.version, provisional: data.provisional,
     tees: [{
       name:         data.tee.name,
       si:           data.tee.si,
@@ -5891,8 +5917,7 @@ function importCourseFromCode(raw) {
       ...(data.tee.slopeRating  != null ? { slopeRating:  data.tee.slopeRating  } : {}),
     }],
   };
-  return courseSave(newCourse).then(async saved => {
-    allCourses = await coursesLoadAll();
+  return _courseFromOthers(newCourse).then(saved => {
     setup.courseId = saved.id;
     setup.teeIdx   = 0;
     const sel = document.getElementById('setup-course-select');
@@ -7947,6 +7972,8 @@ async function teeOff(plan = null) {
     gs.playerIndexes = groupPlayers.map(p => p.hcpIndex ?? null);
     gs.tournAdjIndexes = groupPlayers.map(p => p.tournAdjustedIndex ?? null);
     gs.tournRoundNumber = setup.tournRoundNumber ?? setup._hubTournRound ?? null;
+    // The card this round is played on, kept with it: later corrections to the course never change it
+    gs.courseCard = cardOf(course, [...new Set([tee, ...groupPlayers.map(p => (p.teeIdx != null && p.teeCourseId === setup.courseId ? course.tees[p.teeIdx] : null)).filter(Boolean)])]);
 
     if (['foursomes','greensomes'].includes(fmt)) {
       gs.teamScoringMode = setup.teamScoringMode ?? 'match';
@@ -9110,6 +9137,10 @@ function renderGameTopBar() {
   const T = gameState.tourn;
   document.getElementById('game-course-name').textContent = T ? T.name : _gameTitle(gameState);
   document.getElementById('game-sub').textContent = T ? [T.rounds > 1 ? `Round ${T.round}` : '', `Group ${T.group.slice(1)}`, _gameTitle(gameState), _gameNote(gameState)].filter(Boolean).join(' · ') : [_gameNote(gameState), gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
+
+  const prov = document.getElementById('game-prov');
+  prov.hidden = !_isProv(gameState.courseCard);
+  prov.textContent = BADGE;
 
   // Show game code pill if we have one
   const codePill = document.getElementById('game-code-pill');
@@ -12348,7 +12379,7 @@ function _buildGameSummaryHtml(gs) {
 
   const choices = gameChoices(gameOfRound(gs), choicesOf(gs)).join(', ');
   let html = `<div style="display:grid;gap:0.45rem;font-size:1.02rem;font-weight:700;margin-bottom:1rem;">
-    ${gs.courseName ? row('Course', _esc(gs.courseName)) : ''}
+    ${gs.courseName ? row('Course', _esc(gs.courseName) + (_isProv(gs.courseCard) ? `<br>${badgeHtml}` : '')) : ''}
     ${gs.teeName ? row('Tees', _esc(gs.teeName)) : ''}
     ${row('Format', _gameTitle(gs) === 'Shamble 2 vs 2' ? 'Shamble 2 vs 2' : fmtLabel(fmt))}
     ${choices ? row('Options', _esc(choices[0].toUpperCase() + choices.slice(1))) : ''}
@@ -15370,7 +15401,7 @@ function populateProfileCourseSelect() {
   sel.innerHTML = '<option value="">-- None --</option>';
   allCourses.forEach(c => {
     const opt = document.createElement('option');
-    opt.value = c.id; opt.textContent = c.name;
+    opt.value = c.id; opt.textContent = c.name + (c.provisional ? ', provisional' : '');
     if (c.id === currentProfile?.home_course_id) opt.selected = true;
     sel.appendChild(opt);
   });
@@ -15487,31 +15518,34 @@ document.getElementById('prof-add-tee-btn')?.addEventListener('click', () => {
 });
 
 // All Courses button
-document.getElementById('prof-all-courses-btn')?.addEventListener('click', () => {
+document.getElementById('prof-all-courses-btn')?.addEventListener('click', () => _openMyCourses());
+function _openMyCourses() {
+  _renderMyCourses();
+  document.getElementById('modal-all-courses')?.classList.add('open');
+  _syncCourses();
+}
+// Provisional courses first, then the player's own, then the library's
+function _renderMyCourses() {
   const modal   = document.getElementById('modal-all-courses');
   const listEl  = document.getElementById('all-courses-list');
   if (!modal || !listEl) return;
-
-  if (!allCourses.length) {
-    listEl.innerHTML = `<div style="padding:1.5rem;text-align:center;color:var(--muted);">
-      No saved courses yet.</div>`;
-  } else {
-    listEl.innerHTML = allCourses.map(c => `
+  const rank = c => (c.provisional ? 0 : c.catalogue ? 2 : 1);
+  const rows = [...allCourses].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  const btn  = (cls, c, label, extra = '') => `<button type="button" class="btn btn-ghost ${cls}" data-id="${_esc(c.id)}" style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;${extra}">${label}</button>`;
+  listEl.innerHTML = !rows.length ? `<div style="padding:1.5rem;text-align:center;color:var(--muted);">No saved courses yet.</div>` : rows.map(c => `
       <div style="padding:0.65rem 0.75rem;background:var(--surface);
                   border:1px solid var(--border);border-radius:10px;">
-        <div style="font-family:var(--font-ui);font-weight:700;font-size:1rem;
-                    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.name}</div>
-        ${c.tees?.length ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${c.tees.map(t=>t.name).join(' · ')}</div>` : ''}
-        <div style="display:flex;gap:0.5rem;margin-top:0.5rem;">
-          <button class="btn btn-ghost ac-edit" data-id="${c.id}"
-            style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;">Edit</button>
-          <button class="btn btn-ghost ac-delete" data-id="${c.id}" data-name="${c.name}"
-            style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;color:var(--red);">Delete</button>
+        <div style="font-family:var(--font-ui);font-weight:700;font-size:1rem;overflow-wrap:anywhere;">${_esc(c.name)}</div>
+        ${c.provisional ? badgeHtml : ''}
+        <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${_esc(c.tees?.map(t => t.name).join(' · ') ?? '')}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.5rem;">
+          ${c.provisional && c.mine ? btn('ac-check', c, c.checked ? 'See the card' : 'Check the card', 'background:var(--lime);color:#111;') : ''}
+          ${btn('ac-edit', c, c.catalogue || c.provisional ? 'Make my own version' : 'Edit')}
+          ${c.catalogue || (c.provisional && c.mine) ? '' : btn('ac-delete', c, 'Delete', 'color:var(--red);')}
         </div>
       </div>`).join('');
-  }
 
-  modal.classList.add('open');
+  listEl.querySelectorAll('.ac-check').forEach(btn => btn.addEventListener('click', () => openCourseCheck(allCourses.find(c => c.id === btn.dataset.id))));
 
   listEl.querySelectorAll('.ac-edit').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -15522,7 +15556,7 @@ document.getElementById('prof-all-courses-btn')?.addEventListener('click', () =>
 
   listEl.querySelectorAll('.ac-delete').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (!(await _ask(`Delete ${btn.dataset.name}?`, 'This can’t be undone.', 'Delete course', { danger: true }))) return;
+      if (!(await _ask(`Delete ${allCourses.find(c => c.id === btn.dataset.id)?.name}?`, 'This can’t be undone.', 'Delete course', { danger: true }))) return;
       try {
         await courseDelete(btn.dataset.id);
         allCourses = allCourses.filter(c => c.id !== btn.dataset.id);
@@ -15534,13 +15568,13 @@ document.getElementById('prof-all-courses-btn')?.addEventListener('click', () =>
           renderCourseHandicapSection();
         }
         // Re-render the modal list
-        document.getElementById('prof-all-courses-btn')?.click();
+        _renderMyCourses();
       } catch(err) {
         _tell('Could not delete course: ' + err.message);
       }
     });
   });
-});
+}
 
 document.getElementById('all-courses-close')?.addEventListener('click', () => {
   document.getElementById('modal-all-courses')?.classList.remove('open');
@@ -16871,7 +16905,8 @@ document.getElementById('history-detail-back')?.addEventListener('click', () => 
 // COURSE WIZARD
 // ================================================================
 function openCourseWizard(courseId) {
-  cwiz.courseId = courseId;
+  const theirs = allCourses.find(c => c.id === courseId && (c.catalogue || c.provisional));   // changed by making a copy
+  cwiz.courseId = theirs ? null : courseId;
   cwiz.tees     = [];
   cwiz.holes    = Array.from({ length: 18 }, () => ({ par: 4, si: {} }));
   cwiz.holeIdx  = 0;
@@ -16881,7 +16916,8 @@ function openCourseWizard(courseId) {
     if (course) {
       document.getElementById('cwiz-name').value     = course.name;
       document.getElementById('cwiz-location').value = course.location ?? '';
-      cwiz.name = course.name; cwiz.location = course.location ?? '';
+      if (theirs) document.getElementById('cwiz-name').value = `${course.name} (my version)`;
+      cwiz.name = document.getElementById('cwiz-name').value; cwiz.location = course.location ?? '';
       cwiz.tees = (course.tees ?? []).map(t => ({
         name: t.name, color: t.color,
         courseRating: t.courseRating ?? null,
@@ -16893,7 +16929,7 @@ function openCourseWizard(courseId) {
         const si = {}; course.tees?.forEach(t => { si[t.name] = t.si[i]; });
         return { par: course.tees?.[0]?.par?.[i] ?? 4, si, was: course.tees?.[0]?.par?.[i] ?? 4 };
       });
-      document.getElementById('cwiz-title').textContent = 'Edit Course';
+      document.getElementById('cwiz-title').textContent = theirs ? 'Make your own version' : 'Edit Course';
     }
   } else {
     document.getElementById('cwiz-name').value     = '';
@@ -17226,7 +17262,7 @@ function _promptShareToLibrary(courseId) {
   if (!navigator.onLine) return;
   const course = allCourses.find(c => c.id === courseId);
   if (!course) return;
-  if (course.sharedId) return; // already shared
+  if (course.sharedId || course.name.endsWith('(my version)')) return; // already shared, or a change to a library course
 
   const el = document.getElementById('modal-share-library');
   if (!el) return;
@@ -17264,6 +17300,80 @@ function _promptShareToLibrary(courseId) {
   noBtn?.addEventListener('click', onNo);
 }
 
+// ── Courses in step with the course library (Course Admin) ───────
+const COURSE_REV_KEY = 'lb-course-rev';
+const _catalogueMark = () => allCourses.filter(c => c.catalogue).map(c => `${c.sharedId}.${c.version}`).sort().join();
+let _coursesAt = 0, _coursesBusy = null;
+
+// The whole library, or null when nothing has changed. Throws when it can't be fetched.
+async function _fetchLibrary() {
+  const held = (() => { try { return JSON.parse(localStorage.getItem(COURSE_REV_KEY)); } catch { return null; } })();
+  const rev = held?.mark === _catalogueMark() ? held.rev : '';
+  const get = async path => {
+    const res = await fetch(SYNC_WORKER_URL + path, { cache: 'no-store', signal: AbortSignal.timeout?.(15000) });
+    if (!res.ok) throw Object.assign(new Error('HTTP ' + res.status), { status: res.status });
+    return res.json();
+  };
+  try {
+    const d = await get('/courses/catalogue' + (rev ? '?rev=' + encodeURIComponent(rev) : ''));
+    return d.unchanged ? { courses: null } : { courses: d.courses, rev: d.rev };
+  } catch (e) {
+    if (e.status !== 404) throw e;
+    const courses = [];   // a server without the catalogue yet: read the list page by page
+    let cursor = null;
+    do {
+      const d = await get('/courses?limit=200' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      courses.push(...d.courses); cursor = d.cursor;
+    } while (cursor);
+    return { courses };
+  }
+}
+
+/** Fetch what has changed, at most every ten minutes unless forced. Never blocks or interrupts anything. */
+function _syncCourses({ force = false } = {}) {
+  if (_coursesBusy) return force ? _coursesBusy.then(() => _syncCourses({ force })) : _coursesBusy;
+  if (!currentUser || !navigator.onLine || (!force && Date.now() - _coursesAt < 600000)) return Promise.resolve();
+  _coursesBusy = (async () => {
+    const [lib, mine] = await Promise.all([
+      _fetchLibrary().catch(e => { console.warn('[courses]', e.message); return null; }),
+      cloudIdentity() ? myCourses().then(d => d.courses, () => null) : null,
+    ]);
+    if (lib) _coursesAt = Date.now();
+    if (!lib?.courses && !mine) return;
+    const done = await coursesSync({ library: lib?.courses ?? null, mine });
+    if (done.changed) {
+      allCourses = await coursesLoadAll();
+      _followCourses(done);
+    }
+    if (lib?.rev) try { localStorage.setItem(COURSE_REV_KEY, JSON.stringify({ rev: lib.rev, mark: _catalogueMark() })); } catch {}
+  })().catch(e => console.warn('[courses]', e)).finally(() => { _coursesBusy = null; });
+  return _coursesBusy;
+}
+
+// Anything that points at a course by id, or at a tee by position, follows the change
+function _followCourses(done) {
+  for (const [from, to] of Object.entries(done.moved)) {
+    if (currentProfile?.home_course_id === from) currentProfile = { ...currentProfile, home_course_id: to };
+    try { const t = localStorage.getItem('lb-last-tee-' + from); if (t) localStorage.setItem('lb-last-tee-' + to, t); localStorage.removeItem('lb-last-tee-' + from); } catch {}
+  }
+  const calcTee = _hcpc.courseId in done.was ? done.was[_hcpc.courseId][_hcpc.teeIdx] : null;
+  if (calcTee) {
+    _hcpc.courseId = done.moved[_hcpc.courseId] ?? _hcpc.courseId;
+    _hcpc.teeIdx = Math.max(0, allCourses.find(c => c.id === _hcpc.courseId)?.tees.findIndex(t => t.name === calcTee) ?? 0);
+  }
+  const live = followSetup(setup, done, allCourses);
+  for (const key of ['lb-setup-draft', 'lb-setup-state']) {
+    try { const d = JSON.parse(localStorage.getItem(key)); if (followSetup(d?.setup, done, allCourses)) localStorage.setItem(key, JSON.stringify(d)); } catch {}
+  }
+  setupFlow.coursesChanged(live);
+  if (document.getElementById('modal-all-courses')?.classList.contains('open')) _renderMyCourses();
+  if (document.getElementById('screen-game')?.classList.contains('active')) renderGameTopBar();
+}
+
+const openCourseCheck = createCourseCheck({
+  api: { check: checkCourse, report: reportCourse }, toast: _toast, refresh: () => _syncCourses({ force: true }),
+});
+
 // ── Request a course ─────────────────────────────────────────────
 function openCourseRequest(name = '') {
   const modal = document.getElementById('modal-course-request');
@@ -17297,20 +17407,24 @@ function openCourseRequest(name = '') {
     try {
       const d = await requestCourse({
         courseName: v('crq-name'), location: v('crq-location'), notes: v('crq-notes'),
-        requesterName: v('crq-who'), email: v('crq-email'), leaveBlank: v('crq-blank'), different,
+        tees: v('crq-tees'), requesterName: v('crq-who'), email: v('crq-email'), leaveBlank: v('crq-blank'), different,
       });
       status.textContent = '';
       if (d.result === 'available') {
         showDone('We already have it', `${d.course.name}${d.course.location ? `, ${d.course.location}` : ''} is in the course library.`, [
-          ['Show it in the library', 'btn-primary', () => { close(); openExploreLibrary(d.course.name); }],
+          ['Show it in the library', 'btn-primary', () => { close(); _syncCourses({ force: true }); openExploreLibrary(d.course.name); }],
           ['Mine is a different course', 'btn-ghost', () => submit(true)],
         ]);
         return;
       }
-      const mail = d.willEmail ? ' We’ll email you when it’s ready.' : '';
-      showDone(...(d.result === 'requested'
-        ? ['Already on the list', `Someone has asked for this course and we’re working on it. It will appear in the course library once checked.${mail}`]
-        : ['Thanks', `We’ll add it, and it will appear in the course library once checked.${mail}`]), [['Done', 'btn-primary', close]]);
+      const signedIn = !!cloudIdentity(), mail = d.willEmail ? ' We’ll email you too.' : '';
+      if (d.ready) {
+        await _syncCourses({ force: true });
+        showDone('It’s ready to check', 'Someone has asked for this course before and we have a card for it. It’s now in your courses, for you to check and play.', [['Open my courses', 'btn-primary', () => { close(); _openMyCourses(); }], ['Done', 'btn-ghost', close]]);
+        return;
+      }
+      const next = signedIn ? `When we have a card, it will appear in My courses for you to check, and you can play it straight away.${mail}` : `It will appear in your course list once we have validated it.${mail}`;
+      showDone(...(d.result === 'requested' ? ['Already on the list', `Someone has asked for this course and we’re working on it. ${next}`] : ['Thanks', `We’ll look for its card. ${next}`]), [['Done', 'btn-primary', close]]);
     } catch (e) {
       showForm();
       status.textContent = e.code === 'not_found' || e.code === 'unauthorised' || e.status >= 500
@@ -17320,7 +17434,7 @@ function openCourseRequest(name = '') {
 
   showForm();
   status.textContent = '';
-  for (const id of ['crq-location', 'crq-notes', 'crq-email', 'crq-blank']) el(id).value = '';
+  for (const id of ['crq-location', 'crq-tees', 'crq-notes', 'crq-email', 'crq-blank']) el(id).value = '';
   el('crq-name').value = name;
   el('crq-who').value = _myDisplayName() ?? '';
   el('btn-crq-close').onclick = close;
@@ -17565,8 +17679,9 @@ function _flushOnHide() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) _flushOnHide();
+  if (document.hidden) _flushOnHide(); else _syncCourses();
 });
+window.addEventListener('online', () => _syncCourses());
 
 window.addEventListener('pagehide', () => {
   _flushOnHide();
@@ -17576,7 +17691,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261224e';
+const APP_BUILD = '20261224f';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)

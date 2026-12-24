@@ -51,7 +51,8 @@
   <tr><td>Signed-in devices: a label such as “iPhone”, when each was added and last used</td><td>So you can see and sign out phones you no longer use</td><td>Leaderboard cloud</td></tr>
   <tr><td>Recovery email, if you add one</td><td>Only to send you a one-time code to recover your profile</td><td>We don’t keep the address. We keep a scrambled fingerprint of it, so we can recognise it when you type it again, and a masked hint like s•••@w•••.net</td></tr>
   <tr><td>Recovery codes, device keys and one-time codes</td><td>To prove it’s you on a new phone</td><td>Only as one-way hashes, which can’t be turned back into the code</td></tr>
-  <tr><td>Course requests: the course and place, plus your name, a note and an email address if you add them</td><td>To add the course, and to email you once when it’s ready if you asked</td><td>Leaderboard cloud. We delete the email address once that email is sent, or the request is turned down</td></tr>
+  <tr><td>Course requests: the course, place and tees, plus your name, a note and an email address if you add them</td><td>To find the course’s card, show it to you to check, and email you about it if you asked</td><td>Leaderboard cloud. We delete the email address once the course is approved or the request is turned down</td></tr>
+  <tr><td>Course checks: that you checked a course’s card, and any problem you report, with your photo of the card if you add one</td><td>To validate or correct the course</td><td>Leaderboard cloud. We delete the photo once the course is corrected, approved or turned down</td></tr>
   <tr><td>Counters of recent attempts, linked to a scrambled form of your internet address</td><td>To slow down anyone guessing codes</td><td>Leaderboard cloud, for about an hour</td></tr>
 </table>
 <p>We don’t collect your location, contacts, adverts data or a password. We don’t use tracking cookies.</p>
@@ -59,6 +60,7 @@
 <h2>Who can see it</h2>
 <ul>
   <li><b>Friends and other players</b> see your name and handicap index, only after you connect with them or play in the same game.</li>
+  <li><b>A course you asked for</b> is private until we have validated it. Only you, and players who join a game or tournament you set up on it, can see it. They are not told who asked for it. We see your name, notes and any photo when we validate it, and an assistant that looks up course cards for us sees the course, place, tees, notes and reported problems, but not your name or email.</li>
   <li><b>Your email is never shown</b> to friends, tournament entrants, organisers or anyone viewing a leaderboard.</li>
   <li><b>Your backup</b> can only be read by your own signed-in devices.</li>
   <li><b>Shared games and live leaderboards</b> show the names and scores of the players in that game to anyone with its code or link.</li>
@@ -67,7 +69,7 @@
 <h2>Who processes it for us</h2>
 <ul>
   <li><b>Cloudflare</b> stores Leaderboard cloud data in its EU jurisdiction and runs the service that answers the app. Cloudflare encrypts stored data.</li>
-  <li><b>Resend</b> sends recovery, confirmation and “your course is ready” emails, from its EU (Ireland) region. It sees the address you asked us to email and the email itself, and nothing else.</li>
+  <li><b>Resend</b> sends recovery, confirmation and course request emails, from its EU (Ireland) region. It sees the address you asked us to email and the email itself, and nothing else.</li>
   <li>Tournaments and some older features (shared game codes, live scores and the older friend codes) are kept in Cloudflare’s global key-value storage, which isn’t limited to the EU. They hold names, handicaps and scores for those games.</li>
   <li><b>Vercel</b> hosts the app’s web pages. Recovery links keep their codes after a # so they aren’t sent to Vercel.</li>
 </ul>
@@ -78,7 +80,7 @@
   <li><b>Cloud backup:</b> the latest version, plus the newest 5 earlier versions and the last version from each of the past 7 days. Older versions are deleted automatically.</li>
   <li><b>One-time codes:</b> sign-in codes last 15 minutes, move codes 10 minutes, email confirmation links 24 hours. Each works once.</li>
   <li><b>Tournaments:</b> the players’ names, handicaps and scores are kept for about 13 months after the last change, then deleted automatically. Anyone with the tournament’s code or link can see them.</li>
-  <li><b>Course requests:</b> 12 months after we’ve dealt with them, then deleted automatically.</li>
+  <li><b>Course requests:</b> 12 months after we’ve dealt with them, we remove your name, your notes and the link to you. The course itself stays.</li>
   <li><b>Everything else:</b> until you delete it, or delete your account.</li>
   <li><b>Cloudflare’s safety history:</b> Cloudflare keeps a rolling point-in-time history of the database so it can be restored after a fault. After you delete something, it can stay in that history for up to 30 days (7 on the free plan) before it is gone for good. We only use that history to recover from a fault.</li>
 </ul>
@@ -91,7 +93,7 @@
   <li><b>Signed-in devices:</b> sign out any phone or browser.</li>
   <li><b>Log out</b> (at the bottom of Profile): backs up, signs this phone out and clears your data from it.</li>
   <li><b>Delete my cloud backup:</b> removes the backup and every earlier version.</li>
-  <li><b>Delete my Leaderboard account:</b> removes your backup, recovery methods, friend links and devices from Leaderboard cloud, and your name, note and email from course requests you sent from a signed-in phone. You can also erase the data on your phone.</li>
+  <li><b>Delete my Leaderboard account:</b> removes your backup, recovery methods, friend links and devices from Leaderboard cloud, and your name, notes, photos and email from course requests and checks you sent from a signed-in phone. You can also erase the data on your phone.</li>
 </ul>
 <p>Under UK data protection law (UK GDPR) you can also ask us to correct your data, or object to how we use it. Contact us at the address above. If you’re not happy with our answer, you can complain to the Information Commissioner’s Office (ico.org.uk).</p>
 

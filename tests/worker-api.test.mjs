@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { makeD1 } from './d1-shim.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const worker = (await import(root + 'cloudflare-worker.js')).default;
-const env = { DB: makeD1(root + 'cloudflare/migrations/0001_identity_invites.sql', root + 'cloudflare/migrations/0002_cloud_backup.sql', root + 'cloudflare/migrations/0003_recovery_security.sql', root + 'cloudflare/migrations/0004_course_requests.sql') };
+const env = { DB: makeD1(root + 'cloudflare/migrations/0001_identity_invites.sql', root + 'cloudflare/migrations/0002_cloud_backup.sql', root + 'cloudflare/migrations/0003_recovery_security.sql', root + 'cloudflare/migrations/0004_course_requests.sql', root + 'cloudflare/migrations/0005_provisional_courses.sql') };
 const ctx = { waitUntil: p => p };
 async function call(method, path, { body, token, ip = '1.1.1.1', raw, headers: extra } = {}) {
   const headers = { 'CF-Connecting-IP': ip, ...(extra ?? {}) };

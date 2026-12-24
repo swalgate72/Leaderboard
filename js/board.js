@@ -15,7 +15,7 @@ import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
   usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed, isScrambleMatch,
   combinedScoreUsesNet, best2Counting, betterBallCounting, underPar, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState, holeIndex,
-} from '../scoring.js?v=20261224e';
+} from '../scoring.js?v=20261224f';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = a => a.reduce((t, v) => t + (v ?? 0), 0);

@@ -16,6 +16,7 @@
 import { players as playersStore, courses as coursesStore,
          rounds as roundsStore, settings as settingsStore,
          competitions as competitionsStore, tournaments as tournamentsStore } from './db.js?v=20261104d';
+import { planCourses, courseMark } from './js/course-sync.js?v=20261224f';
 
 // ── Local owner ID ───────────────────────────────────────────────
 // A stable UUID generated once on first run and persisted in settings.
@@ -142,7 +143,7 @@ export async function courseLoadById(id) {
   return coursesStore.get(id);
 }
 
-export async function courseSave({ id, name, location, town, country, tees, isDefault, createdBy, sharedId, version }) {
+export async function courseSave({ id, name, location, town, country, tees, isDefault, createdBy, sharedId, version, provisional, viaGame }) {
   const all = await coursesStore.getAll();
 
   // If setting default, clear existing default first
@@ -166,7 +167,7 @@ export async function courseSave({ id, name, location, town, country, tees, isDe
     par:          t.par ?? [],
   }));
 
-  await coursesStore.put({
+  const saved = {
     id:        courseId,
     name:      name      ?? existing?.name      ?? '',
     location:  location  ?? existing?.location  ?? null,
@@ -176,10 +177,33 @@ export async function courseSave({ id, name, location, town, country, tees, isDe
     isDefault: isDefault ?? false,
     sharedId:  sharedId  ?? existing?.sharedId  ?? null,
     version:   version   ?? existing?.version   ?? 1,
+    ...(provisional ? { provisional: true, ...(viaGame ? { viaGame } : {}) } : {}),
     createdAt: existing?.createdAt ?? now(),
     updatedAt: now(),
-  });
+  };
+  // Straight from the library: remembered as it came, so a later sync can tell it hasn't been edited
+  await coursesStore.put(sharedId ? { ...saved, mark: courseMark(saved) } : existing?.mark ? { ...saved, mark: existing.mark } : saved);
   return courseId;
+}
+
+/**
+ * Bring the phone's courses into step with the library, and with the courses this player asked for.
+ * library: every approved course, or null when it couldn't be fetched. mine: see planCourses.
+ * Returns { changed, moved, was } so that a setup in progress can follow.
+ */
+export async function coursesSync({ library = null, mine = null }) {
+  const [local, people, owner] = await Promise.all([coursesStore.getAll(), playersStore.getAll(), settingsStore.get('owner')]);
+  const home = owner?.home_course_id ?? null;
+  const plan = planCourses({
+    local, mine, seeds: defaultCourses(), home,
+    library: library && library.map(c => { const tees = eastBerksUpdate(c); return tees ? { ...c, tees } : c; }),
+    used: new Set([home, ...people.map(p => p.homeCourseId)].filter(Boolean)),
+  });
+  if (plan.put.length) await coursesStore.putMany(plan.put);
+  if (plan.moved[home]) await settingsStore.set('owner', { ...await settingsStore.get('owner'), home_course_id: plan.moved[home] });
+  for (const p of people) if (plan.moved[p.homeCourseId]) await playersStore.put({ ...p, homeCourseId: plan.moved[p.homeCourseId] });
+  for (const id of plan.del) await coursesStore.delete(id);
+  return { changed: plan.put.length + plan.del.length > 0, moved: plan.moved, was: plan.was };
 }
 
 // Submit a local course to the shared library pending queue
@@ -212,7 +236,7 @@ export async function courseSubmitToLibrary(courseId, existingSharedId) {
   const { id: newSharedId, version: newVersion } = await resp.json();
 
   // Store the assigned sharedId so we can show "submitted" state in the UI
-  await coursesStore.put({ ...course, sharedId: newSharedId, version: newVersion ?? 1, updatedAt: now() });
+  await coursesStore.put({ ...course, sharedId: newSharedId, version: newVersion ?? 1, mark: courseMark(course), updatedAt: now() });
   return newSharedId;
 }
 
@@ -261,18 +285,10 @@ export function eastBerksUpdate(course) {
   return changed ? tees : null;
 }
 
-export async function coursesEnsureDefaults(userId) {
-  const existing = await coursesStore.getAll();
-  if (existing.length > 0) {        // already seeded
-    for (const c of existing) {
-      const tees = eastBerksUpdate(c);
-      if (tees) await coursesStore.put({ ...c, tees, updatedAt: now() });
-    }
-    return;
-  }
-
+// The courses on a new phone, until the first sync with the course library
+function defaultCourses() {
   // Exact same course definitions as data.js — verified from source
-  const defaults = [
+  return [
     { name: EAST_BERKS, location: 'Crowthorne, England', tees: eastBerksTees(), isDefault: true },
     {
       name: 'Pennard Golf Club', location: 'Swansea, Wales',
@@ -350,8 +366,19 @@ export async function coursesEnsureDefaults(userId) {
       isDefault: false,
     },
   ];
+}
 
-  for (const c of defaults) {
+export async function coursesEnsureDefaults(userId) {
+  const existing = await coursesStore.getAll();
+  if (existing.length > 0) {        // already seeded
+    for (const c of existing) {
+      const tees = eastBerksUpdate(c);
+      if (tees) await coursesStore.put({ ...c, tees, updatedAt: now() });
+    }
+    return;
+  }
+
+  for (const c of defaultCourses()) {
     await courseSave({
       name:      c.name,
       location:  c.location,
