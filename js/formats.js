@@ -57,7 +57,7 @@ export function gameOfRound(gs) {
 // Drive minimums that can be met: each player's share of the holes is the most you can ask for.
 export function driveChoices(holes, teamSize) {
   const most = Math.floor(holes / teamSize);
-  const wanted = holes <= 9 ? [1, 2, 3, 4] : teamSize >= 4 ? [2, 3, 4] : teamSize === 3 ? [3, 4, 5] : [4, 5, 6];
+  const wanted = holes <= 9 ? [1, 2, 3, 4] : teamSize >= 4 ? [2, 3, 4] : teamSize === 3 ? [3, 4, 5] : [2, 3, 4, 5, 6];
   return wanted.filter(n => n <= most);
 }
 
@@ -76,12 +76,13 @@ const RELIEF_LINE = { club1: 'drop within 1 club-length', club2: 'drop within 2 
 // Games that can compare gross scores, with no handicap shots
 export const canBeGross = game => ['daytona', 'wolf', 'rowan'].includes(game?.id);
 
-// Daytona, Shamble, Wolf and Rowan choices in words, from setup's flow or from choicesOf(round).
+// Daytona, Shamble, Wolf, Rowan and Scramble Match Play choices in words, from setup's flow or from choicesOf(round).
 export function gameChoices(game, o) {
   if (game?.id === 'daytona') return [o.gross ? 'gross scores' : 'net scores', `birdie flip ${o.flip === false ? 'off' : 'on'}`, o.cap ? `maximum score ${DAYTONA_CAP}` : 'no maximum score'];
   // Only four players have a catch-up Wolf: with three, everyone is Wolf equally often
   if (game?.id === 'wolf') return [o.gross ? 'gross scores' : 'net scores', o.size === 3 || o.catchUp == null ? '' : `catch-up Wolf ${o.catchUp ? 'on' : 'off'}`, o.blind ? 'Blind Wolf on' : ''].filter(Boolean);
   if (game?.id === 'rowan') return [o.gross ? 'gross scores' : 'net scores', `${o.twoUp ? 'Two-up' : 'Standard'} start to 1 vs 2`];
+  if (game?.id === 'scramble2') return o.mode === 'match' && RELIEF_LINE[o.relief] ? [RELIEF_LINE[o.relief]] : [];
   if (isShamble(game)) return [
     isPairsGame(game) ? (o.count === 2 ? 'both scores count' : 'best 1 counts') : 'best 2 count',
     o.minDrives ? `at least ${o.minDrives} drive${o.minDrives === 1 ? '' : 's'} each` : 'no minimum drives',
@@ -89,10 +90,11 @@ export function gameChoices(game, o) {
   ].filter(Boolean);
   return [];
 }
-export const choicesOf = gs => ({ gross: gs.daytonaGross ?? gs.wolfGross ?? gs.rowanGross, twoUp: gs.rowanTwoUp, catchUp: gs.wolfCatchUp, blind: gs.wolfBlind, flip: gs.daytonaFlip, cap: gs.daytonaCap, count: gs.shambleCount, minDrives: gs.minDrives, relief: gs.relief });
+export const choicesOf = gs => ({ mode: gs.texasScoringFmt, gross: gs.daytonaGross ?? gs.wolfGross ?? gs.rowanGross, twoUp: gs.rowanTwoUp, catchUp: gs.wolfCatchUp, blind: gs.wolfBlind, flip: gs.daytonaFlip, cap: gs.daytonaCap, count: gs.shambleCount, minDrives: gs.minDrives, relief: gs.relief });
 
 // ── Rules pages ──────────────────────────────────────────────────
 // chips: at a glance. Sections: aim, how, scoring, handicaps, example, choices, note.
+// match: an extra section for a game whose Match Play needs explaining.
 export const RULES = {
   stableford: {
     lead: 'Points on every hole, with one bad hole kept in check.',
@@ -242,11 +244,12 @@ export const RULES = {
     chips: ['4 players', '2 pairs', 'One score per pair'],
     aim: 'Work together on every shot. Each pair makes one score on each hole.',
     how: ['Both partners tee off.', 'Choose the ball in the better position.', 'Both partners play the next shot from that spot.', 'Repeat until the pair holes out.'],
-    scoring: ['Stableford: each pair’s score is turned into points. Most points wins.', 'Stroke Play: lowest net total wins.', 'Match Play: the pair with the lower net score wins the hole.'],
-    handicaps: 'Each pair plays off one handicap: the average of the two, or 35% of the lower plus 15% of the higher. The allowance is then taken from that. In Match Play the lower pair plays off zero.',
-    example: 'One drive finds the fairway and the other finishes in trees. Both partners play their second shots from the fairway.',
-    choices: ['Stableford, Stroke Play or Match Play', 'Average or weighted pair handicap', 'Handicap allowance, 100% suggested', 'Minimum tee shots used from each player'],
-    note: 'If you set minimum tee shots, the scoring screen counts them as you go.',
+    scoring: ['Stableford: each pair’s score is turned into points. Most points wins.', 'Stroke Play: lowest net total wins.', 'Match Play: win more holes than the other pair.'],
+    match: ['The pair with the lower net score wins the hole. Equal net scores halve it.', 'Shots are the difference between the two pair handicaps. The higher pair gets them on the lowest stroke indexes, and the lower pair gets none.', 'Pair handicaps of 6 and 11 differ by 5, so the higher pair gets one shot on stroke indexes 1 to 5.', 'Over 9 holes the difference is halved, with a half rounded up, and the shots fall on the hardest of those 9 holes.', 'A pair can concede a hole. The other pair wins it and no score is kept.', 'You are dormie when your lead equals the holes left. 3&2 means three up with two to play. You can stop there or play on.'],
+    handicaps: 'Each pair plays off one handicap: the average of the two, or 35% of the lower plus 15% of the higher. The allowance is then taken from that. Match Play uses only the difference between the pairs.',
+    example: 'Your pair makes a gross 4 with no shot. The other pair makes 5 with a shot, a net 4, so the hole is halved.',
+    choices: ['Stableford, Stroke Play or Match Play', 'Average or weighted pair handicap', 'Handicap allowance, 100% suggested', 'Minimum tee shots used from each player', 'Match Play: how far from the chosen ball you can drop'],
+    note: 'If you set minimum tee shots, the scoring screen counts them as you go. Missing the minimum never changes the result of a match.',
   },
   scramble: {
     lead: 'Choose the best shot, then everyone plays from there.',

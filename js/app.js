@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261224c';
+window.APP_BUILD = '20261224d';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,7 +52,7 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261224c';
+} from '../provider.js?v=20261224d';
 
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
@@ -65,17 +65,17 @@ import {
   texasTeamHandicap,
   gpsDistanceYards, buildSideCompResults,
   combinedScoreUsesNet, best2Counting, betterBallCounting, split6Totals, shortNames,
-  pairTotalsMode, isScramblePairTotals,
+  pairTotalsMode, isScramblePairTotals, isScrambleMatch, pairShotsOnHole, concededHole,
   isOwnBallPairs, isShamblePairs, isBestTwoTeam, usesFullHandicap, drivesUsed,
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261224c';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261224c';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261224c';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261224c';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261224c';
-import { scanQr } from './scan.js?v=20261224c';
+} from '../scoring.js?v=20261224d';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261224d';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261224d';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261224d';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261224d';
+import { scanQr } from './scan.js?v=20261224d';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -90,7 +90,7 @@ import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261224c';
+} from './cloud-backup.js?v=20261224d';
 
 
 // ================================================================
@@ -4378,7 +4378,7 @@ function openRoundRules(gs) {
   if (gs.tourn) { openRules(game, settingsLine({ ...gs.tourn.settings, holes: '', game })); return; }
   const holes = (gs.numHoles ?? 18) === 18 ? '18 holes' : gs.holeOffset ? 'Back 9' : 'Front 9';
   const mode  = !game.modes ? null : gs.format === 'groupscramble' ? 'stableford' : _teamModeOf(gs);
-  openRules(game, settingsLine({ game, holes, mode, ...(gs.casual ? { pct: gs.allowancePct, basis: gs.hcpBasis, method: gs.texasMode, carry: gs.skinsCarry, last: gs.skinsLast, ...choicesOf(gs) } : {}) }));
+  openRules(game, settingsLine({ game, holes, mode, ...(gs.casual ? { pct: gs.allowancePct, basis: gs.hcpBasis, method: gs.texasMode, drives: gs.texasDrivesTotal, drives3: gs.texasDrivesPar3, carry: gs.skinsCarry, last: gs.skinsLast, ...choicesOf(gs) } : {}) }));
 }
 document.getElementById('btn-game-rules')?.addEventListener('click', () => openRoundRules(gameState));
 
@@ -8442,6 +8442,18 @@ function _listNames(list) {
 }
 const _pl = (n, w) => `${n} ${w}${Math.abs(n) === 1 ? '' : 's'}`;
 
+// Where a match was won: the first hole where the lead was bigger than the holes left.
+// { side, txt: '3&2' }, or null when it went to the last hole or is still going.
+function _wonEarly(gs) {
+  const total = gs.numHoles ?? 18, log = gs.log ?? [];
+  for (let i = 0, run = 0; i < log.length; i++) {
+    run += Math.sign(log[i].result ?? 0);
+    const left = total - i - 1;
+    if (Math.abs(run) > left && left > 0) return { side: run > 0 ? 0 : 1, txt: `${Math.abs(run)}&${left}` };
+  }
+  return null;
+}
+
 // Where the round stands: { title, sub, side } from any round state.
 function _standing(gs) {
   const fmt    = gs.format;
@@ -8452,11 +8464,11 @@ function _standing(gs) {
   const thru   = done ? 'All holes played' : played ? `Through ${_pl(played, 'hole')}` : 'No holes played yet';
 
   if (_isMatchFormat(gs)) {
-    const ms = gs.matchScore ?? 0, up = Math.abs(ms), side = ms > 0 ? 0 : 1;
-    if (!ms) return { title: 'All square', sub: toPlay };
+    const early = _wonEarly(gs), ms = gs.matchScore ?? 0, up = Math.abs(ms), side = early ? early.side : ms > 0 ? 0 : 1;
+    if (!ms && !early) return { title: 'All square', sub: toPlay };
     const who  = fmt === 'match' ? _firstName(gs, side) : _sideName(gs, side);
     const verb = fmt === 'match' ? ' is' : ' are';
-    if (up > left)  return { title: `${who} won ${left ? `${up}&${left}` : `${up} up`}`, sub: toPlay, side };
+    if (early || up > left) return { title: `${who} won ${early ? early.txt : `${up} up`}`, sub: toPlay, side };
     return { title: `${who}${verb} ${up} up`, sub: up === left ? `Dormie, ${toPlay}` : toPlay, side };
   }
   if (_pairsOnTotals(gs)) {
@@ -8548,6 +8560,7 @@ function _holeOutcome(gs, entry) {
     const [a, b] = entry.sideScores ?? entry.nets ?? [];
     return a === b ? `Level, net ${a} each` : `${_sideName(gs, a < b ? 0 : 1)} gain ${_pl(Math.abs(a - b), 'shot')}`;
   }
+  if (entry.conceded != null) return `${_sideName(gs, entry.conceded)} concede the hole`;
   if (entry.result != null) {
     if (!entry.result) return 'Hole halved';
     const side = entry.result > 0 ? 0 : 1;
@@ -8572,14 +8585,8 @@ function _roundResult(gs, groups = []) {
     const names = fmt === 'match' ? [gs.names[0], gs.names[1]] : [_sideName(gs, 0), _sideName(gs, 1)];
     const won = [log.filter(e => e.result > 0).length, log.filter(e => e.result < 0).length];
     const ms = gs.matchScore ?? 0, total = gs.numHoles ?? 18;
-    // The match is won at the first hole where the lead is bigger than the holes left
-    let run = 0, margin = '';
-    for (let i = 0; i < log.length && !margin; i++) {
-      run += Math.sign(log[i].result ?? 0);
-      const left = total - i - 1;
-      if (Math.abs(run) > left && left > 0) margin = `${Math.abs(run)}&${left}`;
-    }
-    const winSide = margin ? (run > 0 ? 0 : 1) : ms > 0 ? 0 : ms < 0 ? 1 : -1;
+    const early = _wonEarly(gs), margin = early?.txt ?? '';
+    const winSide = early ? early.side : ms > 0 ? 0 : ms < 0 ? 1 : -1;
     const finished = margin || log.length >= total;
     const value = margin || (ms ? `${Math.abs(ms)} up` : '');
     const rows = [0, 1].map(s => ({ name: names[s], sub: `${_pl(won[s], 'hole')} won`, score: s === winSide ? value : '', unit: '', pos: winSide < 0 ? '=' : s === winSide ? 1 : 2, first: s === winSide, side: s }));
@@ -9006,14 +9013,16 @@ function _rowanNext(state, e) {
 }
 
 let _giTouched = false;
+let _concede = null;   // Scramble Match Play: the pair conceding the hole on screen, 0 or 1
 function _previewHole() {
   const gs = gameState, h = gs.hole;
   const val = id => parseInt(document.getElementById(id)?.dataset?.value, 10);
   let grosses;
-  if (_isPairScored(gs))        grosses = [val('cv-pair-A'), val('cv-pair-B')];
+  if (_concede != null)         grosses = concededHole(_concede);
+  else if (_isPairScored(gs))   grosses = [val('cv-pair-A'), val('cv-pair-B')];
   else if (_isTeamScramble(gs)) grosses = [val('cv-team'), 0];
   else                          grosses = [...gs.names.map((_, i) => val(`cv${i}`)), ..._chosenDrives(gs), ..._wolfChoice(gs)];
-  if (grosses.some(g => !Number.isFinite(g))) return null;
+  if (_concede == null && grosses.some(g => !Number.isFinite(g))) return null;
   try {
     const swap = gs.format === 'groupscramble';
     const base = swap ? { ...gs, format: 'texas', texasScoringFmt: 'stableford' } : gs;
@@ -9339,6 +9348,8 @@ function renderHolePanel() {
           : foursomedPairHandicap(mh[a] ?? 0, mh[b] ?? 0));
     const low       = isMatch && fmtGs !== 'texas' ? Math.min(...raw) : 0;
     const allowance = raw.map(v => v - low);
+    const scrMatch  = isScrambleMatch(gameState), pairHcps = gameState.pairHcps;
+    _concede = gameState.log?.[h]?.conceded ?? null;
 
     ['A', 'B'].forEach((label, side) => {
       const p0 = side * 2, p1 = p0 + 1;
@@ -9346,12 +9357,13 @@ function renderHolePanel() {
       const existGross    = existingEntry?.grosses?.[side];
       const isPickup      = existingEntry?.pairPickups?.[side] ?? false;
       const start = existGross ?? par;
-      const extra = strokesOnHole(allowance[side], si);
+      const extra = scrMatch ? pairShotsOnHole(gameState, side, h) : strokesOnHole(allowance[side], si);
 
       const running = isTeamSb ? _runningScore(gameState.teamPts?.[side] ?? 0, 'pts')
         : isMatch ? '' : _runningScore(gameState.teamNets?.[side] ?? 0, 'net');
-      const hcpTxt = fmtGs === 'texas' && isMatch
-        ? (allowance[side] ? `Receives ${_pl(allowance[side], 'shot')}` : 'Plays off scratch')
+      const hcpTxt = scrMatch && pairHcps
+        ? `Pair handicap ${pairHcps[side]}${allowance[side] ? `, gets ${_pl(allowance[side], 'shot')}` : ''}`
+        : scrMatch ? (allowance[side] ? `Receives ${_pl(allowance[side], 'shot')}` : 'Plays off scratch')
         : `Pair handicap ${raw[side]}`;
 
       const driver = existingEntry?.grosses?.[2 + side] ?? -1;
@@ -9365,7 +9377,7 @@ function renderHolePanel() {
           <div class="gi-id">
             <div class="gi-name">${_esc(_sideName(gameState, side))}</div>
             <div class="gi-hcp">${hcpTxt}</div>
-            <div class="gi-line">${running}${_shotBadge(extra)}</div>
+            <div class="gi-line">${running}${scrMatch && !extra ? '' : _shotBadge(extra)}</div>
           </div>
           ${_stepperHtml(`cv-pair-${label}`, start, _netCaption(start, par, extra, isPickup, isTeamSb), isPickup)}
         </div>
@@ -9395,6 +9407,11 @@ function renderHolePanel() {
       });
       showNext();
     });
+    if (scrMatch) {
+      inputsEl.insertAdjacentHTML('beforeend', '<div class="gi-warn gi-concede" id="concede-note" hidden></div><button type="button" class="gi-pickup-btn" id="btn-concede">Concede hole…</button>');
+      document.getElementById('btn-concede').addEventListener('click', _askConcede);
+      _paintConcede();
+    }
 
   } else if (isOwnBallPairs(gameState)) {
     // Two pairs: one card per pair, both players inside
@@ -9428,7 +9445,7 @@ function renderHolePanel() {
   if (!roomy && !_wolfChoosing()) {
     const hint = document.createElement('div');
     hint.className = 'gi-hint';
-    hint.textContent = _isTeamScramble(gameState) ? 'Tap the score to pick a number.' : 'Tap a score to pick a number or pick up.';
+    hint.textContent = _isTeamScramble(gameState) ? 'Tap the score to pick a number.' : isScrambleMatch(gameState) ? 'Tap a score to pick a number.' : 'Tap a score to pick a number or pick up.';
     inputsEl.appendChild(hint);
   }
   _giTouched = false;
@@ -9837,6 +9854,15 @@ function _driveCounts(gs) {
 // The fewest drives each player must have used, if the round sets one
 const _minDrives = gs => (gs.format === 'shamble' ? gs.minDrives : _isTeamScramble(gs) || _is2v2Scramble(gs) ? gs.texasDrivesTotal : null) ?? null;
 
+// Who is short of the minimum, in words: "Steve has 1 of 2". last = a hole about to be recorded
+function _drivesOwed(gs, last = null) {
+  const { total, par3 } = _driveCounts(last ? { ...gs, log: [...gs.log, last] } : gs), min = _minDrives(gs), min3 = gs.texasDrivesPar3;
+  return gs.names.flatMap((_, i) => [
+    ...(min != null && (total[i] ?? 0) < min ? [`${_firstName(gs, i)} has ${total[i] ?? 0} of ${min}`] : []),
+    ...(min3 != null && (par3[i] ?? 0) < min3 ? [`${_firstName(gs, i)} has ${par3[i] ?? 0} of ${min3} on par 3s`] : []),
+  ]);
+}
+
 function _drivePickerHtml(cls, players, chosen, par, pairLabel) {
   const gs = gameState;
   const scramble = _isTeamScramble(gs) || _is2v2Scramble(gs);
@@ -10065,7 +10091,37 @@ function openPairScorePicker(label, h, par, extra) {
   const current = parseInt(document.getElementById(`cv-pair-${label}`)?.dataset.value, 10);
   _openPicker({
     name: _sideName(gameState, label === 'A' ? 0 : 1), h, par, extra, current,
-    pickupLabel: 'Pick up', onPick: (v, pickup) => setPairScoreValue(label, h, par, v, pickup),
+    pickupLabel: isScrambleMatch(gameState) ? 'Concede hole' : 'Pick up',
+    onPick: (v, pickup) => (pickup && isScrambleMatch(gameState) ? _setConcede(label === 'A' ? 0 : 1) : setPairScoreValue(label, h, par, v, pickup)),
+  });
+}
+
+// ── Conceding a hole, Scramble Match Play ────────────────────────
+// Nothing is saved until Next hole, so it can be undone or a drive picked first.
+function _askConcede() {
+  setupFlow.sheet({
+    title: 'Which pair concedes the hole?', text: 'The other pair wins it. No score is kept for this hole.',
+    buttons: [...[0, 1].map(s => ({ label: _sideName(gameState, s), run: () => _setConcede(s) })), { label: 'Cancel', quiet: true }],
+  });
+}
+function _setConcede(side) {
+  _concede = side; _giTouched = true;
+  _paintConcede();
+  _refreshHoleSummary();
+}
+function _paintConcede() {
+  const note = document.getElementById('concede-note'), on = _concede != null;
+  if (!note) return;
+  note.hidden = !on;
+  document.getElementById('btn-concede').hidden = on;
+  if (on) {
+    note.innerHTML = `<b>${_esc(_sideName(gameState, _concede))} concede this hole</b><span>${_esc(_sideName(gameState, 1 - _concede))} win it. No score is kept.</span><button type="button" class="su-link" id="btn-unconcede">Enter scores instead</button>`;
+    document.getElementById('btn-unconcede').addEventListener('click', () => { _setConcede(null); });
+  }
+  ['A', 'B'].forEach((l, s) => {
+    const el = document.getElementById(`cv-pair-${l}`), row = el.closest('.gi-card'), v = Number(el.dataset.value);
+    el.querySelector('b').textContent = on ? '–' : String(v);
+    el.querySelector('span').textContent = on ? (s === _concede ? 'Conceded' : 'Wins hole') : _netCaption(v, Number(row.dataset.par), Number(row.dataset.extra), false, false);
   });
 }
 
@@ -10085,6 +10141,7 @@ function _paintScore(el, value, isPickup, asPts) {
 
 function setPairScoreValue(label, h, par, value, isPickup) {
   const el = document.getElementById(`cv-pair-${label}`);
+  if (_concede != null) { _concede = null; _paintConcede(); }   // entering a score takes the concession back
   if (el) _paintScore(el, value, isPickup, _teamMode(gameState) === 'stableford');
 }
 
@@ -10844,10 +10901,15 @@ async function recordHole() {
     const driverA = parseInt(document.querySelector('[data-pair-driver="A"].active')?.dataset?.pi ?? '-1', 10);
     const driverB = parseInt(document.querySelector('[data-pair-driver="B"].active')?.dataset?.pi ?? '-1', 10);
     const mustDrive = h >= gameState.log.length && (fmt === 'greensomes' || (isTexas && (gameState.texasDrivesTotal != null || gameState.texasDrivesPar3 != null)));
-    if (mustDrive && (driverA < 0 || driverB < 0)) { _tell(`Choose whose drive ${_sideName(gameState, driverA < 0 ? 0 : 1)} used.`); return; }
+    if (mustDrive && _concede == null && (driverA < 0 || driverB < 0)) { _tell(`Choose whose drive ${_sideName(gameState, driverA < 0 ? 0 : 1)} used.`); return; }
+    if (isScrambleMatch(gameState) && h === gameState.log.length && h === (gameState.numHoles ?? 18) - 1) {
+      const owed = _drivesOwed(gameState, { par, grosses: [vA, vB, driverA, driverB] });
+      if (owed.length && !(await _ask('Minimum drives not met', `${_listNames(owed)}. This doesn’t change the result.`, 'Finish round', { no: 'Go back' }))) return;
+    }
     grosses = [vA, vB];
     // Always store both so one pair's choice is never read as the other's (-1 = not chosen)
     if (driverA >= 0 || driverB >= 0) grosses.push(driverA, driverB);
+    if (_concede != null) grosses = concededHole(_concede, [driverA, driverB]);
   } else if (isGroupScramble) {
     const scoreEl  = document.getElementById('cv-team');
     const gross    = parseInt(scoreEl?.dataset?.value, 10);
@@ -12093,7 +12155,7 @@ function _buildPlayerHolesHtml(gs, ent) {
   if (isTexasTeam) { title = gs.teamName ?? 'Team'; showPts = true; extraHdr = 'Driver'; }
   else if (isSide) {
     const m = ent.side === 0 ? [names[0], names[1]] : [names[2], names[3]];
-    title = m.filter(Boolean).map(shortName).join(' & ');
+    title = m.filter(Boolean).map(n => shortName(n)).join(' & ');
     showPts = _teamMode(gs) === 'stableford';
     extraHdr = 'Hole';
   } else {
@@ -12123,7 +12185,7 @@ function _buildPlayerHolesHtml(gs, ent) {
       extra_ = d ? shortName(d) : '';
     } else if (isSide) {
       const s = ent.side;
-      gross = e.grosses?.[s]; extra = e.extras?.[s] ?? 0; net = e.nets?.[s] ?? gross - extra;
+      gross = e.grosses?.[s]; extra = e.extras?.[s] ?? 0; net = e.conceded != null ? null : e.nets?.[s] ?? gross - extra;
       if (showPts) pts = (s === 0 ? e.holePtsA : e.holePtsB) ?? Math.max(0, 2 + par - net);
       const r = e.result ?? 0; const [t, c] = resTxt(r);
       extra_ = `<span style="color:${c};font-weight:800;">${t}</span>`;
@@ -12195,7 +12257,7 @@ function _buildPairPlayersHtml(gs, s) {
   const log = gs.log ?? [], names = gs.names ?? [], total = gs.numHoles ?? 18;
   const isCsm = gs.format === 'csm', totals = pairTotalsMode(gs), daytona = gs.format === 'daytona';
   const i0 = s * 2, i1 = s * 2 + 1;
-  const title = [names[i0], names[i1]].filter(Boolean).map(shortName).join(' & ');
+  const title = [names[i0], names[i1]].filter(Boolean).map(n => shortName(n)).join(' & ');
   const sgn = s === 0 ? 1 : -1;
   let won = 0, lost = 0, halved = 0, tP = 0, tB = 0, rows = '';
   const chip = (net, par) => `<span style="display:inline-block;min-width:1.5rem;padding:.1rem .3rem;border-radius:7px;background:${scoreColorForRelToPar(net - par, 99)};color:#fff;font-weight:800;">${net}</span>`;
@@ -12301,14 +12363,14 @@ function _buildGameSummaryHtml(gs) {
   if (_is2v2Scramble(gs)) {
     // 2v2 scramble: matchHandicaps = [team A allowance, team B allowance]
     [0, 1].forEach(ti => {
-      const a = mh[ti] ?? 0;
+      const a = mh[ti] ?? 0, match = isScrambleMatch(gs), own = match && gs.pairHcps ? `Pair handicap ${gs.pairHcps[ti]}, ` : '';
       html += card(`
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.3rem;">
           <span style="font-weight:800;font-size:1.1rem;color:var(--gold);">Team ${ti + 1}</span>
-          <span style="font-weight:700;font-size:0.9rem;">${a === 0 ? 'Plays off scratch' : `Receives ${a} shot${a === 1 ? '' : 's'} · ${_shotsLabel(a)}`}</span>
+          <span style="font-weight:700;font-size:0.9rem;">${own}${own && !a ? 'no shots' : a === 0 ? 'Plays off scratch' : `${own ? 'gets' : 'Receives'} ${a} shot${a === 1 ? '' : 's'}${gs.nineHoleShots ? '' : ` · ${_shotsLabel(a)}`}`}</span>
         </div>
         ${[ti * 2, ti * 2 + 1].map(i => playerLine(i, '')).join('')}`);
-      ents.push({ label: `${first(ti * 2)} & ${first(ti * 2 + 1)}`, ci: ti * 2, shots: s => strokesOnHole(a, s) });
+      ents.push({ label: `${first(ti * 2)} & ${first(ti * 2 + 1)}`, ci: ti * 2, shots: (s, i) => (match ? pairShotsOnHole(gs, ti, i) : strokesOnHole(a, s)) });
     });
   } else if (fmt === 'texas' || fmt === 'groupscramble') {
     const th = gs.teamHcp ?? 0;
@@ -12355,7 +12417,7 @@ function _buildGameSummaryHtml(gs) {
     const head = ents.map(e => `<th style="padding:0.3rem 0.35rem;font-size:0.8rem;color:${pHex(e.ci % 8)};text-align:center;">${_esc(e.label)}</th>`).join('');
     const body = Array.from({ length: nHoles }, (_, i) => {
       const cells = ents.map(e => {
-        const n = e.shots(si[i] ?? 99);
+        const n = e.shots(si[i] ?? 99, i);
         return `<td style="text-align:center;padding:0.25rem 0.35rem;">${n > 0
           ? `<span style="display:inline-block;min-width:1.5rem;padding:0.05rem 0.35rem;border-radius:6px;background:rgba(6,122,69,0.3);border:1.5px solid var(--gold);color:var(--gold);font-weight:900;">${n}</span>`
           : '<span style="color:var(--muted);">·</span>'}</td>`;
@@ -12509,7 +12571,7 @@ function scorecardColumns(state) {
           if (!entry) return { text: '' };
           const gross = entry.grosses?.[pi];
           const net   = entry.nets?.[pi] ?? gross;
-          if (gross == null) return { text: '' };
+          if (gross == null) return { text: entry.conceded === pi ? 'C' : '' };
           if (mode === 'detail') {
             const shots = gross - (entry.nets?.[pi] ?? gross);
             return { text: String(gross), relToPar: gross - entry.par,
@@ -13842,6 +13904,19 @@ async function doAbandon(shouldDelete) {
   await showHome();
 }
 
+// Drives used by each player, against the minimum if there was one
+function _renderDrivesCard(gs) {
+  const el = document.getElementById('er-drives'), { total, par3 } = _driveCounts(gs), min = _minDrives(gs), min3 = gs.texasDrivesPar3 ?? null;
+  el.innerHTML = '';
+  if (!isScrambleMatch(gs) || (min == null && min3 == null && !Object.keys(total).length)) return;
+  const owed = _drivesOwed(gs);
+  el.innerHTML = `<div class="section-label">Drives used</div><div class="su-card">${gs.names.map((_, i) => {
+    const n = total[i] ?? 0, n3 = par3[i] ?? 0, short = (min != null && n < min) || (min3 != null && n3 < min3);
+    const sub = [min != null ? `Minimum ${min}` : '', min3 != null ? `${n3} of ${min3} on par 3s` : ''].filter(Boolean).join(', ');
+    return `<div class="su-row"><span class="su-id"><b>${_esc(_firstName(gs, i))}</b>${sub ? `<small>${sub}${short ? ', not met' : ' ✓'}</small>` : ''}</span><b>${n}</b></div>`;
+  }).join('')}</div>${owed.length ? '<div class="gi-warn"><b>Minimum drives not met</b><span>This is for information. It doesn’t change the result.</span></div>' : ''}`;
+}
+
 // ================================================================
 // END ROUND SCREEN
 // ================================================================
@@ -13895,6 +13970,7 @@ async function showEndRound() {
       <div class="res-lbl"><small>${T ? (res.label === 'Tied' ? 'Level in the group' : gameOfRound(merged)?.tab === 'teams' ? 'Team total' : 'Best in the group') : res.label}${res.how ? ` ${res.how}` : ''}</small><b>${_esc(res.name)}</b></div>
       ${res.value !== '' ? `<div class="res-val"><b>${res.value}</b><small>${res.unit}</small></div>` : ''}`;
   document.getElementById('er-podium').innerHTML = _resultRowsHtml(res) + (res.note ? `<div class="tint-card"><p>${_esc(res.note)}</p></div>` : '');
+  _renderDrivesCard(merged);
   _renderPlayoffCard();
   if (merged.format === 'rowan' && rowanLevel(merged).length && !merged.playoff?.length && !merged.rowanDraw) _askPlayoff();
 
@@ -14573,7 +14649,9 @@ function mergeGroupStates(states, currentState) {
 function buildLandscapeScorecard(state, opts = {}) {
   state = toCardOrder(state);
   const fmt        = state.format;
-  const names      = state.names, short = shortNames(names);
+  // One ball per pair: a row for each pair, not each player
+  const onePair    = _isPairScored(state) && state.names.length === 4;
+  const names      = onePair ? [_sideName(state, 0), _sideName(state, 1)] : state.names, short = onePair ? names : shortNames(names);
   const log        = state.log ?? [];
   const par        = state.par ?? [];
   const si         = state.si  ?? [];
@@ -14675,7 +14753,7 @@ function buildLandscapeScorecard(state, opts = {}) {
         const p = par[i] ?? 0;
         const d = g != null ? g - p : null;
         const col = d == null ? '' : d < 0 ? 'var(--green)' : d > 1 ? 'var(--red)' : '';
-        t += `<td style="text-align:center;padding:0.4rem 0.2rem;font-weight:600;color:${col};font-size:0.88rem;">${g ?? ''}</td>`;
+        t += `<td style="text-align:center;padding:0.4rem 0.2rem;font-weight:600;color:${col};font-size:0.88rem;">${g ?? (onePair && log[i]?.conceded === row.pi ? 'C' : '')}</td>`;
       });
       // Section subtotal (gross)
       const sectionGross = holes.reduce((s, i) => s + (row.grosses[i] ?? 0), 0);
@@ -17427,7 +17505,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261224c';
+const APP_BUILD = '20261224d';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
@@ -17554,7 +17632,7 @@ function _holeEditReadGrosses(entry) {
   const mode = _holeEditMode();
   const val  = i => parseInt(document.getElementById(`edit-cv-${i}`)?.textContent ?? '0');
   if (mode === 'team')  return [val(0), entry.driverIdx ?? entry.grosses?.[1] ?? 0];
-  if (mode === 'pairs') return [val(0), val(1), ...(entry.grosses ?? []).slice(2)]; // keep recorded drivers
+  if (mode === 'pairs') return [val(0), val(1), ...(entry.grosses ?? []).slice(2, 4)]; // keep recorded drivers
   return [...gameState.names.map((_, pi) => val(pi)), ...(entry.grosses ?? []).slice(gameState.names.length)]; // keep Shamble's chosen drives
 }
 
@@ -17983,7 +18061,7 @@ const TOURN_HCP_LABELS = {
 
 // ── Hub screen ───────────────────────────────────────────────────
 
-// Tournaments made before build 20261224c still open on the screens below. New ones are in js/tournament.js.
+// Tournaments made before build 20261224d still open on the screens below. New ones are in js/tournament.js.
 async function showTournamentHub() {
   await tourneyFlow.hub();
 }

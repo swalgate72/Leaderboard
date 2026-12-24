@@ -10,8 +10,8 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261224c';
-import { roundHandicaps, handicapState, strokesOnHole, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261224c';
+} from './formats.js?v=20261224d';
+import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261224d';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -39,19 +39,21 @@ export function gameDefaults(game) {
 }
 
 // Handicaps for the choices made so far, exactly as the round will be scored.
-export function flowHandicaps(flow, from) {
+export function flowHandicaps(flow, from, holes = 18) {
   const game = gameById(flow.game);
-  return roundHandicaps({ format: game.format, mode: flow.mode, from, pct: flow.pct, method: flow.method, twoTeams: game.id === 'scramble2', gross: isGross(flow) });
+  return roundHandicaps({ format: game.format, mode: flow.mode, from, pct: flow.pct, method: flow.method, twoTeams: game.id === 'scramble2', gross: isGross(flow), holes });
 }
+const isMatchScramble = flow => flow.game === 'scramble2' && flow.mode === 'match';
 const isGross = flow => canBeGross(gameById(flow.game)) && !!flow.gross;
 
 // What the round is started with: the engine's options and the handicap fields of its state.
-export function roundPlan(flow, from) {
-  const game = gameById(flow.game), h = flowHandicaps(flow, from), pairs = isPairsGame(game), totals = flow.mode !== 'match';
+export function roundPlan(flow, from, holes = 18) {
+  const game = gameById(flow.game), h = flowHandicaps(flow, from, holes), pairs = isPairsGame(game), totals = flow.mode !== 'match';
   const options = { allowancePct: flow.pct };
   if (['betterball', 'csm'].includes(game.format)) Object.assign(options, { teamScoringMode: flow.mode, ...(totals ? { pairTotals: true } : {}) });
   else if (pairs && !isScramble(game)) options.teamScoringMode = flow.mode;
   if (isScramble(game)) Object.assign(options, { texasScoringFmt: flow.mode, ...(pairs && totals ? { scramblePairs: true } : {}) });
+  if (isMatchScramble(flow)) Object.assign(options, { pairHcps: h.units.map(u => u.hcp), relief: flow.relief, ...(h.nine ? { nineHoleShots: true } : {}) });
   if (game.id === 'skins') Object.assign(options, { skinsCarry: flow.carry, skinsLast: flow.last });
   if (game.id === 'daytona') Object.assign(options, { daytonaFlip: flow.flip, daytonaGross: flow.gross, daytonaCap: flow.cap ? DAYTONA_CAP : null });
   if (game.id === 'wolf') Object.assign(options, { wolfGross: flow.gross, wolfBlind: !!flow.blind, wolfCatchUp: from.length === 4 ? flow.catchUp : null });
@@ -62,13 +64,14 @@ export function roundPlan(flow, from) {
 
 // Shots each player or side gets on each hole played: [{ players, total, on: { 1: [holes], 2: [holes] }, none: [holes] }]
 export function shotsByHole(flow, from, si, offset = 0) {
-  const game = gameById(flow.game), h = flowHandicaps(flow, from);
+  const game = gameById(flow.game), h = flowHandicaps(flow, from, si.length);
   const full = usesFullHandicap(game.format);
   return h.units.map(u => {
     const on = {}, none = [];
     let total = 0;
+    const nine = h.nine ? spreadShots(u.shots, si) : null;
     si.forEach((s, i) => {
-      const n = full ? indivStrokesOnHole(u.hcp, s) : strokesOnHole(u.shots, s);
+      const n = nine ? nine[i] : full ? indivStrokesOnHole(u.hcp, s) : strokesOnHole(u.shots, s);
       total += n;
       if (n) (on[n] ??= []).push(offset + i + 1); else none.push(offset + i + 1);
     });
@@ -96,7 +99,7 @@ export function rulesHtml(game, settings) {
       <div class="rules-chips">${r.chips.map(c => `<span>${esc(c)}</span>`).join('')}</div></div></header>
     <div class="rules-body" tabindex="0">
       ${settings ? `<div class="su-note is-lime"><b>Your settings</b><span>${esc(settings)}</span></div>` : ''}
-      ${sec('The aim', para(r.aim))}${sec('How it works', bullets(r.how, 'ol'))}${sec('Scoring', bullets(r.scoring))}
+      ${sec('The aim', para(r.aim))}${sec('How it works', bullets(r.how, 'ol'))}${sec('Scoring', bullets(r.scoring))}${r.match ? sec('Match Play', bullets(r.match)) : ''}
       ${sec('Handicaps', para(r.handicaps))}${sec('Example', para(r.example))}${sec('Setup choices', bullets(r.choices))}
       <div class="tint-card"><b>Good to know</b><p>${esc(r.note)}</p></div>
     </div>
@@ -104,7 +107,8 @@ export function rulesHtml(game, settings) {
 }
 
 let _rulesFrom = null;
-export function openRules(game, settings) {
+// at: the heading to open the page at
+export function openRules(game, settings, at) {
   if (!game) return;
   const el = document.getElementById('rules-page');
   _rulesFrom = document.activeElement;
@@ -113,6 +117,8 @@ export function openRules(game, settings) {
   el.classList.add('open');
   el.querySelector('[data-rules-close]').addEventListener('click', closeRules);
   el.querySelector('[data-rules-close]').focus({ preventScroll: true });
+  const h = at && [...el.querySelectorAll('h3')].find(x => x.textContent === at), body = el.querySelector('.rules-body');
+  body.scrollTop = h ? h.getBoundingClientRect().top - body.getBoundingClientRect().top - 12 : 0;
 }
 export function closeRules() {
   document.getElementById('rules-page').classList.remove('open');
@@ -123,9 +129,10 @@ export function closeRules() {
 export function settingsLine({ holes, mode, pct, basis, game, carry, last, method, ...own }) {
   return [
     holes, mode ? MODE_LABELS[mode] : '',
-    ...gameChoices(game, own),
+    ...gameChoices(game, { ...own, mode }),
     pct != null && !(canBeGross(game) && own.gross) ? `${pct}% of ${basis === 'index' ? 'index' : 'course handicap'}` : '',
-    isScramble(game) && method ? `${method === 'weighted' ? 'weighted' : 'average'} team handicap` : '',
+    isScramble(game) && method ? `${method === 'weighted' ? 'weighted' : 'average'} ${isPairsGame(game) ? 'pair' : 'team'} handicap` : '',
+    isScramble(game) && own.drives ? `at least ${plural(own.drives, 'drive')} each` : '', isScramble(game) && own.drives3 ? `${own.drives3} on par 3s` : '',
     game?.id === 'skins' ? (carry === false ? 'no carry-over' : 'carry-over on') : '',
     game?.id === 'skins' && last === 'split' ? 'last hole shared' : '',
   ].filter(Boolean).join(', ');
@@ -489,14 +496,17 @@ export function createSetup(app) {
   // ── Step 3: pairs ───────────────────────────────────────────────
   function pairsPage() {
     const other = picked == null ? [] : [0, 1, 2, 3].filter(i => (i < 2) !== (picked < 2));
-    const card = s => `<div class="su-card su-pair"><b>Pair ${'AB'[s]}</b><div>${[s * 2, s * 2 + 1].map(i => `
+    // Scramble pairs play off one handicap, so show it while the pairs are being picked
+    const f = flow(), hcps = isScramble(game()) ? flowHandicaps(f, from()).units.map(u => u.hcp) : null;
+    const card = s => `<div class="su-card su-pair"><b>Pair ${'AB'[s]}</b>${hcps ? `<em>Pair handicap ${hcps[s]}</em>` : ''}<div>${[s * 2, s * 2 + 1].map(i => `
       <button type="button" data-p="${i}" class="${picked === i ? 'is-on' : ''}" aria-pressed="${picked === i}"><b>${esc(first(i))}</b><small>Handicap ${app.fmtIndex(setup.players[i].hcpIndex)}</small></button>`).join('')}</div></div>`;
     return {
       back: back('players'),
       body: `<p class="su-lead">Tap a player, then tap who they should swap with.</p>
         ${card(0)}<div class="su-vs">vs</div>${card(1)}
         ${picked != null ? `<div class="su-note is-lime"><b>${esc(first(picked))} picked</b><span>Tap ${esc(first(other[0]))} or ${esc(first(other[1]))} to swap.</span></div>` : ''}
-        <div class="su-two"><button type="button" class="su-pill" data-shuffle>Shuffle pairs</button><button type="button" class="su-pill" data-players>Change players</button></div>`,
+        <div class="su-two"><button type="button" class="su-pill" data-shuffle>Shuffle pairs</button><button type="button" class="su-pill" data-players>Change players</button></div>
+        ${hcps ? `<p class="su-lead su-gap">${f.method === 'weighted' ? '35% of the lower handicap plus 15% of the higher' : 'The average of the two'}, at ${f.pct}%${course() ? '' : ', from the index until you choose a course'}. You can change this in options.</p>` : ''}`,
       foot: foot(nextLabel('Next: course')),
       next: () => next('course'),
       wire: el => {
@@ -637,8 +647,8 @@ export function createSetup(app) {
 
   // ── Step 5: options ─────────────────────────────────────────────
   function optionsPage() {
-    const f = flow(), g = game(), h = flowHandicaps(f, from()), scr = isScramble(g);
-    const { offset, count } = app.holeRange(setup.holes), tee = course()?.tees?.[setup.teeIdx];
+    const f = flow(), g = game(), { offset, count } = app.holeRange(setup.holes), h = flowHandicaps(f, from(), count), scr = isScramble(g);
+    const tee = course()?.tees?.[setup.teeIdx];
     const size = isPairsGame(g) ? 2 : f.size, three = (tee?.par ?? []).slice(offset, offset + count).filter(p => Number(p) === 3).length;
     const drives = scr ? driveChoices(count, size) : [], drives3 = scr ? [1, 2].filter(n => n * size <= three) : [];
     const hcp = p => (f.basis === 'index' ? '–' : whole(courseHcp(p)));
@@ -649,7 +659,7 @@ export function createSetup(app) {
     return {
       back: back('course'),
       body: `
-        ${g.modes ? `${label('How do you want to score?')}${seg('mode', g.modes.map(m => [m, MODE_LABELS[m]]), f.mode)}` : ''}
+        ${g.id === 'scramble2' ? `${label('How do you want to score?')}${modeCards(f)}` : g.modes ? `${label('How do you want to score?')}${seg('mode', g.modes.map(m => [m, MODE_LABELS[m]]), f.mode)}` : ''}
         ${g.id === 'skins' ? `${label('Tied holes')}${toggle('carry', 'Carry-over', f.carry ? 'A tied skin is added to the next hole' : 'A tied hole awards no skin', f.carry)}
           ${label('If the last hole is tied')}${seg('last', [['none', 'Nobody wins'], ['split', 'Share the skins']], f.last)}` : ''}
         ${g.id === 'daytona' ? `<div class="su-card">
@@ -681,11 +691,14 @@ export function createSetup(app) {
         ${h.team ? `<table class="su-table su-table2"><thead><tr><th>${isPairsGame(g) ? 'Pair' : 'Team'}</th><th>Allow</th><th>Playing</th><th>Shots</th></tr></thead><tbody>
           ${h.units.map((u, k) => `<tr><th>${esc(u.players.length > 2 ? 'Everyone' : who(u))}</th><td>${f.pct}%</td><td>${u.hcp}</td><td><b>${here[k].total}</b></td></tr>`).join('')}</tbody></table>` : ''}</div>
         <p class="su-lead">${esc(handicapNote(g, f, h, low.map(who)))}</p>`}
+        ${isMatchScramble(f) ? `${label('Drop from the chosen ball, within')}${seg('relief', Object.entries(RELIEF), f.relief)}
+        <p class="su-lead su-gap">Always no nearer the hole.</p>` : ''}
         ${isShamble(g) ? `${label('Drop from the chosen drive, within')}${seg('relief', Object.entries(RELIEF), f.relief)}
         <p class="su-lead su-gap">Always no nearer the hole.${f.minDrives != null ? ' The app shows how many drives each player still needs.' : ''}</p>` : ''}`,
       foot: foot(nextLabel('Next: review')),
       next: () => next('review'),
       wire: el => {
+        on(el, '[data-mode-info]', b => openRules(g, mySettings(), b.dataset.modeInfo === 'match' ? 'Match Play' : 'Scoring'));
         on(el, '[data-toggle]', b => {
           const k = b.dataset.toggle;
           if (k === 'minDrives') f.minDrives = f.minDrives == null ? usualDrives(count, size) : null; else f[k] = !f[k];
@@ -702,34 +715,44 @@ export function createSetup(app) {
       },
     };
   }
+  // Scramble 2 vs 2: a card for each way to score, with its own i button
+  const MODE_LINES = { stableford: 'Points on every hole, most points wins', stroke: 'Lowest net total wins', match: 'Hole by hole, pair against pair' };
+  const modeCards = f => `<div data-seg="mode">${game().modes.map(m => `<div class="su-mode${m === f.mode ? ' active' : ''}">
+    <button type="button" data-v="${m}" aria-pressed="${m === f.mode}"><b>${MODE_LABELS[m]}</b><small>${MODE_LINES[m]}</small></button>
+    <button type="button" class="info-btn" data-mode-info="${m}" aria-label="${MODE_LABELS[m]} rules">i</button></div>`).join('')}</div>`;
   function handicapNote(g, f, h, low) {
-    const nine = setup.holes === 18 ? '' : ' Handicaps are for 18 holes. Shots are the ones that fall on the 9 you are playing.';
+    const nine = setup.holes === 18 ? '' : h.nine ? ' Over 9 holes the difference is halved, with a half rounded up, and the shots fall on the hardest of those 9.' : ' Handicaps are for 18 holes. Shots are the ones that fall on the 9 you are playing.';
     const team = isPairsGame(g) ? 'pair' : 'team';
     const how = !h.team ? '' : g.id === 'foursomes' ? 'Half of the two handicaps added together. ' : g.id === 'greensomes' ? '60% of the lower handicap plus 40% of the higher. '
       : f.method === 'average' ? `The average of the ${team}’s handicaps, rounded up. `
       : `${{ 2: '35% and 15%', 3: '30%, 20% and 10%', 4: '25%, 20%, 15% and 10%' }[isPairsGame(g) ? 2 : f.size]}, lowest handicap first, rounded up. `;
+    if (isMatchScramble(f)) return `${how}Net scores decide each hole. ${low.length === h.units.length ? 'The pairs are level, so nobody gets a shot.' : `The pair with the higher handicap gets the difference as shots.${nine}`}`;
     if (!h.relative) return `${how}${h.team ? `The ${team} gets` : setup.players.length > 1 ? 'Everyone gets' : 'You get'} ${h.team ? 'its' : 'their'} full playing handicap.`.replace('You get their', 'You get your') + nine;
     if (low.length === h.units.length) return `${how}Handicaps are level, so nobody gets a shot.`;
     return `${how}Shots are worked out from ${list(low)}, who ${low.length > 1 || h.team ? 'have' : 'has'} the lowest handicap.${nine}`;
   }
   function wireSeg(el, handlers) {
-    el.querySelectorAll('[data-seg]').forEach(s => on(s, 'button', b => handlers[s.dataset.seg]?.(b.dataset.v)));
+    el.querySelectorAll('[data-seg]').forEach(s => on(s, '[data-v]', b => handlers[s.dataset.seg]?.(b.dataset.v)));
   }
 
   // ── Step 6: review ──────────────────────────────────────────────
   function reviewPage() {
     const f = flow(), g = game(), c = course(), tee = c?.tees?.[setup.teeIdx], pairs = isPairsGame(g);
     const { offset, count } = app.holeRange(setup.holes);
-    const wrong = cardProblem(tee, offset, count), h = flowHandicaps(f, from());
+    const wrong = cardProblem(tee, offset, count), h = flowHandicaps(f, from(), count), match = isMatchScramble(f), low = Math.min(...h.units.map(u => u.hcp));
     const units = shotsByHole(f, from(), tee.si.slice(offset, offset + count), offset);
+    const playing = u => {
+      if (match) return `<p>Pair handicap ${u.hcp}${u.hcp > low ? `, a difference of ${u.hcp - low}${h.nine ? `, halved for 9 holes${(u.hcp - low) % 2 ? ' and rounded up' : ''}` : ''}` : ''}</p>`;
+      return count < 18 ? `<p>Playing handicap ${u.hcp}${h.relative ? `, ${u.shots} more than the lowest` : ''}, over 18 holes</p>` : '';
+    };
     const row = (k, v, to) => `<div class="su-row"><span class="su-id"><small>${k}</small><b>${v}</b></span><button type="button" class="su-pill" data-edit="${to}" aria-label="Edit ${k.toLowerCase()}">Edit</button></div>`;
     const teeNames = [...new Set(setup.players.map(p => c.tees[teeOf(p)]?.name))];
     const teeTxt = teeNames.length > 1 ? setup.players.map((p, i) => `${esc(first(i))} ${esc(c.tees[teeOf(p)]?.name)}`).join(', ') : `${esc(teeNames[0])} tees`;
     const wolf = isWolf(), last = catchUpHoles();
     const extra = [
-      ...(wolf ? [] : gameChoices(g, f)),
+      ...(wolf || match ? [] : gameChoices(g, f)),
       isScramble(g) ? `${f.method === 'weighted' ? 'Weighted' : 'Average'} ${pairs ? 'pair' : 'team'} handicap` : '',
-      isScramble(g) && f.drives ? `at least ${plural(f.drives, 'tee shot')} each` : '', isScramble(g) && f.drives3 ? `${f.drives3} on par 3s` : '',
+      isScramble(g) && f.drives ? `at least ${plural(f.drives, 'tee shot')} each` : '', isScramble(g) && f.drives3 ? `${f.drives3} on par 3s` : '', ...(match ? gameChoices(g, f) : []),
       g.id === 'skins' ? (f.carry ? 'Carry-over on' : 'No carry-over') : '', g.id === 'skins' ? (f.last === 'split' ? 'last hole shared if tied' : 'last hole not shared') : '',
     ].filter(Boolean).join(', ');
     const shots = u => {
@@ -750,8 +773,8 @@ export function createSetup(app) {
         ${wrong ? warning(wrong) : ''}
         ${isGross(f) ? '' : `${label('Shots by hole')}
         <div class="su-card su-shots"><small>Actual hole numbers, not stroke index</small>
-          ${units.map(u => `<div><div class="su-shots-top"><b>${esc(u.players.length > 2 ? 'Everyone' : list(u.players.map(first)))}</b><b>${plural(u.total, 'shot')}</b></div>${count < 18 ? `<p>Playing handicap ${u.hcp}${h.relative ? `, ${u.shots} more than the lowest` : ''}, over 18 holes</p>` : ''}${shots(u)}</div>`).join('')}</div>`}`,
-      foot: foot(starting ? 'Starting…' : 'Start round', '', wolf ? 'The Wolf order locks when you start' : ''),
+          ${units.map(u => `<div><div class="su-shots-top"><b>${esc(u.players.length > 2 ? 'Everyone' : list(u.players.map(first)))}</b><b>${plural(u.total, 'shot')}</b></div>${playing(u)}${shots(u)}</div>`).join('')}</div>`}`,
+      foot: foot(starting ? 'Starting…' : startLabel(), '', wolf ? 'The Wolf order locks when you start' : ''),
       next: start,
       wire: el => {
         on(el, '[data-edit]', b => {
@@ -764,6 +787,7 @@ export function createSetup(app) {
       },
     };
   }
+  const startLabel = () => (isMatchScramble(flow()) ? 'Start match' : 'Start round');
   async function start() {
     if (starting) return;
     starting = true;
@@ -772,10 +796,10 @@ export function createSetup(app) {
     try {
       mirror();
       setup.players.forEach((p, i) => { p.courseHandicap = whole(courseHcp(p)); p.gameHandicap = whole(from()[i]); p.hcpSource = flow().basis; });
-      await app.start(roundPlan(flow(), from()));
+      await app.start(roundPlan(flow(), from(), app.holeRange(setup.holes).count));
     } finally {
       starting = false;
-      if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Start round'; }
+      if (btn.isConnected) { btn.disabled = false; btn.textContent = startLabel(); }
     }
   }
 
