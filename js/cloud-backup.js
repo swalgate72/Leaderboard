@@ -17,7 +17,7 @@
 // app's single local.js instance.
 // ================================================================
 
-import { cloudIdentity, getBackupMeta, putBackup, downloadBackup } from './cloud.js?v=20261225b';
+import { cloudIdentity, getBackupMeta, putBackup, downloadBackup } from './cloud.js?v=20261225c';
 
 const STATE_KEY     = 'lb-cloud-backup';
 const DEBOUNCE_MS   = 15 * 1000;       // wait after the last change

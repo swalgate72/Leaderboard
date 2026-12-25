@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261225b';
+window.APP_BUILD = '20261225c';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261225b';
+} from '../provider.js?v=20261225c';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261225b';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261225b';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261225c';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261225c';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,13 +72,13 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261225b';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261225b';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261225b';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261225b';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261225b';
-import { scanQr } from './scan.js?v=20261225b';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261225b';
+} from '../scoring.js?v=20261225c';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261225c';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261225c';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261225c';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261225c';
+import { scanQr } from './scan.js?v=20261225c';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261225c';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -87,12 +87,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261225b';
+} from './cloud.js?v=20261225c';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261225b';
+} from './cloud-backup.js?v=20261225c';
 
 
 // ================================================================
@@ -15550,7 +15550,7 @@ document.getElementById('prof-all-courses-btn')?.addEventListener('click', () =>
 function _openMyCourses() {
   _renderMyCourses();
   document.getElementById('modal-all-courses')?.classList.add('open');
-  _syncCourses();
+  _syncCourses({ force: true });   // someone waiting for a requested course looks here
 }
 // Provisional courses first, then the player's own, then the library's
 function _renderMyCourses() {
@@ -17453,7 +17453,7 @@ function openCourseRequest(name = '') {
         return;
       }
       const next = signedIn ? `When we have a card, it will appear in My courses for you to check, and you can play it straight away.${mail}` : `It will appear in your course list once we have validated it.${mail}`;
-      showDone(...(d.result === 'requested' ? ['Already on the list', `Someone has asked for this course and we’re working on it. ${next}`] : ['Thanks', `We’ll look for its card. ${next}`]), [['Done', 'btn-primary', close]]);
+      showDone(...(d.result === 'requested' ? ['Already on the list', `Someone has asked for this course and we’re working on it. ${next}`] : ['Thanks', `We’ll look for its card. Course setup should take 5 to 15 minutes. ${next}`]), [['Done', 'btn-primary', close]]);
     } catch (e) {
       showForm();
       status.textContent = e.code === 'not_found' || e.code === 'unauthorised' || e.status >= 500
@@ -17733,7 +17733,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261225b';
+const APP_BUILD = '20261225c';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
