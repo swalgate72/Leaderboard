@@ -4480,6 +4480,8 @@ button.history-card { width: 100%; color: inherit; font-family: inherit; text-al
 .su-note + .su-card { margin-top: 11px; }
 .crq-foot { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 2px 0; border-top: 1px solid var(--border); font-size: 14px; font-weight: 700; color: var(--text-muted); }
 .crq-hint { margin: 6px 2px 14px; font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+#crq-email-note { margin-bottom: 0; font-weight: 600; }
+#crq-email-note:empty { display: none; }
 .crq-blank { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .prov-tag { display: inline-block; width: fit-content; max-width: 100%; margin-top: 5px; padding: 4px 9px; border-radius: 999px; background: #ffe9cd; color: #6b3403; font: 800 11.5px/1.25 var(--font-ui); font-style: normal; }
 #game-prov { font-size: 10px; border-radius: 12px; white-space: nowrap; }

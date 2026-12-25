@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261224f';
+window.APP_BUILD = '20261225a';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261224f';
+} from '../provider.js?v=20261225a';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261224f';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261224f';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261225a';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261225a';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,12 +72,12 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261224f';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261224f';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261224f';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261224f';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261224f';
-import { scanQr } from './scan.js?v=20261224f';
+} from '../scoring.js?v=20261225a';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261225a';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261225a';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261225a';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261225a';
+import { scanQr } from './scan.js?v=20261225a';
 import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261021a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
@@ -87,12 +87,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261224f';
+} from './cloud.js?v=20261225a';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261224f';
+} from './cloud-backup.js?v=20261225a';
 
 
 // ================================================================
@@ -1912,6 +1912,7 @@ function openCloudRestore({ needCode, code: prefill = null, autoRedeem = false }
     emailBlock.style.display = h.email ? '' : 'none';
   }).catch(() => {});
   const emailInput = document.getElementById('cr-email');
+  let codeSentTo = '';
   document.getElementById('btn-cr-email').onclick = async () => {
     const email = emailInput.value.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { _crStatus('Please enter your recovery email address.'); return; }
@@ -1920,6 +1921,7 @@ function openCloudRestore({ needCode, code: prefill = null, autoRedeem = false }
     _crStatus('Sending…');
     try {
       await startEmailRecovery(email);
+      codeSentTo = email;
       // Same words whether or not the address is registered.
       _crStatus('If that email is set up for recovery, a code is on its way. It works once, for 15 minutes. Type it below.');
       input.focus();
@@ -1943,6 +1945,7 @@ function openCloudRestore({ needCode, code: prefill = null, autoRedeem = false }
         _setRecoveryInfo({ createdAt: d.recoveryCode.createdAt });
       } else if (kind === 'email') {
         await redeemEmailRecovery(code);
+        if (codeSentTo) _rememberMyEmail(codeSentTo);
       } else {
         await redeemTransferCode(code);
       }
@@ -2068,6 +2071,23 @@ function _showRecoveryPrompt(modal) {
 }
 
 // ── Recovery email ───────────────────────────────────────────────
+// The cloud keeps only a fingerprint and a masked hint of the recovery address, so the address itself is
+// remembered here, on this phone, to fill in forms. It is not backed up, and is used only while it fits the hint.
+const MY_EMAIL_KEY = 'lb-my-recovery-email';
+const _emailHint = e => {
+  const [, user, host, tld] = e.trim().toLowerCase().match(/^([^@]+)@(.+)(\.[^.]+)$/) ?? [];
+  return user ? `${user[0]}•••@${host[0]}•••${tld}` : '';
+};
+function _rememberMyEmail(email) {
+  try { email ? localStorage.setItem(MY_EMAIL_KEY, email.trim()) : localStorage.removeItem(MY_EMAIL_KEY); } catch {}
+}
+const _isMyEmail = email => !!email && _emailHint(email) === _cloudMeInfo().email?.hint;
+function _myRecoveryEmail() {
+  let email = '';
+  try { email = localStorage.getItem(MY_EMAIL_KEY) ?? ''; } catch {}
+  return _isMyEmail(email) ? email : '';
+}
+
 function openRecoveryEmailSheet() {
   const modal = document.getElementById('modal-recovery-email');
   if (!modal) return;
@@ -2089,6 +2109,7 @@ function openRecoveryEmailSheet() {
     try {
       if (!cloudIdentity()) await _cloudStartup();
       const d = await addRecoveryEmail(email);
+      _rememberMyEmail(email);
       status.textContent = `Check your inbox (${d.hint}) and tap the link within 24 hours. It's only used after you confirm.`;
       input.value = '';
     } catch (e) {
@@ -2099,6 +2120,7 @@ function openRecoveryEmailSheet() {
     if (!(await _ask('Remove your recovery email?', 'You can still recover with a recovery code.', 'Remove it', { danger: true }))) return;
     try {
       await removeRecoveryEmail();
+      _rememberMyEmail(null);
       _setCloudMeInfo({ ..._cloudMeInfo(), email: null });
       _renderBackupCard();
       close();
@@ -2240,6 +2262,7 @@ document.getElementById('btn-pv-delete-account')?.addEventListener('click', asyn
     clearBackupState();
     _setRecoveryInfo(null);
     _setCloudMeInfo(null);
+    _rememberMyEmail(null);
     try { localStorage.setItem(CLOUD_OFF_KEY, '1'); } catch {}
     _renderBackupCard();
     if (await _ask('Your cloud account is deleted', 'Also erase everything on this phone (profile, rounds, courses)? Or keep using Leaderboard here without cloud backup.', 'Erase this phone', { danger: true, no: 'Keep my data here' })) {
@@ -17410,6 +17433,7 @@ function openCourseRequest(name = '') {
         tees: v('crq-tees'), requesterName: v('crq-who'), email: v('crq-email'), leaveBlank: v('crq-blank'), different,
       });
       status.textContent = '';
+      if (_isMyEmail(v('crq-email'))) _rememberMyEmail(v('crq-email'));
       if (d.result === 'available') {
         showDone('We already have it', `${d.course.name}${d.course.location ? `, ${d.course.location}` : ''} is in the course library.`, [
           ['Show it in the library', 'btn-primary', () => { close(); _syncCourses({ force: true }); openExploreLibrary(d.course.name); }],
@@ -17437,6 +17461,19 @@ function openCourseRequest(name = '') {
   for (const id of ['crq-location', 'crq-tees', 'crq-notes', 'crq-email', 'crq-blank']) el(id).value = '';
   el('crq-name').value = name;
   el('crq-who').value = _myDisplayName() ?? '';
+  // Starts as the recovery email. The player can change or clear it, and then it is left alone.
+  const email = el('crq-email'), emailNote = el('crq-email-note');
+  let touched = false;
+  const fillEmail = () => {
+    if (touched) return;
+    const mine = _myRecoveryEmail(), hint = _cloudMeInfo().email?.hint;
+    email.value = mine;
+    emailNote.textContent = mine ? 'This is your recovery email. You can change it or clear it.'
+      : hint ? `To use your recovery email (${hint}), type it once and this phone will remember it.` : '';
+  };
+  email.oninput = () => { touched = true; };
+  fillEmail();
+  _refreshCloudProfileInfo().then(me => { if (me) fillEmail(); });
   el('btn-crq-close').onclick = close;
   form.onsubmit = e => { e.preventDefault(); submit(); };
   modal.classList.add('open');
@@ -17691,7 +17728,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261224f';
+const APP_BUILD = '20261225a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
