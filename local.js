@@ -15,8 +15,8 @@
 
 import { players as playersStore, courses as coursesStore,
          rounds as roundsStore, settings as settingsStore,
-         competitions as competitionsStore, tournaments as tournamentsStore } from './db.js?v=20261225b';
-import { planCourses, courseMark } from './js/course-sync.js?v=20261225b';
+         competitions as competitionsStore, tournaments as tournamentsStore } from './db.js?v=20261225c';
+import { planCourses, courseMark } from './js/course-sync.js?v=20261225c';
 
 // ── Local owner ID ───────────────────────────────────────────────
 // A stable UUID generated once on first run and persisted in settings.
