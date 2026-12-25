@@ -201,7 +201,13 @@
                  border-radius: var(--radius); color: var(--text); font-family: monospace; font-size: 0.8rem;
                  padding: 0.6rem 0.75rem; resize: vertical; margin-bottom: 0.6rem; }
   #course-json:focus { outline: none; border-color: var(--gold); }
-  #submit-msg { font-size: 0.85rem; min-height: 1.2em; margin-top: 0.4rem; }
+  #json-format { font-size: 0.82rem; margin-bottom: 0.7rem; }
+  #json-format summary { cursor: pointer; font-weight: 700; padding: 0.3rem 0; }
+  #json-format pre { overflow-x: auto; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.6rem 0.75rem; }
+  #json-format table { width: 100%; border-collapse: collapse; margin: 0.6rem 0; }
+  #json-format th, #json-format td { text-align: left; vertical-align: top; padding: 0.3rem 0.6rem; white-space: normal; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+  #json-format p { color: var(--muted); margin-top: 0.4rem; }
+  #submit-msg { white-space: pre-line; font-size: 0.85rem; min-height: 1.2em; margin-top: 0.4rem; }
 </style>
 </head>
 <body>
@@ -254,7 +260,46 @@
       <div id="submit-body">
         <p style="font-size:0.82rem;color:var(--muted);margin-bottom:0.6rem;">
           Paste the JSON object (just the object, not the fetch call) and hit Submit. It will be added as pending for review.
+          For a course a player has requested, an assistant should save the card to the request instead (last line below).
         </p>
+        <details id="json-format">
+          <summary>JSON format, with every key</summary>
+          <pre id="json-example">{
+  "name": "Example Golf Club",
+  "location": "Village",
+  "town": "Town",
+  "country": "England",
+  "tees": [
+    {
+      "name": "White (Men)",
+      "color": "white",
+      "gender": "male",
+      "courseRating": 70.5,
+      "slopeRating": 128,
+      "par":   [4,4,3,5,4,4,3,4,5,4,4,3,5,4,4,3,4,4],
+      "si":    [7,3,15,11,1,9,17,5,13,8,2,16,12,4,10,18,6,14],
+      "yards": [380,410,165,510,430,395,150,405,495,375,420,180,520,415,385,160,400,390]
+    }
+  ]
+}</pre>
+          <table>
+            <tr><th>Key</th><th>Needed?</th><th>Value</th></tr>
+            <tr><td>name</td><td>Yes</td><td>The course’s name</td></tr>
+            <tr><td>location, town, country</td><td>No</td><td>Text</td></tr>
+            <tr><td>tees</td><td>Yes</td><td>1 to 16 tees, longest first. Every tee has the same number of holes</td></tr>
+            <tr><td>tees[].name</td><td>Yes</td><td>Each different. Men’s and women’s ratings are two tees: “Red (Men)” and “Red (Women)”</td></tr>
+            <tr><td>tees[].par</td><td>Yes</td><td>18 numbers in hole order, or 9. Each 3 to 6</td></tr>
+            <tr><td>tees[].si</td><td>Yes</td><td>Stroke index for each hole, as many as par. No number twice, 1 to 18</td></tr>
+            <tr><td>tees[].yards</td><td>No</td><td>Yards for each hole, as many as par, not one total. null for a hole you can’t confirm</td></tr>
+            <tr><td>tees[].courseRating</td><td>No</td><td>A number such as 70.5, or null</td></tr>
+            <tr><td>tees[].slopeRating</td><td>No</td><td>A number from 55 to 155, or null</td></tr>
+            <tr><td>tees[].color</td><td>No</td><td>white, yellow, red, blue, black, green, gold, silver, orange or purple. Taken from the tee’s name if left out</td></tr>
+            <tr><td>tees[].gender</td><td>No</td><td>male or female</td></tr>
+          </table>
+          <p>Numbers are plain numbers, not text in quotes. Without a course rating and slope, the app can’t work out a course handicap.</p>
+          <p>For a requested course, send <code>{"course": { … }, "sourceNotes": "…"}</code> with the same object to
+            <code>POST /api/course-requests/&lt;id&gt;/course</code>. It becomes provisional for the player who asked.</p>
+        </details>
         <textarea id="course-json" placeholder='{"name":"…","town":"…","country":"…","tees":[…]}'></textarea>
         <div style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap;">
           <button class="btn btn-primary" onclick="submitCourseJson()">Submit course</button>
@@ -332,6 +377,29 @@ function toggleSubmitPanel() {
   body.classList.toggle('open');
 }
 
+// The mistakes that would stop the app playing a card, in words
+const TEE_KEY_SLIPS = { slope: 'slopeRating', sr: 'slopeRating', slope_rating: 'slopeRating', rating: 'courseRating', cr: 'courseRating', course_rating: 'courseRating', strokeIndex: 'si', stroke_index: 'si', yardage: 'yards', yardages: 'yards', colour: 'color' };
+function cardProblems(c) {
+  const out = [], tees = Array.isArray(c?.tees) ? c.tees : [], names = new Set();
+  if (typeof c?.name !== 'string' || !c.name.trim()) out.push('name is missing');
+  if (!tees.length) out.push('tees must be a list with at least one tee');
+  const holes = tees[0]?.par?.length;
+  tees.forEach((t, i) => {
+    const at = `tee ${i + 1}${t?.name ? ` (${t.name})` : ''}: `, list = (a, ok) => Array.isArray(a) && a.length === holes && a.every(ok);
+    const within = (lo, hi) => v => Number.isInteger(v) && v >= lo && v <= hi, rating = (v, lo, hi) => v == null || (typeof v === 'number' && v >= lo && v <= hi);
+    const name = String(t?.name ?? '').trim().toLowerCase();
+    if (!name) out.push(at + 'name is missing'); else if (names.has(name)) out.push(at + 'another tee has the same name');
+    names.add(name);
+    for (const [k, right] of Object.entries(TEE_KEY_SLIPS)) if (t?.[k] !== undefined && t[right] === undefined) out.push(at + `use ${right}, not ${k}`);
+    if ((holes !== 9 && holes !== 18) || !list(t?.par, within(3, 6))) out.push(at + 'par must be 18 (or 9) whole numbers from 3 to 6, the same number of holes on every tee');
+    if (!list(t?.si, within(1, 18)) || new Set(t.si).size !== holes) out.push(at + 'si must be one different number from 1 to 18 for each hole');
+    if (t?.yards != null && !list(t.yards, v => v === null || within(40, 750)(v))) out.push(at + 'yards must be one number from 40 to 750, or null, for each hole');
+    if (!rating(t?.courseRating, 25, 90)) out.push(at + 'courseRating must be a number, or null');
+    if (!rating(t?.slopeRating, 55, 155)) out.push(at + 'slopeRating must be a number from 55 to 155, or null');
+  });
+  return out;
+}
+
 async function submitCourseJson() {
   const raw = document.getElementById('course-json').value.trim();
   const msg = document.getElementById('submit-msg');
@@ -340,6 +408,9 @@ async function submitCourseJson() {
   let data;
   try { data = JSON.parse(raw); }
   catch (e) { msg.style.color = 'var(--red)'; msg.textContent = 'Invalid JSON: ' + e.message; return; }
+
+  const problems = cardProblems(data);
+  if (problems.length) { msg.style.color = 'var(--red)'; msg.textContent = 'Not sent. Please fix:\n' + problems.join('\n'); return; }
 
   // Auto-assign colour from tee name — match first word, ignoring "(Men)"/"(Women)" suffix
   const PALETTE_KEYS = new Set(['white','yellow','red','blue','black','green','gold','silver','orange','purple']);

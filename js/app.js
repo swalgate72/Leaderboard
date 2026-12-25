@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261225c';
+window.APP_BUILD = '20261225d';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261225c';
+} from '../provider.js?v=20261225d';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261225c';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261225c';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261225d';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261225d';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,13 +72,13 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261225c';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261225c';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261225c';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261225c';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261225c';
-import { scanQr } from './scan.js?v=20261225c';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261225c';
+} from '../scoring.js?v=20261225d';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261225d';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261225d';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261225d';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261225d';
+import { scanQr } from './scan.js?v=20261225d';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261225d';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -87,12 +87,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261225c';
+} from './cloud.js?v=20261225d';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261225c';
+} from './cloud-backup.js?v=20261225d';
 
 
 // ================================================================
@@ -17332,6 +17332,10 @@ function _promptShareToLibrary(courseId) {
 const COURSE_REV_KEY = 'lb-course-rev';
 const _catalogueMark = () => allCourses.filter(c => c.catalogue).map(c => `${c.sharedId}.${c.version}`).sort().join();
 let _coursesAt = 0, _coursesBusy = null;
+// While a requested course is on its way (three hours at most), look for it every minute instead of every ten
+const COURSE_ASKED_KEY = 'lb-course-asked';
+const _awaitingCourse = () => { try { return Date.now() - Number(localStorage.getItem(COURSE_ASKED_KEY) ?? 0) < 3 * 3600000; } catch { return false; } };
+setInterval(() => { if (!document.hidden && _awaitingCourse()) _syncCourses(); }, 60000);
 
 // The whole library, or null when nothing has changed. Throws when it can't be fetched.
 async function _fetchLibrary() {
@@ -17360,7 +17364,7 @@ async function _fetchLibrary() {
 /** Fetch what has changed, at most every ten minutes unless forced. Never blocks or interrupts anything. */
 function _syncCourses({ force = false } = {}) {
   if (_coursesBusy) return force ? _coursesBusy.then(() => _syncCourses({ force })) : _coursesBusy;
-  if (!currentUser || !navigator.onLine || (!force && Date.now() - _coursesAt < 600000)) return Promise.resolve();
+  if (!currentUser || !navigator.onLine || (!force && Date.now() - _coursesAt < (_awaitingCourse() ? 45000 : 600000))) return Promise.resolve();
   _coursesBusy = (async () => {
     const [lib, mine] = await Promise.all([
       _fetchLibrary().catch(e => { console.warn('[courses]', e.message); return null; }),
@@ -17370,8 +17374,15 @@ function _syncCourses({ force = false } = {}) {
     if (!lib?.courses && !mine) return;
     const done = await coursesSync({ library: lib?.courses ?? null, mine });
     if (done.changed) {
+      const had = new Set(allCourses.map(c => c.sharedId));
       allCourses = await coursesLoadAll();
       _followCourses(done);
+      const ready = allCourses.find(c => c.provisional && c.mine && !c.checked && !had.has(c.sharedId));
+      if (ready && _awaitingCourse()) {
+        try { localStorage.removeItem(COURSE_ASKED_KEY); } catch {}
+        _toast(`${ready.name} is ready to play.`, { label: 'Check the card', run: () => openCourseCheck(allCourses.find(c => c.id === ready.id) ?? ready) });
+      }
+      if (done.corrected.length) _toast(`${done.corrected.join(' and ')} ${done.corrected.length > 1 ? 'have' : 'has'} been corrected. Rounds you’ve started keep the card they had.`, { label: 'OK', run() {} });
     }
     if (lib?.rev) try { localStorage.setItem(COURSE_REV_KEY, JSON.stringify({ rev: lib.rev, mark: _catalogueMark() })); } catch {}
   })().catch(e => console.warn('[courses]', e)).finally(() => { _coursesBusy = null; });
@@ -17446,6 +17457,7 @@ function openCourseRequest(name = '') {
         ]);
         return;
       }
+      if (cloudIdentity() && !d.ready) try { localStorage.setItem(COURSE_ASKED_KEY, String(Date.now())); } catch {}
       const signedIn = !!cloudIdentity(), mail = d.willEmail ? ' We’ll email you too.' : '';
       if (d.ready) {
         await _syncCourses({ force: true });
@@ -17733,7 +17745,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261225c';
+const APP_BUILD = '20261225d';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)

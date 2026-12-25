@@ -80,6 +80,10 @@ assert.equal(run(held, { library: [lib('c_z', 'Hidden', [rated('White')])] }).af
 // A copy that came with a game goes after 30 days
 const game = { ...chip, id: 'g', sharedId: 'c_g', mine: undefined, viaGame: 'ABC123' };
 assert.deepEqual(planCourses({ local: [game], now: Date.parse(game.createdAt) + 29 * 864e5 }).del, []); assert.deepEqual(planCourses({ local: [game], now: Date.parse(game.createdAt) + 31 * 864e5 }).del, ['g']);
+// A new version of a course this player asked for is worth telling them about, before and after approval
+const v2 = [lib('c_p', 'Hidden', [rated('White')], { version: 2 })].map(c => ({ ...c, version: 2 })), okd = run(held, { library: [lib('c_p', 'Hidden', [rated('White')])], mine: [prov({ status: 'approved' })] });
+assert.deepEqual(okd.corrected, []); assert.deepEqual(run(okd.after, { library: v2, mine: [prov({ status: 'approved' })] }).corrected, ['Hidden']);
+assert.deepEqual(run(okd.after, { library: v2, mine: [] }).corrected, []); assert.deepEqual(run(held, { mine: [prov({ version: 2 })] }).corrected, ['Hidden']);
 // A snapshot shares nothing with the course it came from
 const snap = cardOf(chip, chip.tees); chip.tees[0].par[0] = 5; assert.equal(snap.tees[0].par[0], 4);
 console.log('course sync tests passed');

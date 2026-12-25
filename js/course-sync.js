@@ -62,7 +62,8 @@ const untouched = (c, lib, seed) => c.catalogue || c.provisional || c.mark === c
  * mine:    [{ id, status, version, course, checked, replacedBy }] this player asked for, or null
  * seeds:   the courses the app ships with
  * home:    the player's home course; used: every id that friends or the player call home
- * Returns { put, del, moved: { oldId: newId }, was: { id: [tee names before] } }.
+ * Returns { put, del, moved: { oldId: newId }, was: { id: [tee names before] }, corrected: [names] }.
+ * corrected: courses this player asked for whose card has a new version since the phone last looked.
  */
 export function planCourses({ local, library = null, mine = null, seeds = [], home = null, used = new Set(), now = Date.now() }) {
   const all = new Map(local.map(c => [c.id, c])), start = new Map(all), moved = {};
@@ -113,8 +114,10 @@ export function planCourses({ local, library = null, mine = null, seeds = [], ho
   }
 
   const put = [...all.values()].filter(c => !equal(c, start.get(c.id)));
+  const asked = new Set((mine ?? []).flatMap(m => [m.id, m.replacedBy]));
+  const newer = c => { const old = start.get(c.id); return old?.sharedId === c.sharedId && asked.has(c.sharedId) && c.version > (old.version ?? 1); };
   return {
-    put, del: [...start.keys()].filter(id => !all.has(id)), moved,
+    corrected: put.filter(newer).map(c => c.name), put, del: [...start.keys()].filter(id => !all.has(id)), moved,
     was: Object.fromEntries([...put.filter(c => start.has(c.id)).map(c => [c.id, start.get(c.id)]), ...Object.keys(moved).map(id => [id, start.get(id)])].map(([id, c]) => [id, (c.tees ?? []).map(t => t.name)])),
   };
 }
