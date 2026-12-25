@@ -180,6 +180,9 @@
   .req-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; margin-top: 0.6rem; }
   .req-actions select { max-width: 100%; padding: 0.35rem 0.5rem; background: var(--bg); color: var(--text);
                         border: 1px solid var(--border); border-radius: var(--radius); font-size: 0.82rem; }
+  .req-report { margin-top: 0.45rem; padding: 0.5rem 0.65rem; border-left: 3px solid var(--amber); background: rgba(246,173,85,0.08); border-radius: 4px; font-size: 0.86rem; line-height: 1.45; }
+  .req-report img { display: block; max-width: 100%; margin-top: 0.5rem; border-radius: 6px; }
+  .was { color: var(--amber); font-size: 0.8em; font-weight: 700; }
   #requests-msg { font-size: 0.85rem; margin: 0.4rem 0; }
 
   /* ── Submit JSON panel ── */
@@ -288,13 +291,15 @@
     </div>
 
     <div id="approve-bar" class="approve-bar" style="display:none;">
-      <p>⚠️ This course is <strong>pending approval</strong>. Review the details below then approve or discard.</p>
+      <p id="approve-text"></p>
       <button class="btn btn-approve" onclick="approveCourse()">✅ Approve &amp; Edit</button>
-      <button class="btn btn-outline" style="border-color:var(--red);color:var(--red);" onclick="discardPending()">🗑 Discard</button>
+      <button class="btn btn-edit" id="btn-correct" onclick="enterEditMode()">✏️ Correct it</button>
+      <button class="btn btn-outline" id="btn-discard" style="border-color:var(--red);color:var(--red);" onclick="discardPending()">🗑 Discard</button>
     </div>
 
+    <div id="review-notes"></div>
     <div id="diff-notice" style="display:none;background:rgba(246,173,85,0.08);border:1px solid rgba(246,173,85,0.3);border-radius:var(--radius);padding:0.65rem 1rem;margin-bottom:1rem;font-size:0.85rem;color:var(--amber);">
-      🔶 Cells highlighted in amber have changed from the current approved version.
+      🔶 <span id="diff-text"></span>
     </div>
 
     <div id="edit-bar" class="edit-bar" style="display:none;">
@@ -406,7 +411,8 @@ function logout() {
 }
 
 // ── Course requests ──────────────────────────────────────────────
-const REQ_LABELS = { new: 'New', researching: 'Researching', 'submitted-pending': 'Course pending', approved: 'Added', rejected: 'Turned down', duplicate: 'Duplicate' };
+const REQ_LABELS = { new: 'New', researching: 'Researching', provisional: 'Provisional, player checking', 'awaiting-validation': 'Awaiting your validation', approved: 'In the library', rejected: 'Turned down', duplicate: 'Joined to another' };
+const REQ_OPEN = ['new', 'researching', 'provisional', 'awaiting-validation'];
 let allRequests = [], showClosed = false;
 
 async function requestApi(path = '', method = 'GET', body = null) {
@@ -415,7 +421,7 @@ async function requestApi(path = '', method = 'GET', body = null) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const j = await r.json().catch(() => null);
-  if (!r.ok || !j?.ok) throw new Error(j?.error?.message ?? 'Server error ' + r.status);
+  if (!r.ok || !j?.ok) throw Object.assign(new Error(j?.error?.message ?? 'Server error ' + r.status), { problems: j?.error?.problems });
   return j.data;
 }
 
@@ -436,57 +442,75 @@ async function loadRequests() {
 
 function toggleClosedRequests() { showClosed = !showClosed; renderRequests(); }
 
+const reportHtml = (r, x) => `<div class="req-report"><strong>Something’s wrong${x.tee ? `, ${esc(x.tee)}` : ''}${x.hole ? `, hole ${esc(x.hole)}` : ''}</strong> (version ${esc(x.version)}, ${fmtDate(x.createdAt)})<br>“${esc(x.note)}”
+  ${x.hasPhoto ? `<br><button class="btn btn-sm btn-outline" data-photo="${esc(x.id)}" data-request="${esc(r.id)}">Show the photo</button>` : ''}</div>`;
+const checkText = c => (c.checkedAt ? `${c.checkedBy ? esc(c.checkedBy) : 'The player'} checked version ${esc(c.version)} on ${fmtDate(c.checkedAt)}: looks right` : 'Not checked by a player yet');
+
 function renderRequests() {
-  const isOpen = r => ['new', 'researching', 'submitted-pending'].includes(r.status);
+  const isOpen = r => REQ_OPEN.includes(r.status);
   const open = allRequests.filter(isOpen), shown = showClosed ? allRequests : open;
   document.getElementById('requests-count').textContent = `(${open.length} open)`;
   document.getElementById('requests-toggle').textContent = showClosed ? 'Hide closed requests' : 'Show closed requests';
   document.getElementById('requests-toggle').style.display = allRequests.length > open.length ? '' : 'none';
-  const names = Object.fromEntries([...allPending, ...allApproved].map(c => [c.id, c.name]));
-  const options = [...allPending.map(c => [c, 'pending']), ...allApproved.map(c => [c, 'in library'])]
-    .map(([c, where]) => `<option value="${esc(c.id)}">${esc(c.name)} (${where})</option>`).join('');
+  const names = Object.fromEntries([...allApproved.map(c => [c.id, c.name]), ...allRequests.filter(r => r.course).map(r => [r.course.id, r.course.name])]);
+  const asked = Object.fromEntries(allRequests.map(r => [r.id, r.courseName]));
+  const options = me => `<optgroup label="Already in the library">${allApproved.map(c => `<option value="course:${esc(c.id)}">${esc(c.name)}</option>`).join('')}</optgroup>
+    <optgroup label="Same as another request">${open.filter(r => r.id !== me.id).map(r => `<option value="request:${esc(r.id)}">${esc(r.courseName)}, ${esc(r.location)}</option>`).join('')}</optgroup>`;
   const btn = (act, label, cls = 'btn-outline') => `<button class="btn btn-sm ${cls}" data-act="${act}">${label}</button>`;
 
   document.getElementById('requests-list').innerHTML = shown.map(r => {
-    const pending = r.status === 'submitted-pending';
-    const email = r.readyEmailSentAt ? `Ready email sent ${fmtDate(r.readyEmailSentAt)}` : r.wantsReadyEmail ? 'Wants an email when ready' : '';
-    return `<div class="req-row ${r.status === 'new' ? 'is-new' : ''}" data-id="${esc(r.id)}">
-      <div class="course-main"><span class="course-name">${esc(r.courseName)}</span><span class="req-badge">${REQ_LABELS[r.status] ?? esc(r.status)}</span></div>
+    const c = r.course, live = isOpen(r) && c?.status === 'provisional';
+    const email = r.readyEmailSentAt ? `Ready email sent ${fmtDate(r.readyEmailSentAt)}` : r.wantsReadyEmail ? 'Wants emails' : '';
+    return `<div class="req-row ${['new', 'awaiting-validation'].includes(r.status) || (live && c.reports.length) ? 'is-new' : ''}" data-id="${esc(r.id)}">
+      <div class="course-main"><span class="course-name">${esc(r.courseName)}</span><span class="req-badge">${live && c.reports.length ? 'Problem reported' : REQ_LABELS[r.status] ?? esc(r.status)}</span></div>
       <div class="course-meta"><span>${esc(r.location)}</span><span>${fmtDate(r.createdAt)}</span>${r.requesterName ? `<span>From ${esc(r.requesterName)}</span>` : ''}${email ? `<span>${email}</span>` : ''}</div>
+      ${r.tees ? `<p>Tees: ${esc(r.tees)}</p>` : ''}
       ${r.notes ? `<p>“${esc(r.notes)}”</p>` : ''}
       ${r.handlerNotes ? `<p style="color:var(--muted);">Handling note: ${esc(r.handlerNotes)}</p>` : ''}
-      ${r.courseId ? `<p>Course: <strong>${esc(names[r.courseId] ?? r.courseId)}</strong></p>` : ''}
+      ${live ? `<p>Provisional course: <strong>${esc(c.name)}</strong>, version ${esc(c.version)}. ${checkText(c)}.${r.canCheck ? '' : ' The player wasn’t signed in, so nobody can check it but you.'}</p>${c.reports.map(x => reportHtml(r, x)).join('')}`
+        : r.duplicateOf ? `<p>Joined to: <strong>${esc(asked[r.duplicateOf] ?? r.duplicateOf)}</strong></p>` : r.courseId && r.status === 'approved' ? `<p>Course: <strong>${esc(names[r.courseId] ?? r.courseId)}</strong></p>` : ''}
       <div class="req-actions">
-        ${pending ? btn('review', 'Review course', 'btn-edit') + btn('approve', 'Approve', 'btn-approve') : ''}
+        ${live ? btn('review', 'Review', 'btn-edit') + btn('approve', 'Approve', 'btn-approve') : ''}
         ${r.status === 'new' ? btn('researching', 'Mark researching') : ''}
-        ${isOpen(r) && !pending ? `<select aria-label="Course that answers this request"><option value="">Link a course…</option>${options}</select>` : ''}
-        ${isOpen(r) ? btn('duplicate', 'Duplicate') + btn('rejected', 'Turn down') : ''}
-        ${['rejected', 'duplicate', 'researching'].includes(r.status) ? btn('new', 'Back to new') : ''}
+        ${isOpen(r) ? `<select aria-label="Join this request to a course or another request"><option value="">Join to…</option>${options(r)}</select>${btn('rejected', 'Turn down')}` : ''}
+        ${r.status === 'rejected' || (r.status === 'researching' && !live) ? btn('new', 'Back to new') : ''}
         ${r.status === 'approved' && r.wantsReadyEmail && !r.readyEmailSentAt ? btn('approve', 'Send ready email again') : ''}
       </div></div>`;
   }).join('') || '<div class="empty" style="padding:1rem;">No open requests.</div>';
 }
 
-async function requestAction(id, act, courseId) {
+const approvedText = (name, e) => `${name} is in the library for everyone.` + (e.sent ? ` Ready emails sent: ${e.sent}.` : '') + (e.notSent ? ` Not sent: ${e.notSent}. Try again later.` : '');
+
+async function requestAction(id, act, joinTo) {
   const r = allRequests.find(x => x.id === id);
   if (!r) return;
-  if (act === 'review') {
-    if (allPending.some(c => c.id === r.courseId)) return openCourse(r.courseId, true);
-    return requestMsg('That course is no longer pending. Refresh the page.', true);
-  }
-  if (['rejected', 'duplicate'].includes(act) && r.wantsReadyEmail &&
-      !confirm('This deletes the email address left with the request, so they will not hear from us. Carry on?')) return;
+  if (act === 'review') return openProvisional(id);
+  if (act === 'rejected' && !confirm(`Turn down ${r.courseName}?` + (r.course ? ' The provisional course is taken off the phones of the people who asked for it. Rounds already played on it keep their card.' : '') + (r.wantsReadyEmail ? ' Email addresses left with the request are deleted, so they will not hear from us.' : ''))) return;
   try {
     if (act === 'approve') {
       const { readyEmails: e } = await requestApi(`/${id}/approve`, 'POST');
-      requestMsg(`${r.courseName} is in the library.` + (e.sent ? ` Ready emails sent: ${e.sent}.` : '') + (e.notSent ? ` Not sent: ${e.notSent}. Try again later.` : ''), !!e.notSent);
+      requestMsg(approvedText(r.course?.name ?? r.courseName, e), !!e.notSent);
     } else {
-      await requestApi('/' + id, 'PATCH', act === 'link' ? { courseId } : { status: act });
+      const [kind, to] = (joinTo ?? '').split(':');
+      await requestApi('/' + id, 'PATCH', act === 'join' ? (kind === 'course' ? { courseId: to } : { duplicateOf: to }) : { status: act });
       requestMsg('Saved.');
     }
     await loadCourses();
   } catch (e) { requestMsg(e.message, true); }
 }
+
+// Photos need the key, so they are fetched when asked for
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-photo]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    const r = await fetch(`${WORKER}/api/course-requests/${b.dataset.request}/reports/${b.dataset.photo}/photo`, { headers: { 'X-Admin-Key': ADMIN_KEY } });
+    if (!r.ok) throw new Error('Server error ' + r.status);
+    const img = Object.assign(new Image(), { alt: 'Photo of the scorecard sent by the player', src: URL.createObjectURL(await r.blob()) });
+    b.replaceWith(img);
+  } catch (err) { b.disabled = false; b.textContent = 'Could not load the photo. Try again'; }
+});
 
 document.getElementById('requests-list').addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
@@ -495,7 +519,7 @@ document.getElementById('requests-list').addEventListener('click', e => {
 document.getElementById('requests-list').addEventListener('change', e => {
   const name = e.target.selectedOptions?.[0]?.textContent;
   if (!e.target.value) return;
-  if (confirm(`Link this request to ${name}?`)) requestAction(e.target.closest('.req-row').dataset.id, 'link', e.target.value);
+  if (confirm(`Join this request to ${name}? Its own provisional course, if it has one, is replaced by that one.`)) requestAction(e.target.closest('.req-row').dataset.id, 'join', e.target.value);
   else e.target.value = '';
 });
 
@@ -506,7 +530,7 @@ let allPending  = [];
 async function loadCourses() {
   try {
     const [aRes, pRes] = await Promise.all([
-      fetch(WORKER + '/courses?limit=200'),
+      fetch(WORKER + '/courses?limit=200', { headers: { 'X-Admin-Key': ADMIN_KEY } }),
       fetch(WORKER + '/admin/courses/pending?limit=200', { headers: { 'X-Admin-Key': ADMIN_KEY } }),
     ]);
     if (!aRes.ok || !pRes.ok) throw new Error('Fetch failed');
@@ -598,7 +622,19 @@ let _currentCourse  = null;
 let _isPending      = false;
 let _approvedVersion = null; // approved copy when viewing pending
 
+let _request = null;   // the request being reviewed, when the course is a provisional one
+
+async function openProvisional(id) {
+  try { _request = (await requestApi('/' + id)).request; } catch (e) { return requestMsg(e.message, true); }
+  const c = _request.course;
+  _isPending = true;
+  _currentCourse = { ...c.card, id: c.id, version: c.version, updatedAt: c.updatedAt };
+  _approvedVersion = c.previous?.card ?? null;
+  showDetail();
+}
+
 async function openCourse(id, isPending) {
+  _request        = null;
   _isPending      = isPending;
   _currentCourse  = null;
   _approvedVersion = null;
@@ -614,7 +650,11 @@ async function openCourse(id, isPending) {
     alert('Course not found — try refreshing the page.');
     return;
   }
+  showDetail();
+}
 
+function showDetail() {
+  const isPending = _isPending;
   document.getElementById('list-view').style.display = 'none';
   document.getElementById('detail').style.display    = 'block';
 
@@ -629,7 +669,16 @@ async function openCourse(id, isPending) {
   document.getElementById('edit-bar').style.display        = 'none';
   document.getElementById('approve-bar').style.display     = isPending ? '' : 'none';
   document.getElementById('btn-edit-approved').style.display = isPending ? 'none' : '';
-  document.getElementById('btn-delete').style.display        = '';
+  document.getElementById('btn-delete').style.display        = _request ? 'none' : '';
+  document.getElementById('btn-correct').style.display       = _request ? '' : 'none';
+  document.getElementById('btn-discard').style.display       = _request ? 'none' : '';
+  document.querySelector('#approve-bar .btn-approve').textContent = _request ? '✅ Approve' : '✅ Approve & Edit';
+  document.getElementById('approve-text').innerHTML = _request
+    ? '⚠️ This course is <strong>provisional</strong>. Only the people who asked for it can see it. Approve it for everyone, or correct it first.'
+    : '⚠️ This course is <strong>pending approval</strong>. Review the details below then approve or discard.';
+  const c = _request?.course;
+  document.getElementById('review-notes').innerHTML = c ? `<p style="font-size:0.86rem;margin-bottom:0.5rem;">${checkText(c)}.</p>${c.sourceNotes ? `<p style="font-size:0.86rem;margin-bottom:0.5rem;overflow-wrap:anywhere;">Sources: ${esc(c.sourceNotes)}</p>` : ''}${c.reports.map(x => reportHtml(_request, x)).join('')}<div style="height:0.75rem;"></div>` : '';
+  document.getElementById('diff-text').textContent = _request ? `Amber shows what changed from version ${c.previous?.version}.` : 'Cells highlighted in amber have changed from the current approved version.';
   document.getElementById('diff-notice').style.display     = (isPending && _approvedVersion) ? '' : 'none';
 
   renderTeeCards(_currentCourse.tees ?? []);
@@ -645,6 +694,9 @@ function showList() {
 let _editMode = false;
 
 // ── Tee cards ─────────────────────────────────────────────────────
+// The same tee in the version before, by name: tees may have moved
+const oldTeeOf = (old, tee, i) => old?.tees?.find(t => t.name === tee.name) ?? (old && old.tees?.length === _currentCourse.tees.length && !_currentCourse.tees.some(t => t.name === old.tees[i]?.name) ? old.tees[i] : null);
+
 function renderTeeCards(tees) {
   const wrap = document.getElementById('detail-tees');
   wrap.innerHTML = '';
@@ -685,11 +737,12 @@ function renderTeeCards(tees) {
       `;
       _selectedColour[ti] = col;
     } else {
+      const old = oldTeeOf(_approvedVersion, t, ti), was = k => (_isPending && old && String(old[k] ?? '') !== String(t[k] ?? '') ? ` <span class="was">was ${esc(old[k] ?? 'blank')}</span>` : '');
       card.innerHTML = `
-        <div class="tee-name" style="color:${teeTextColor(t.color)}">${esc(t.name ?? 'Tee')} ${colorSwatch(t.color)}</div>
+        <div class="tee-name" style="color:${teeTextColor(t.color)}">${esc(t.name ?? 'Tee')} ${colorSwatch(t.color)}${_isPending && _approvedVersion && !old ? ' <span class="was">new tee</span>' : was('name')}</div>
         <div class="tee-stats">
-          ${t.courseRating != null ? `Course rating: <strong>${esc(t.courseRating)}</strong><br>` : ''}
-          ${t.slopeRating  != null ? `Slope rating: <strong>${esc(t.slopeRating)}</strong><br>`  : ''}
+          ${t.courseRating != null ? `Course rating: <strong>${esc(t.courseRating)}</strong>${was('courseRating')}<br>` : ''}
+          ${t.slopeRating  != null ? `Slope rating: <strong>${esc(t.slopeRating)}</strong>${was('slopeRating')}<br>`  : ''}
           ${yards           > 0    ? `Total yards: <strong>${yards.toLocaleString()}</strong>` : ''}
         </div>`;
     }
@@ -806,7 +859,7 @@ function renderHoleTable(course, oldCourse) {
   html += '</tr></thead><tbody>';
 
   tees.forEach((tee, ti) => {
-    const oldTee = oldCourse?.tees?.[ti];
+    const oldTee = oldTeeOf(oldCourse, tee, ti);
     const rowspan = 3;
 
     // ── Yards ──
@@ -882,6 +935,15 @@ async function approveCourse() {
   const id = _currentCourse.id;
   const btn = document.querySelector('#approve-bar .btn-approve');
   btn.disabled = true; btn.textContent = 'Approving…';
+  if (_request) {
+    try {
+      const { readyEmails: e } = await requestApi(`/${_request.id}/approve`, 'POST');
+      requestMsg(approvedText(_currentCourse.name, e), !!e.notSent);
+      showList(); await loadCourses();
+    } catch (e) { alert('Approve failed: ' + e.message); }
+    btn.disabled = false; btn.textContent = '✅ Approve';
+    return;
+  }
 
   const r = await fetch(`${WORKER}/admin/courses/approve/${id}`, {
     method:  'POST',
@@ -893,8 +955,10 @@ async function approveCourse() {
     btn.disabled = false; btn.textContent = '✅ Approve & Edit';
     // Move from pending → approved in local data
     allPending  = allPending.filter(c => c.id !== id);
-    const approved = { ..._currentCourse, status: 'approved', approvedAt: new Date().toISOString() };
-    allApproved = [...allApproved, approved].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
+    // A suggested change is approved into the course it was made to, so the id can differ
+    const done = await r.json();
+    const approved = { ..._currentCourse, editOf: undefined, id: done.id, version: done.version, status: 'approved', approvedAt: new Date().toISOString() };
+    allApproved = [...allApproved.filter(c => c.id !== done.id), approved].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
     // Open the now-approved course straight into edit mode
     _currentCourse  = approved;
     _isPending      = false;
@@ -930,6 +994,7 @@ function enterEditMode() {
   document.getElementById('btn-edit-approved').style.display = 'none';
   document.getElementById('btn-delete').style.display        = 'none';
   document.getElementById('edit-bar').style.display = '';
+  document.getElementById('approve-bar').style.display = 'none';
   renderTeeCards(_currentCourse.tees ?? []);
   renderHoleTable(_currentCourse, null);
 }
@@ -937,8 +1002,9 @@ function enterEditMode() {
 function cancelEdits() {
   _editMode = false;
   document.getElementById('edit-bar').style.display = 'none';
+  document.getElementById('approve-bar').style.display       = _isPending ? '' : 'none';
   document.getElementById('btn-edit-approved').style.display = _isPending ? 'none' : '';
-  document.getElementById('btn-delete').style.display        = '';
+  document.getElementById('btn-delete').style.display        = _request ? 'none' : '';
   renderTeeCards(_currentCourse.tees ?? []);
   renderHoleTable(_currentCourse, _approvedVersion);
 }
@@ -978,6 +1044,19 @@ async function saveEdits() {
   const saveBtn = document.querySelector('#edit-bar .btn-save');
   saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
 
+  // A provisional course: a new version, and the player is asked to check it again
+  if (_request) {
+    try {
+      const { name, location, town, country } = updated;
+      await requestApi(`/${_request.id}/course`, 'POST', { course: { name, location, town, country, tees } });
+      _editMode = false;
+      await openProvisional(_request.id);
+      loadRequests();
+    } catch (e) { alert('Save failed: ' + e.message + (e.problems ? '\n\n' + e.problems.join('\n') : '')); }
+    saveBtn.disabled = false; saveBtn.textContent = '💾 Save Changes';
+    return;
+  }
+
   // PUT to worker
   const endpoint = _isPending
     ? `${WORKER}/admin/courses/pending/${_currentCourse.id}`
@@ -991,6 +1070,7 @@ async function saveEdits() {
 
   if (r.ok) {
     // Update local data
+    updated.version = (await r.json()).version ?? updated.version;
     _currentCourse = updated;
     if (_isPending) {
       allPending = allPending.map(c => c.id === updated.id ? updated : c);
@@ -999,6 +1079,7 @@ async function saveEdits() {
     }
     _editMode = false;
     document.getElementById('edit-bar').style.display = 'none';
+    document.getElementById('approve-bar').style.display = _isPending ? '' : 'none';
     document.getElementById('btn-edit-approved').style.display = _isPending ? 'none' : '';
     document.getElementById('btn-delete').style.display        = '';
     renderTeeCards(_currentCourse.tees ?? []);

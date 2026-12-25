@@ -1,0 +1,146 @@
+// ================================================================
+// LEADERBOARD — js/course-sync.js
+// Keeps the courses on this phone in step with the course library.
+// The library (Course Admin) is the source of truth. Rules only, no
+// storage or network: local.js applies the plan, app.js fetches.
+//
+// A course on the phone is one of:
+//   catalogue: true     a copy of a library course, replaced when it changes
+//   provisional: true   asked for by this player, or came with a game, and
+//                       not validated yet (sharedId is its server id)
+//   neither             the player's own, never touched
+// ================================================================
+
+// The courses that came with the app, and what they are in the library
+const BUILT_IN = {
+  'East Berkshire Golf Course': 'c_229n5fdy', 'Pennard Golf Club': 'c_7d3z9ftf', 'Sandmartins Golf Club': 'c_tbpddv5d',
+  'Windlesham Golf Club': 'c_vgwbjb8a', 'Billingbear Park — Old Course': 'c_hunh3qve', 'Downshire Golf Course': 'c_xpaqxr5m',
+};
+const GAME_COPY_DAYS = 30;
+const MINE = ' (my version)';
+
+const same  = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const num   = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+/** A tee as the app stores it, or null when its card can't be played from. */
+export function cleanTee(t) {
+  const whole = a => Array.isArray(a) && [9, 18].includes(a.length) && a.every(n => Number.isInteger(Number(n)) && Number(n) > 0);
+  if (!t?.name || !whole(t.par) || !whole(t.si) || t.par.length !== t.si.length) return null;
+  return {
+    name: String(t.name), color: t.color || '#607168', courseRating: num(t.courseRating), slopeRating: num(t.slopeRating),
+    yards: Array.isArray(t.yards) ? t.par.map((_, i) => num(t.yards[i])) : t.par.map(() => null),   // some older cards hold only a total
+    si: t.si.map(Number), par: t.par.map(Number),
+  };
+}
+
+/** A library course as the app stores it, or null when none of its tees can be used. */
+export function cleanCourse(c) {
+  const tees = (Array.isArray(c?.tees) ? c.tees : []).map(cleanTee).filter(Boolean);
+  if (!c?.id || !c.name || !tees.length) return null;
+  const where = [c.location, c.town, c.country].map(v => String(v ?? '').trim()).filter(Boolean);
+  return { sharedId: String(c.id), name: String(c.name).trim(), location: where.filter((v, i) => where.indexOf(v) === i).join(', ') || null, town: null, country: null, tees, version: c.version ?? 1 };
+}
+
+const card = tees => (tees ?? []).map(t => [t.name, t.par, t.si, num(t.courseRating), num(t.slopeRating), (t.yards ?? []).some(y => num(y) != null) ? t.yards.map(num) : 0]);
+/** What matters about a course, to tell whether anyone has changed it. */
+export const courseMark = c => JSON.stringify([c.name, card(c.tees)]);
+
+// Still what the app shipped with: nothing filled in or altered since
+const asShipped = (c, seed) => c.tees?.length === seed.tees.length && c.tees.every(t => {
+  const s = seed.tees.find(x => x.name === t.name), blankOr = k => num(t[k]) == null || num(t[k]) === num(s[k]);
+  return s && equal(t.par, s.par) && equal(t.si, s.si) && blankOr('courseRating') && blankOr('slopeRating')
+    && (!(t.yards ?? []).some(y => num(y) != null) || equal(t.yards, s.yards));
+});
+const untouched = (c, lib, seed) => c.catalogue || c.provisional || c.mark === courseMark(c)
+  || equal(card(c.tees), card(lib.tees)) || (!!seed && asShipped(c, seed))
+  || (!c.mark && !!c.sharedId && Math.abs(new Date(c.updatedAt) - new Date(c.createdAt)) < 2000);   // added from the library and left alone
+
+/**
+ * local:   the courses on the phone
+ * library: every approved course (raw), or null to leave library copies as they are
+ * mine:    [{ id, status, version, course, checked, replacedBy }] this player asked for, or null
+ * seeds:   the courses the app ships with
+ * home:    the player's home course; used: every id that friends or the player call home
+ * Returns { put, del, moved: { oldId: newId }, was: { id: [tee names before] } }.
+ */
+export function planCourses({ local, library = null, mine = null, seeds = [], home = null, used = new Set(), now = Date.now() }) {
+  const all = new Map(local.map(c => [c.id, c])), start = new Map(all), moved = {};
+  const libs = library && library.map(cleanCourse).filter(Boolean);
+  const stamp = new Date(now).toISOString();
+  const set  = c => all.set(c.id, c);
+  const drop = (id, to = null) => { all.delete(id); if (to) moved[id] = to; };
+  const own  = ({ catalogue, provisional, mine: _m, viaGame, mark, checked, ...c }) => ({ ...c, sharedId: null });
+  const copyOf = (lib, old, extra) => {
+    const next = { ...lib, id: old?.id ?? lib.sharedId, isDefault: old?.isDefault ?? false, ...extra, createdAt: old?.createdAt ?? stamp };
+    set(old && equal({ ...next, updatedAt: old.updatedAt }, old) ? old : { ...next, updatedAt: stamp });
+  };
+
+  if (libs?.length) {
+    const ids = new Set(libs.map(l => l.sharedId));
+    const linked = c => [c.sharedId, c.sharedId ? null : BUILT_IN[c.name]].find(id => ids.has(id)) ?? null;
+    for (const lib of libs) {
+      const mates = [...all.values()].filter(c => linked(c) === lib.sharedId || (!linked(c) && !c.provisional && same(c.name, lib.name)));
+      const seed  = c => (c.sharedId ? null : seeds.find(s => s.name === c.name));
+      const clean = mates.filter(c => untouched(c, lib, seed(c)));
+      const keep  = clean.find(c => c.id === home) ?? clean.find(c => c.catalogue) ?? clean[0] ?? null;
+      for (const c of mates) {
+        if (c === keep) continue;
+        if (clean.includes(c)) drop(c.id, keep.id);
+        else set({ ...own(c), name: c.name.endsWith(MINE) ? c.name : c.name + MINE, updatedAt: stamp });
+      }
+      copyOf(lib, keep, { catalogue: true });
+    }
+    // Taken out of the library
+    for (const c of [...all.values()]) if (c.catalogue && !ids.has(c.sharedId)) used.has(c.id) ? set(own(c)) : drop(c.id);
+  }
+
+  const inLibrary = id => [...all.values()].find(c => c.catalogue && c.sharedId === id);
+  for (const m of mine ?? []) {
+    const held = [...all.values()].find(c => c.provisional && c.sharedId === m.id);
+    if (['provisional', 'awaiting-validation'].includes(m.status)) {
+      const c = cleanCourse({ ...m.course, id: m.id, version: m.version });
+      if (c && !inLibrary(m.id)) copyOf(c, held, { provisional: true, mine: true, checked: !!m.checked });
+    } else if (held && m.replacedBy && inLibrary(m.replacedBy)) drop(held.id, inLibrary(m.replacedBy).id);
+    else if (held && m.status === 'rejected') used.has(held.id) ? set(own(held)) : drop(held.id);
+  }
+  // No longer on this player's list, because the request was joined to another one
+  const listed = mine && new Set(mine.map(m => m.id));
+  for (const c of [...all.values()]) if (listed && c.provisional && c.mine && !listed.has(c.sharedId)) used.has(c.id) ? set(own(c)) : drop(c.id);
+  // Copies that came with somebody else's game don't stay for ever
+  for (const c of [...all.values()]) {
+    if (c.provisional && !c.mine && !used.has(c.id) && now - new Date(c.createdAt) > GAME_COPY_DAYS * 864e5) drop(c.id);
+  }
+
+  const put = [...all.values()].filter(c => !equal(c, start.get(c.id)));
+  return {
+    put, del: [...start.keys()].filter(id => !all.has(id)), moved,
+    was: Object.fromEntries([...put.filter(c => start.has(c.id)).map(c => [c.id, start.get(c.id)]), ...Object.keys(moved).map(id => [id, start.get(id)])].map(([id, c]) => [id, (c.tees ?? []).map(t => t.name)])),
+  };
+}
+
+/** Point a setup at the same course and tees after a sync. Tees are held by position, so go by name. */
+export function followSetup(setup, { moved, was }, courses) {
+  if (!setup?.courseId || !(setup.courseId in was)) return false;
+  const names = was[setup.courseId], from = setup.courseId;
+  const to = moved[from] ?? from, tees = courses.find(c => c.id === to)?.tees;
+  if (!tees) return false;
+  const at = i => { const k = tees.findIndex(t => t.name === names[i]); return k >= 0 ? k : tees.findIndex(t => t.name.startsWith(names[i] + ' (')); };   // "White" is now "White (Men)"
+  setup.courseId = to;
+  if (setup.teeIdx != null) setup.teeIdx = Math.max(0, at(setup.teeIdx));
+  for (const p of setup.players ?? []) {
+    if (p.teeIdx == null || p.teeCourseId !== from) continue;
+    p.teeCourseId = to;
+    p.teeIdx = at(p.teeIdx) >= 0 ? at(p.teeIdx) : null;
+  }
+  return true;
+}
+
+/** Whether to show the "Provisional" badge: an approved course loses it everywhere, even on older snapshots. */
+export const isProvisional = (c, courses) => !!c?.provisional && !courses.some(x => x.catalogue && x.sharedId === (c.sharedId ?? c.id));
+
+/** The part of a course that goes with a round or a tournament, so later corrections never change it. */
+export const cardOf = (c, tees) => ({
+  sharedId: c.sharedId ?? null, name: c.name, version: c.version ?? 1, ...(c.provisional ? { provisional: true } : {}),
+  tees: tees.map(t => ({ name: t.name, par: [...t.par], si: [...t.si], yards: t.yards?.some(y => y) ? [...t.yards] : null, courseRating: t.courseRating ?? null, slopeRating: t.slopeRating ?? null })),
+});

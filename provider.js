@@ -26,7 +26,7 @@ export const MULTI_USER = false;
 // Static import of local.js — always safe, no network dependency.
 // data.js is NOT statically imported here to prevent Supabase client
 // initialisation when MULTI_USER = false.
-import * as localProvider from './local.js?v=20261224e';
+import * as localProvider from './local.js?v=20261224f';
 
 // In multi-user mode, data.js needs to be statically imported.
 // The conditional below handles both cases cleanly.
@@ -60,6 +60,7 @@ export const courseLoadById      = (...a) => provider.courseLoadById(...a);
 export const courseSave          = (...a) => provider.courseSave(...a);
 export const courseDelete        = (...a) => provider.courseDelete(...a);
 export const coursesEnsureDefaults    = (...a) => provider.coursesEnsureDefaults(...a);
+export const coursesSync             = (...a) => provider.coursesSync(...a);
 export const courseSubmitToLibrary    = (...a) => provider.courseSubmitToLibrary(...a);
 export const playersShareExport       = (...a) => localProvider.playersShareExport(...a);
 export const playersShareImport       = (...a) => localProvider.playersShareImport(...a);

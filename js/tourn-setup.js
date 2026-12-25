@@ -5,10 +5,10 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261224e';
-import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261224e';
-import { tourneyGames, tourneyModes, makeGroups, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261224e';
-import { shortNames } from '../scoring.js?v=20261224e';
+import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261224f';
+import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261224f';
+import { tourneyGames, tourneyModes, makeGroups, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261224f';
+import { shortNames } from '../scoring.js?v=20261224f';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -23,7 +23,8 @@ export const firstNames = players => {
 // The name for a row of the standings: a pair or team in full, a player as short as is clear
 export const rowName = players => { const nm = firstNames(players); return r => (r.ids.length > 1 ? r.name : nm(r.ids[0])); };
 // A tee as it is saved with a round, so every phone scores from the same card
-export const snapCourse = (c, tee) => (c && tee ? { id: c.id, name: c.name, tee: { name: tee.name, par: tee.par.map(Number), si: tee.si.map(Number), courseRating: tee.courseRating ?? null, slopeRating: tee.slopeRating ?? null } } : null);
+export const snapCourse = (c, tee) => (c && tee ? { id: c.id, name: c.name, ...(c.sharedId ? { sharedId: c.sharedId } : {}), version: c.version ?? 1, ...(c.provisional ? { provisional: true } : {}),
+  tee: { name: tee.name, par: tee.par.map(Number), si: tee.si.map(Number), yards: tee.yards?.some(y => y) ? tee.yards.map(y => Number(y) || 0) : [], courseRating: tee.courseRating ?? null, slopeRating: tee.slopeRating ?? null } } : null);
 export const courseProblem = r => { const { offset, count } = holesOf(r); return r.course ? cardProblem(r.course.tee, offset, count) : null; };
 
 const DRAFT = 'lb-tourn-draft';
@@ -40,7 +41,11 @@ const optRow = (title, text, value, a) => `<div class="su-row"><span class="su-i
 // locked(r) → a round that has started can't be changed
 export function roundsPart(ctx, d, redraw, { locked = () => false, max = 8 } = {}) {
   const { app, sheet, closeSheet } = ctx;
-  const teesOf = r => app.courses().find(c => c.id === r.course?.id)?.tees ?? (r.course ? [r.course.tee] : []);
+  const live = r => app.courses().find(c => c.id === r.course?.id || (r.course?.sharedId && c.sharedId === r.course.sharedId));
+  const teesOf = r => live(r)?.tees ?? (r.course ? [r.course.tee] : []);
+  const prov = r => (app.provisional(r.course) ? app.badge : '');
+  // The course has been corrected since this round was set up
+  const newer = r => r.course && (live(r)?.version ?? 0) > (r.course.version ?? 1) && live(r).tees.some(t => t.name === r.course.tee.name);
   const pick = i => ctx.pickCourse(c => {
     const set = r => { r.course = c ? snapCourse(c, c.tees[app.lastTee(c)] ?? c.tees[0]) : null; };
     if (d.same) d.rounds.filter(r => !locked(r)).forEach(set); else set(d.rounds[i]);
@@ -53,12 +58,13 @@ export function roundsPart(ctx, d, redraw, { locked = () => false, max = 8 } = {
       if (locked(r)) return `<div class="su-card tn-round"><div class="su-row"><span class="su-id"><b>Round ${i + 1}, ${esc(r.course?.name ?? 'no course')}</b><small>${r.status === 'closed' ? 'Closed' : 'Started, so it can’t be changed'}</small></span></div></div>`;
       const wrong = courseProblem(r);
       return `<div class="su-card tn-round">
-        <div class="su-row"><span class="su-id"><b>Round ${i + 1}${r.course ? `, ${esc(r.course.name)}` : ''}</b><small>${r.course ? '' : i ? 'Course not picked yet' : 'Pick a course to carry on'}</small></span>
+        <div class="su-row"><span class="su-id"><b>Round ${i + 1}${r.course ? `, ${esc(r.course.name)}` : ''}</b><small>${r.course ? '' : i ? 'Course not picked yet' : 'Pick a course to carry on'}</small>${prov(r)}</span>
           <button type="button" class="su-pill${r.course ? '' : ' is-dark'}" data-a="course" data-v="${i}">${r.course ? 'Change' : 'Pick course'}</button></div>
         ${r.course ? seg(`tee${i}`, teesOf(r).map((t, k) => [k, t.name]), teesOf(r).findIndex(t => t.name === r.course.tee.name)) : ''}
         ${seg(`holes${i}`, [['18', '18 holes'], ['front9', 'Front 9'], ['back9', 'Back 9']], r.holes)}
         <label class="su-field tn-date"><span>Date, optional</span><input type="date" data-date="${i}" value="${esc(r.date ?? '')}"></label>
         ${wrong ? `<div class="su-note is-amber"><b>Check this course</b><span>${esc(wrong.text)}</span></div>` : ''}
+        ${newer(r) ? `<div class="su-note is-lime"><b>This course has been corrected</b><span>This round still has the card from before.</span></div><button type="button" class="su-second tn-wide" data-a="newCard" data-v="${i}">Use the corrected card</button>` : ''}
         ${i > 0 && i === d.rounds.length - 1 ? `<button type="button" class="tn-link" data-a="dropRound" data-v="${i}">Take out round ${i + 1}</button>` : ''}
       </div>`;
     }).join('')}
@@ -66,13 +72,14 @@ export function roundsPart(ctx, d, redraw, { locked = () => false, max = 8 } = {
     ${d.rounds.length > 1 ? '<p class="su-lead su-gap">You can leave a later course blank and pick it when that round starts.</p>' : ''}`;
   const segs = { same: v => { d.same = !!v; if (d.same) { const a = d.rounds.find(r => !locked(r)); d.rounds.filter(r => !locked(r)).forEach(r => { r.course = a.course; r.holes = a.holes; }); } redraw(); } };
   d.rounds.forEach((_, i) => {
-    segs[`tee${i}`] = v => { const t = teesOf(d.rounds[i])[Number(v)]; each(i, r => { r.course = snapCourse(r.course, t); }); };
+    segs[`tee${i}`] = v => { const c = live(d.rounds[i]) ?? d.rounds[i].course, t = teesOf(d.rounds[i])[Number(v)]; each(i, r => { r.course = snapCourse(c, t); }); };
     segs[`holes${i}`] = v => each(i, r => { r.holes = v === '18' ? 18 : v; });
   });
   return {
     html, segs,
     on: {
       course: v => pick(Number(v)),
+      newCard: v => { const { course } = d.rounds[Number(v)], c = live({ course }); each(Number(v), r => { if (r.course?.id === course.id) r.course = snapCourse(c, c.tees.find(t => t.name === r.course.tee.name) ?? c.tees[0]); }); },
       addRound: () => { const last = d.rounds[d.rounds.length - 1]; d.rounds.push({ n: d.rounds.length + 1, status: 'open', holes: last.holes, date: null, course: d.same ? last.course : null, groups: [] }); redraw(); },
       dropRound: () => { d.rounds.pop(); redraw(); },
     },
@@ -417,7 +424,7 @@ export function startWizard(ctx, { resume = false } = {}) {
       body: `<h2 class="tn-name">${esc(d.name)}</h2>${d.desc ? `<p class="su-lead">${esc(d.desc)}</p>` : ''}
         <dl class="su-card tn-facts">
           ${row('Format', `${esc(gameName(s))}, ${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}`)}
-          ${d.rounds.map((r, i) => row(`Round ${i + 1}`, `${r.course ? `${esc(r.course.name)}, ${esc(r.course.tee.name)}, ${holesText(r.holes)}` : 'Course to be picked'}${r.date ? `<br>${dayText(r.date)}` : ''}`)).join('')}
+          ${d.rounds.map((r, i) => row(`Round ${i + 1}`, `${r.course ? `${esc(r.course.name)}, ${esc(r.course.tee.name)}, ${holesText(r.holes)}${ctx.app.provisional(r.course) ? `<br>${ctx.app.badge}` : ''}` : 'Course to be picked'}${r.date ? `<br>${dayText(r.date)}` : ''}`)).join('')}
           ${row('Players', `${n} in ${plural(inG.length, 'group')} of up to ${d.size}`)}
           ${d.rounds.length > 1 ? row('Handicaps', { off: 'Stay the same all through', hand: 'Changed by hand between rounds', auto: 'Changed automatically between rounds' }[s.change]) : ''}
           ${row('Ties', s.ties === 'share' ? 'Share the place' : 'Countback')}

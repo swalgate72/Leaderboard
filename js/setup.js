@@ -10,8 +10,8 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261224e';
-import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261224e';
+} from './formats.js?v=20261224f';
+import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261224f';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -151,7 +151,7 @@ const STEPS = {
 // app: { setup, courses(), friends(), profile(), user(), exactHandicap(p, teeIdx), holeRange(holes),
 //        fmtIndex(n), parseIndex(text), showScreen(id), goHome(), save(), clear(), draft(),
 //        saveGuest(name, index), inviteFriend(onAdded), addCourse(onSaved), nameMatches(name, q),
-//        lastTee(course), start(plan) }
+//        lastTee(course), start(plan), provisional(course), badge, checkFirst(course, use), requestCourse() }
 export function createSetup(app) {
   const { setup } = app;
   const $ = id => document.getElementById(id);
@@ -576,7 +576,7 @@ export function createSetup(app) {
       back: back(orderStep() ?? 'players'),
       body: `
         <div class="su-card"><div class="su-row"><span class="gi-avatar is-dark">${esc(initials(c.name))}</span>
-          <span class="su-id"><b>${esc(c.name)}</b><small>${c.id === app.profile()?.home_course_id ? 'Your home course' : esc(c.location ?? '') || 'Course'}</small></span>
+          <span class="su-id"><b>${esc(c.name)}</b><small>${c.id === app.profile()?.home_course_id ? 'Your home course' : esc(c.location ?? '') || 'Course'}</small>${prov(c)}</span>
           <button type="button" class="su-pill" data-course>Change</button></div></div>
         ${wrong ? warning(wrong) : ''}
         ${label('Holes')}${seg('holes', [[18, '18 holes'], ['front9', 'Front 9'], ['back9', 'Back 9']], setup.holes)}
@@ -603,6 +603,7 @@ export function createSetup(app) {
       },
     };
   }
+  const prov = c => (app.provisional(c) ? app.badge : '');
   const warning = w => `<div class="su-note is-amber"><b>Check this course</b><span>${esc(w.text)}</span></div>`;
   const longDate = iso => new Date(`${iso}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   function pickTee(i) {
@@ -626,8 +627,9 @@ export function createSetup(app) {
       back: () => { if (course()) { coursePick = false; render(); } else back(orderStep() ?? 'players')(); },
       body: `<label class="su-field"><input id="cp-q" type="search" placeholder="Search courses" autocomplete="off" value="${esc(courseQ)}" aria-label="Search courses"></label>
         <div class="su-card" id="cp-list">${courses.map(c => `<button type="button" class="su-row" data-c="${esc(c.id)}"><span class="gi-avatar">${esc(initials(c.name))}</span>
-          <span class="su-id"><b>${esc(c.name)}</b><small>${c.id === home ? 'Your home course' : esc(c.location ?? '')}</small></span>${chevron}</button>`).join('')}</div>
-        <button type="button" class="su-add" data-new>Add a course</button>`,
+          <span class="su-id"><b>${esc(c.name)}</b><small>${c.id === home ? 'Your home course' : esc(c.location ?? '')}</small>${prov(c)}</span>${chevron}</button>`).join('')}</div>
+        <button type="button" class="su-add" data-new>Add a course</button>
+        <button type="button" class="tn-link" data-ask>Can’t find it? Request a course</button>`,
       wire: el => {
         const choose = id => {
           setup.courseId = id; coursePick = false;
@@ -635,7 +637,8 @@ export function createSetup(app) {
           setup.players.forEach(p => { p.teeIdx = null; });
           render();
         };
-        on(el, '[data-c]', b => choose(b.dataset.c));
+        on(el, '[data-c]', b => app.checkFirst(courses.find(c => c.id === b.dataset.c), () => choose(b.dataset.c)));
+        on(el, '[data-ask]', () => app.requestCourse());
         on(el, '[data-new]', () => app.addCourse(choose));
         const q = el.querySelector('#cp-q'), rows = el.querySelectorAll('#cp-list .su-row');
         const filter = () => rows.forEach((r, i) => { r.style.display = `${courses[i].name} ${courses[i].location ?? ''}`.toLowerCase().includes(courseQ.trim().toLowerCase()) ? '' : 'none'; });
@@ -767,7 +770,7 @@ export function createSetup(app) {
         <div class="su-card">
           ${row('Game', esc(wolf ? `Wolf, ${plural(f.size, 'player')}, ${f.gross ? 'gross' : 'net'} scores${f.blind ? ', Blind Wolf on' : ''}` : gameName()), 'game')}
           ${wolf ? (f.size === 4 ? row(last.length > 1 ? 'Last two holes' : 'Last hole', f.catchUp ? `Fewest points is Wolf on ${last.join(' and ')}` : 'Wolf order carries on', 'options') : '') : pairs ? row('Pairs', `${esc(list([first(0), first(1)]))}<br>vs ${esc(list([first(2), first(3)]))}`, 'pairs') : row(f.size === 1 ? 'Player' : 'Players', esc(list(setup.players.map((_, i) => first(i)))), 'players')}
-          ${row('Course', `${esc(c.name)}${teeNames.length > 1 ? '' : `, ${teeTxt}`}<br>${teeNames.length > 1 ? `${teeTxt}<br>` : ''}${holesTxt()}, ${setup.gameDate && setup.gameDate !== isoToday() ? longDate(setup.gameDate) : 'today'}`, 'course')}
+          ${row('Course', `${esc(c.name)}${teeNames.length > 1 ? '' : `, ${teeTxt}`}<br>${teeNames.length > 1 ? `${teeTxt}<br>` : ''}${holesTxt()}, ${setup.gameDate && setup.gameDate !== isoToday() ? longDate(setup.gameDate) : 'today'}${prov(c) && `<br>${prov(c)}`}`, 'course')}
           ${row(extra ? 'Handicaps and options' : 'Handicaps', `${isGross(f) ? 'No handicap shots' : `${f.pct}% of ${f.basis === 'index' ? 'index' : 'course handicap'}`}${extra ? `<br>${esc(extra[0].toUpperCase() + extra.slice(1))}` : ''}`, 'options')}
         </div>
         ${wrong ? warning(wrong) : ''}
@@ -816,5 +819,10 @@ export function createSetup(app) {
   }
   function closeSheet() { $('setup-sheet').classList.remove('open'); }
 
-  return { choose, resume, sheet, closeSheet, stepLabel: s => (STEPS[s] ? `Step ${STEPS[s].n} of 6: ${STEPS[s].name}` : 'Setup in progress') };
+  // The course list changed underneath: show it, unless someone is typing or starting
+  function coursesChanged() {
+    if (game() && !starting && !add && $('screen-setup').classList.contains('active') && !$('screen-setup').querySelector('input:focus')) redraw();
+  }
+
+  return { choose, resume, sheet, coursesChanged, closeSheet, stepLabel: s => (STEPS[s] ? `Step ${STEPS[s].n} of 6: ${STEPS[s].name}` : 'Setup in progress') };
 }

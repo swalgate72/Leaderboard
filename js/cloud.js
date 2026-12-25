@@ -243,6 +243,11 @@ export function requestCourse(request) {
   return cloudFetch('/course-requests', { method: 'POST', body: request });
 }
 
+// Provisional courses this player asked for: seen only by them until validated
+export const myCourses    = () => cloudFetch('/my-courses', { auth: 'required' });
+export const checkCourse  = (id, version) => cloudFetch(`/my-courses/${encodeURIComponent(id)}/check`, { method: 'POST', auth: 'required', body: { version } });
+export const reportCourse = (id, report) => cloudFetch(`/my-courses/${encodeURIComponent(id)}/report`, { method: 'POST', auth: 'required', body: report, timeoutMs: 45000 });
+
 export function getBackupMeta() {
   return cloudFetch('/me/backup', { auth: 'required' });
 }

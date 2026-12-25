@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261224e">
+  <link rel="stylesheet" href="styles.css?v=20261224f">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -626,6 +626,7 @@
       <div class="gh-id">
         <div class="gh-title" id="game-course-name"></div>
         <div class="gh-meta" id="game-sub"></div>
+        <em class="prov-tag" id="game-prov" hidden></em>
       </div>
       <!-- Save-status indicator -->
       <div id="game-save-status" class="gh-save" style="display:none;">
@@ -1679,7 +1680,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261224e"></script>
+<script type="module" src="js/app.js?v=20261224f"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -2712,7 +2713,7 @@
       <div class="modal-title">My Courses</div>
       <button class="btn-close" id="all-courses-close">✕</button>
     </div>
-    <div id="all-courses-list" style="display:grid;gap:0.5rem;overflow-y:auto;flex:1;padding:0 1rem 1rem;"></div>
+    <div id="all-courses-list" style="display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:0.5rem;overflow-y:auto;flex:1;padding:0 1rem 1rem;"></div>
   </div>
 </div>
 
@@ -3104,13 +3105,14 @@
       <button class="btn btn-ghost" id="btn-crq-close" type="button" style="font-size:1.2rem;" aria-label="Close">✕</button>
     </div>
     <form id="crq-form" novalidate>
-      <p class="card-text">Tell us which course is missing. We’ll find its card and add every tee we can confirm.</p>
+      <p class="card-text">Tell us which course is missing. We’ll find its card for you to check, and you can play it straight away.</p>
       <label class="su-field"><span>Course name</span><input id="crq-name" type="text" maxlength="100" autocomplete="off" placeholder="e.g. Sonning Golf Club"></label>
       <label class="su-field"><span>Town, county or postcode</span><input id="crq-location" type="text" maxlength="100" autocomplete="off" placeholder="e.g. Reading, Berkshire"></label>
+      <label class="su-field"><span>Tee colours (optional)</span><input id="crq-tees" type="text" maxlength="100" autocomplete="off" placeholder="e.g. White, Yellow, Red"></label>
       <label class="su-field"><span>Anything else? (optional)</span><input id="crq-notes" type="text" maxlength="500" autocomplete="off" placeholder="e.g. the new 9-hole course"></label>
       <label class="su-field"><span>Your name (optional)</span><input id="crq-who" type="text" maxlength="60" autocomplete="name"></label>
       <label class="su-field"><span>Email (optional)</span><input id="crq-email" type="email" maxlength="254" autocomplete="email" spellcheck="false" placeholder="you@example.com"></label>
-      <p class="crq-hint">Only used to tell you when the course is ready, then deleted. Never shown to other players.</p>
+      <p class="crq-hint">Only used to tell you when the course is ready to check, corrected or validated, then deleted. Never shown to other players.</p>
       <div class="crq-blank" aria-hidden="true"><label>Leave this blank<input id="crq-blank" type="text" tabindex="-1" autocomplete="off"></label></div>
       <button class="btn btn-primary btn-full" id="btn-crq-send" type="submit">Send request</button>
       <div id="crq-status" class="cb-msg" role="status" aria-live="polite"></div>
@@ -3119,6 +3121,17 @@
       <p class="card-text" id="crq-done-text"></p>
       <div class="stack" id="crq-done-btns" style="margin-top:14px;"></div>
     </div>
+  </div>
+</div>
+
+<!-- ══ CHECK A PROVISIONAL COURSE ══ -->
+<div id="modal-course-check" class="modal-overlay cb-modal vv-fit" role="dialog" aria-modal="true" aria-labelledby="cc-title">
+  <div class="modal-box cc-box">
+    <div class="modal-header">
+      <span class="modal-title" id="cc-title">Check this course</span>
+      <button class="btn btn-ghost" id="btn-cc-close" type="button" style="font-size:1.2rem;" aria-label="Close">✕</button>
+    </div>
+    <div id="cc-body"></div>
   </div>
 </div>
 
