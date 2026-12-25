@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261224f">
+  <link rel="stylesheet" href="styles.css?v=20261225a">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -1680,7 +1680,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261224f"></script>
+<script type="module" src="js/app.js?v=20261225a"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -3112,6 +3112,7 @@
       <label class="su-field"><span>Anything else? (optional)</span><input id="crq-notes" type="text" maxlength="500" autocomplete="off" placeholder="e.g. the new 9-hole course"></label>
       <label class="su-field"><span>Your name (optional)</span><input id="crq-who" type="text" maxlength="60" autocomplete="name"></label>
       <label class="su-field"><span>Email (optional)</span><input id="crq-email" type="email" maxlength="254" autocomplete="email" spellcheck="false" placeholder="you@example.com"></label>
+      <p class="crq-hint" id="crq-email-note"></p>
       <p class="crq-hint">Only used to tell you when the course is ready to check, corrected or validated, then deleted. Never shown to other players.</p>
       <div class="crq-blank" aria-hidden="true"><label>Leave this blank<input id="crq-blank" type="text" tabindex="-1" autocomplete="off"></label></div>
       <button class="btn btn-primary btn-full" id="btn-crq-send" type="submit">Send request</button>
