@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261225d';
+window.APP_BUILD = '20261225e';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261225d';
+} from '../provider.js?v=20261225e';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261225d';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261225d';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261225e';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261225e';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,13 +72,14 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261225d';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261225d';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261225d';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261225d';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261225d';
-import { scanQr } from './scan.js?v=20261225d';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261225d';
+} from '../scoring.js?v=20261225e';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261225e';
+import { packRound, slimState } from './round-link.js?v=20261225e';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261225e';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261225e';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261225e';
+import { scanQr } from './scan.js?v=20261225e';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261225e';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -87,12 +88,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261225d';
+} from './cloud.js?v=20261225e';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261225d';
+} from './cloud-backup.js?v=20261225e';
 
 
 // ================================================================
@@ -14940,7 +14941,7 @@ function buildEndRoundScorecard(state) {
 // SHARE OPTIONS MODAL
 // ================================================================
 
-function showShareOptions() {
+function showShareOptions({ link = true } = {}) {
   return new Promise(resolve => {
     // Remove any existing
     document.getElementById('_share-options-modal')?.remove();
@@ -14961,12 +14962,12 @@ function showShareOptions() {
           background:var(--green);color:#fff;border:none;border-radius:10px;cursor:pointer;">
           Share as Image (WhatsApp, Messages…)
         </button>
-        <button id="_share-link-btn" style="width:100%;padding:0.85rem;margin-bottom:0.5rem;
+        ${link ? `<button id="_share-link-btn" style="width:100%;padding:0.85rem;margin-bottom:0.5rem;
           font-family:var(--font-ui);font-size:1rem;font-weight:800;
           background:var(--surface2);color:var(--white);border:1px solid var(--border);
           border-radius:10px;cursor:pointer;">
           Share as Link
-        </button>
+        </button>` : ''}
         <button id="_share-cancel-btn" style="width:100%;padding:0.65rem;
           font-family:var(--font-ui);font-size:0.9rem;font-weight:700;
           background:none;color:var(--muted);border:none;cursor:pointer;">
@@ -14979,7 +14980,7 @@ function showShareOptions() {
     const cleanup = (val) => { modal.remove(); resolve(val); };
     modal.addEventListener('click', e => { if (e.target === modal) cleanup(null); });
     document.getElementById('_share-img-btn')   .onclick = () => cleanup('image');
-    document.getElementById('_share-link-btn')  .onclick = () => cleanup('link');
+    document.getElementById('_share-link-btn')?.addEventListener('click', () => cleanup('link'));
     document.getElementById('_share-cancel-btn').onclick = () => cleanup(null);
   });
 }
@@ -16905,26 +16906,42 @@ function showHistoryDetail(rid, rounds) {
 
   const hShareBtn = document.getElementById('hd-share-btn');
   if (hShareBtn) {
-    const shareUrl  = `${location.origin}/view?r=${r.id}`;
     const titleStr2 = `${r.course_name ?? 'Golf'} · ${fmtLabel(r.game_format)}`;
+    const groups    = state?.allGroupStates?.length ? state.allGroupStates : [state];
+    // The page behind a link shows one group's board
+    const canLink   = !!state && groups.length === 1 && !r.tournament_id && !state.tournamentId && !state._hubTournamentCode && !!boardModel(groups[0], _boardNames(groups[0]));
     hShareBtn.style.display = state ? '' : 'none';
     hShareBtn.onclick = async () => {
-      const choice = await showShareOptions();
+      const choice = await showShareOptions({ link: canLink });
       if (choice === 'image') {
-        await shareScorecardImage(mergeGroupStates(state.allGroupStates?.length ? state.allGroupStates : [state], state), titleStr2);
+        await shareScorecardImage(mergeGroupStates(groups, state), titleStr2);
       } else if (choice === 'link') {
+        const url = await _roundLink(r, groups[0]);
         if (navigator.share) {
-          try { await navigator.share({ title: titleStr2, url: shareUrl }); } catch {}
+          try { await navigator.share({ title: titleStr2, url }); } catch {}
         } else {
-          await navigator.clipboard.writeText(shareUrl);
-          hShareBtn.textContent = 'Copied';
-          setTimeout(() => { hShareBtn.textContent = 'Share'; }, 2000);
+          try {
+            await navigator.clipboard.writeText(url);
+            hShareBtn.textContent = 'Copied';
+            setTimeout(() => { hShareBtn.textContent = 'Share'; }, 2000);
+          } catch { _tell('The link couldn’t be copied. Try sharing the round as an image.'); }
         }
       }
     };
   }
 
   showScreen('screen-history-detail');
+}
+
+// A link that carries the finished round itself, so it opens for people without the app
+async function _roundLink(r, gs) {
+  const { label, how, name, value, unit } = _roundResult(gs, [gs]);
+  return `${location.origin}/view#${await packRound({
+    v: 1, course: r.course_name ?? '', title: _gameTitle(gs), tee: r.tee_name ?? '',
+    date: _shortDate(gs.gameDate ?? r.played_at ?? r.completed_at ?? r.started_at),
+    result: { label, how, name, value, unit },
+    sides: gs.names?.length === 4 ? [_sideName(gs, 0), _sideName(gs, 1)] : [], state: slimState(gs),
+  })}`;
 }
 
 document.getElementById('history-detail-back')?.addEventListener('click', () => showHistory());
@@ -17745,7 +17762,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261225d';
+const APP_BUILD = '20261225e';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
