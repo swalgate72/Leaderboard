@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261225a';
+window.APP_BUILD = '20261225b';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261225a';
+} from '../provider.js?v=20261225b';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261225a';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261225a';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261225b';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261225b';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,13 +72,13 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261225a';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261225a';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261225a';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261225a';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261225a';
-import { scanQr } from './scan.js?v=20261225a';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261021a';
+} from '../scoring.js?v=20261225b';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261225b';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261225b';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261225b';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261225b';
+import { scanQr } from './scan.js?v=20261225b';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261225b';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -87,12 +87,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261225a';
+} from './cloud.js?v=20261225b';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261225a';
+} from './cloud-backup.js?v=20261225b';
 
 
 // ================================================================
@@ -8105,6 +8105,7 @@ async function teeOff(plan = null) {
 
   const btn = document.getElementById('btn-tee-off');
   btn.disabled = true; btn.textContent = 'Starting…';
+  let newId = null, saved = false;
   try {
     const { allGroupStates, ...stateToSave } = gameState;
     // Include group states so resumeRound can identify each user's group
@@ -8114,7 +8115,7 @@ async function teeOff(plan = null) {
         return stripped;
       });
     }
-    roundId = await roundCreate({
+    newId = await roundCreate({
       organiserId:  currentUser.id,
       courseName:   course.name,
       teeName:      tee.name,
@@ -8131,7 +8132,7 @@ async function teeOff(plan = null) {
       weather:      setup.weather ?? null,
       gameState:    stateToSave,
     });
-    await roundPlayersSave(roundId, setup.players.map((p, i) => ({
+    await roundPlayersSave(newId, setup.players.map((p, i) => ({
       profileId:       p.isGuest ? null : (p.profileId ?? null),
       name:            p.name || `Player ${i+1}`,
       handicapIndex:   p.hcpIndex || 0,
@@ -8141,6 +8142,8 @@ async function teeOff(plan = null) {
       mobile:          p.mobile ?? null,
       isGuest:         p.isGuest ?? false,
     })));
+    saved = true;
+    roundId = newId;
     subscribeToRound(roundId);
 
     const myName = currentProfile
@@ -8197,6 +8200,8 @@ async function teeOff(plan = null) {
     enterGameScreen();
     return roundId;
   } catch (err) {
+    // Half saved: don't leave an extra round behind when they try again
+    if (newId && !saved) roundDelete(newId).catch(() => {});
     if (plan?.tournament) throw err;   // shown on the tournament's own page
     _tell('Could not start round: ' + (err.message ?? err));
   } finally {
@@ -17728,7 +17733,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261225a';
+const APP_BUILD = '20261225b';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
