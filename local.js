@@ -15,8 +15,8 @@
 
 import { players as playersStore, courses as coursesStore,
          rounds as roundsStore, settings as settingsStore,
-         competitions as competitionsStore, tournaments as tournamentsStore } from './db.js?v=20261225c';
-import { planCourses, courseMark } from './js/course-sync.js?v=20261225c';
+         competitions as competitionsStore, tournaments as tournamentsStore } from './db.js?v=20261225d';
+import { planCourses, courseMark } from './js/course-sync.js?v=20261225d';
 
 // ── Local owner ID ───────────────────────────────────────────────
 // A stable UUID generated once on first run and persisted in settings.
@@ -203,7 +203,7 @@ export async function coursesSync({ library = null, mine = null }) {
   if (plan.moved[home]) await settingsStore.set('owner', { ...await settingsStore.get('owner'), home_course_id: plan.moved[home] });
   for (const p of people) if (plan.moved[p.homeCourseId]) await playersStore.put({ ...p, homeCourseId: plan.moved[p.homeCourseId] });
   for (const id of plan.del) await coursesStore.delete(id);
-  return { changed: plan.put.length + plan.del.length > 0, moved: plan.moved, was: plan.was };
+  return { changed: plan.put.length + plan.del.length > 0, moved: plan.moved, was: plan.was, corrected: plan.corrected };
 }
 
 // Submit a local course to the shared library pending queue

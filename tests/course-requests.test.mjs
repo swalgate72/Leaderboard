@@ -188,5 +188,28 @@ reset(); const listAll = env.COURSE_LIBRARY.list;
 for (let i = 0; i < 120; i++) await env.COURSE_LIBRARY.put('course:approved:c_' + i, JSON.stringify({ id: 'c_' + i, name: 'Course ' + i, tees: [] }));
 env.COURSE_LIBRARY.list = async ({ prefix, cursor, limit = 50 }) => { const k = (await listAll({ prefix })).keys, s = Number(cursor ?? 0), e = s + limit; return { keys: k.slice(s, e), list_complete: e >= k.length, cursor: String(e) }; };
 assert.equal((await call('GET', '/courses?q=course 119')).d.courses.length, 1);
+
+// The public counter: only a number and an id, moved by a new request, a finished one and a reported problem
+reset(); const count = async () => { const x = await worker.fetch(new Request('https://w.dev' + R + '/open-count', { headers: { 'CF-Connecting-IP': 'w' } }), env, { waitUntil() {} }); return [x.status, x.headers.get('Cache-Control'), await x.text()]; };
+assert.deepEqual(await count(), [200, 'public, max-age=30', '{"open":0,"latest_id":null}']);
+const una = await join('Una'); await ask('First Park', 'Kent', { email: 'una@example.com' }, una); await new Promise(f => setTimeout(f, 3)); await ask('Second Park', 'Kent');
+const [one, two] = rows().map(x => x.id); assert.equal((await count())[2], JSON.stringify({ open: 2, latest_id: two }));
+await call('PATCH', `${R}/${two}`, { status: 'rejected' }, boss); assert.equal((await count())[2], JSON.stringify({ open: 1, latest_id: one }));
+const made = (await call('POST', `${R}/${one}/course`, { course: card('First Park') }, bot)).d.courseId; assert.equal((await count())[2], '{"open":0,"latest_id":null}');
+await call('POST', `${M}/${made}/report`, { version: 1, note: 'Hole 3 is wrong' }, una); assert.equal((await count())[2], JSON.stringify({ open: 1, latest_id: one }));
+await call('POST', `${R}/${one}/course`, { course: card('First Park') }, bot);
+
+// Status changes by either key, and the admin's fuller view
+for (const status of ['awaiting-validation', 'provisional', 'awaiting-validation']) assert.equal((await call('PATCH', `${R}/${one}`, { status, courseId: made }, bot)).d.request?.status, status);
+assert.equal((await call('PATCH', `${R}/${one}`, { status: 'approved' }, bot)).e.code, 'use_course_routes');
+r = (await call('GET', R + '?status=awaiting-validation', null, boss)).d.requests[0]; assert.ok(r.requesterId); assert.equal(r.wantsReadyEmail, true);
+assert.ok(!('requesterId' in (await call('GET', R, null, bot)).d.requests[0]));
+assert.equal((await call('PATCH', `${R}/${one}`, { status: 'approved' }, boss)).d.status, 'approved'); assert.equal((await call('GET', '/courses/catalogue')).d.courses.length, 1);
+for (let i = 0; i < 240; i++) r = await count(); assert.equal(r[0], 429);
+
+reset(); await ask('Slip', 'Town'); { const c = card('Slip'); c.tees[0].slope = c.tees[0].slopeRating; delete c.tees[0].slopeRating; assert.match((await call('POST', `${R}/${rows()[0].id}/course`, { course: c }, bot)).e.problems.join(), /use slopeRating, not slope/); }
+// The example on the admin page is a card the Worker accepts
+reset(); await ask('Example', 'Town'); const example = JSON.parse(readFileSync(root + 'admin-courses.html', 'utf8').match(/id="json-example">([\s\S]*?)<\/pre>/)[1]);
+assert.equal((await call('POST', `${R}/${rows()[0].id}/course`, { course: example }, bot)).status, 201);
 console.error = quiet;
 console.log('course request tests passed');

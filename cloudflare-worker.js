@@ -3044,6 +3044,7 @@ const later = (ctx, p, what) => {
 async function handleCourseRequests(request, env, ctx, url, seg, method) {
   if (!env.COURSE_LIBRARY) return apiErr('not_configured', 'The course library is not set up.', 503);
   if (seg.length === 1 && method === 'POST') return creqCreate(request, env, ctx);
+  if (seg.length === 2 && seg[1] === 'open-count' && method === 'GET') return creqOpenCount(request, env);
 
   const ipKey = 'creq_key:' + (await clientKey(request));
   if (!(await rateLimit(env, ipKey, 20, 3600, { peek: true }))) return tooMany();
@@ -3070,7 +3071,7 @@ function creqView(r, role, c = null, reports = []) {
   return {
     id: r.id, createdAt: r.created_at, updatedAt: r.updated_at,
     courseName: r.course_name, location: r.location, tees: r.tees, notes: r.notes,
-    ...(role === 'admin' ? { requesterName: r.requester_name } : {}),
+    ...(role === 'admin' ? { requesterName: r.requester_name, requesterId: r.player_id } : {}),
     canCheck: !!r.player_id, wantsReadyEmail: !!r.requester_email || !!r.ready_email_at, readyEmailSentAt: r.ready_email_at,
     status: r.status, duplicateOf: r.duplicate_of, courseId: r.admin_course_id,
     handledAt: r.handled_at, handlerNotes: r.handler_notes,
@@ -3202,6 +3203,17 @@ async function creqNudge(env) {
 }
 
 // ── GET /api/course-requests?status=new,researching ──────────────
+// Public, for a watcher to poll every minute: how many requests the assistant has something to do on, and which
+// moved last. That is a new or half-finished request, and a reported problem makes a request 'researching' again. Nothing about the course or player.
+async function creqOpenCount(request, env) {
+  if (!(await rateLimit(env, 'creq_count:' + (await clientKey(request)), 240, 3600))) return tooMany();
+  const { results } = await env.DB.prepare(
+    `SELECT r.id FROM course_requests r WHERE r.status IN ('new', 'researching') ORDER BY COALESCE((SELECT MAX(x.created_at)
+       FROM course_reports x JOIN request_courses c ON c.id = x.course_id WHERE c.request_id = r.id AND x.resolved_at IS NULL), r.created_at) DESC`).all();
+  return new Response(JSON.stringify({ open: results.length, latest_id: results[0]?.id ?? null }),
+    { headers: { ...API_HEADERS, 'Cache-Control': 'public, max-age=30' } });
+}
+
 async function creqList(env, ctx, url, role) {
   const asked = (url.searchParams.get('status') ?? '').split(',').map(s => s.trim()).filter(Boolean);
   if (asked.some(s => !CREQ_STATUSES.includes(s))) return apiErr('invalid_status', `status must be one of: ${CREQ_STATUSES.join(', ')}.`, 422);
@@ -3232,6 +3244,8 @@ async function creqUpdate(request, env, ctx, row, role) {
   if (!CREQ_STATUSES.includes(status)) return apiErr('invalid_status', `status must be one of: ${CREQ_STATUSES.join(', ')}.`, 422);
   const course = await courseOfRequest(env, row.id);
 
+  // Saving a card already links its course, so repeating the link changes nothing
+  if (body.courseId !== undefined && course?.status === 'provisional' && body.courseId === course.id) delete body.courseId;
   if (body.courseId !== undefined || body.duplicateOf !== undefined) {
     if (role !== 'admin' && (body.courseId !== undefined || course)) return apiErr('admin_only', 'Only the admin key can do this.', 403);
     if (row.status === 'approved') return apiErr('already_approved', 'This course is already in the library.', 409);
@@ -3261,9 +3275,12 @@ async function creqUpdate(request, env, ctx, row, role) {
   }
 
   if (status !== row.status) {
-    if (['approved', 'provisional', 'awaiting-validation'].includes(status)) return apiErr('use_course_routes', 'This status is set by saving, checking or approving a course.', 409);
+    if (status === 'approved' && role === 'admin') return creqApprove(env, row);
+    // Either key may say a saved card is ready for the admin, or put it back
+    const saved = ['provisional', 'awaiting-validation'], move = saved.includes(status) && course?.status === 'provisional' && ['researching', ...saved].includes(row.status);
+    if (!move && [...saved, 'approved'].includes(status)) return apiErr('use_course_routes', 'This status is set by saving, checking or approving a course.', 409);
     if (row.status === 'approved') return apiErr('already_approved', 'This course is already in the library.', 409);
-    if (role !== 'admin' && course?.status === 'provisional') return apiErr('admin_only', 'This request has a provisional course. Leave a note for the admin instead.', 403);
+    if (!move && role !== 'admin' && course?.status === 'provisional') return apiErr('admin_only', 'This request has a provisional course. Leave a note for the admin instead.', 403);
   }
   if (status === 'duplicate' && row.status !== 'duplicate') return apiErr('which_request', 'Send duplicateOf, the id of the request it repeats.', 422);
   const closed = status === 'rejected', reopened = status !== row.status && ['new', 'researching'].includes(status);
@@ -3288,6 +3305,8 @@ const creqCloseCourse = (env, course, status, ts, replacedBy = null) => (course 
 ] : []);
 
 /** Checks a course card. Returns { course } or { problems: [...] }. */
+// Near misses that would otherwise be dropped without a word
+const TEE_KEY_SLIPS = { slope: 'slopeRating', sr: 'slopeRating', slope_rating: 'slopeRating', rating: 'courseRating', cr: 'courseRating', course_rating: 'courseRating', strokeIndex: 'si', stroke_index: 'si', yardage: 'yards', yardages: 'yards', colour: 'color' };
 function checkCourse(input) {
   const problems = [], text = (v, max) => creqText(v, max).replace(/[<>]/g, '');
   const name = text(input?.name, 100);
@@ -3301,6 +3320,7 @@ function checkCourse(input) {
     if (!tee) problems.push(`${at}: name is missing`);
     else if (seen.has(tee.toLowerCase())) problems.push(`${at}: another tee has the same name`);
     seen.add(tee.toLowerCase());
+    for (const [k, right] of Object.entries(TEE_KEY_SLIPS)) if (t?.[k] !== undefined && t[right] === undefined) problems.push(`${at}: use ${right}, not ${k}`);
     const whole = (a, lo, hi) => Array.isArray(a) && a.length === holes && a.every(v => Number.isInteger(v) && v >= lo && v <= hi);
     if (holes !== 9 && holes !== 18) problems.push(`${at}: par must have 9 or 18 holes`);
     else {

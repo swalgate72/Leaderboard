@@ -89,7 +89,7 @@ Tournaments are deleted automatically 400 days after their last change.
 
 ---
 
-# Course requests and provisional courses (build 20261224f)
+# Course requests and provisional courses (build 20261225d)
 
 Do steps 1 to 4 in the Cloudflare dashboard, then merge. Until then the request form says requests aren't available.
 Run the SQL before the new Worker code: "Download my data" and "Delete my account" read the new tables too.
@@ -111,4 +111,5 @@ If the app is merged first, the shared course library still reaches phones throu
 
 Closed requests lose the player's name, notes and link after 12 months. Alerts stop at 30 a day and emails to players at
 40 a day, because Resend's free plan allows 100 a day and recovery emails need some of them. Requests are still saved past
-that. How an assistant works through the queue: `cloudflare/COURSE-REQUESTS.md`.
+that. `GET /api/course-requests/open-count` is public and holds no personal data: an assistant can poll it to know when to look.
+How an assistant works through the queue: `cloudflare/COURSE-REQUESTS.md`.
