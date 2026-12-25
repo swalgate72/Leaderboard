@@ -10,8 +10,8 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261225a';
-import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261225a';
+} from './formats.js?v=20261225b';
+import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261225b';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -240,7 +240,7 @@ export function createSetup(app) {
     if (saved && saved !== setup) { const { format, ...rest } = saved; Object.assign(setup, rest); }
     if (!setup.flow || !game()) return false;
     if (setup.courseId && !course()) setup.courseId = null;
-    add = picked = null; coursePick = false; starting = false;
+    add = picked = null; coursePick = false;
     render();
     return true;
   }
@@ -803,6 +803,8 @@ export function createSetup(app) {
     } finally {
       starting = false;
       if (btn.isConnected) { btn.disabled = false; btn.textContent = startLabel(); }
+      // They went back and returned to Review while it was starting
+      else if (flow()?.step === 'review' && $('screen-setup').classList.contains('active')) redraw();
     }
   }
 

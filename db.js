@@ -10,8 +10,8 @@
 //   rounds         completed and paused round history
 //   settings       owner profile, theme, preferences
 //
-// The version-1 active_rounds store and all its functions are
-// UNCHANGED so the existing live-scoring path keeps working.
+// Load this file under one ?v= tag everywhere (app.js, local.js, sw2.js):
+// two tags are two copies, each with its own connection.
 // ================================================================
 
 const DB_NAME    = 'leaderboard_local';
@@ -25,25 +25,34 @@ const STORE_COMPETITIONS  = 'competitions';
 const STORE_TOURNAMENTS   = 'tournaments';
 
 // ── Internal: open (or reuse) the database ──────────────────────
+// iOS can kill the connection while the app is in the background. Sometimes the
+// next request then fails, and sometimes it never answers at all, which left the
+// app waiting for ever (a round stuck at "Starting…"). So every request goes through
+// run(): one that goes quiet is cancelled and tried once more on a new connection.
+const QUIET_MS = [4000, 8000];   // how long a request may go quiet, first try then second
+const OPEN_MS  = 5000;
+const LOST     = ['InvalidStateError', 'UnknownError', 'AbortError', 'TransactionInactiveError'];
+const noAnswer = () => Object.assign(new Error('This phone\'s storage is not responding. Close Leaderboard completely, open it again and try once more.'), { name: 'StorageTimeout' });
+
 let _db = null;
 // Tracks whether a re-open is already in flight to avoid parallel attempts.
 let _dbOpening = null;
 
-function openDB() {
-  // Reuse cached connection only if it is still healthy.
-  // On iOS/Safari the connection can be killed externally (another tab opens,
-  // the page goes to background, or the browser decides to evict the connection).
-  // In that case _db exists but db.transaction() throws "database connection is
-  // closing". Detect this by checking objectStoreNames — if the connection was
-  // closed the DOMStringList is replaced with a frozen empty one.
-  if (_db && _db.objectStoreNames.contains(STORE_SETTINGS)) return Promise.resolve(_db);
-  if (_db) _db = null; // stale — force re-open
+function dropDB(db) {
+  if (_db === db) _db = null;
+  try { db.close(); } catch {}
+}
 
+function openDB() {
+  if (_db) return Promise.resolve(_db);
   if (_dbOpening) return _dbOpening;
   _dbOpening = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
+    let late = false;
+    const timer = setTimeout(() => { late = true; _dbOpening = null; reject(noAnswer()); }, OPEN_MS);
 
     req.onupgradeneeded = e => {
+      clearTimeout(timer);   // an upgrade takes as long as it needs
       const db      = e.target.result;
       const oldVer  = e.oldVersion;
 
@@ -141,184 +150,149 @@ function openDB() {
     };
 
     req.onsuccess = e => {
-      _db = e.target.result;
+      clearTimeout(timer);
+      const db = e.target.result;
+      if (late) { db.close(); return; }
+      _db = db;
       _dbOpening = null;
       // If another tab (or a SW upgrade) triggers a version change, close
-      // gracefully so the new connection isn't blocked and _db is cleared
-      // so the next operation here re-opens cleanly.
-      _db.onversionchange = () => { _db.close(); _db = null; };
+      // gracefully so the new connection isn't blocked, and the next
+      // operation here re-opens cleanly.
+      db.onversionchange = () => dropDB(db);
       // Also handle the case where the browser closes the connection without
       // a version change (iOS background eviction).
-      _db.onclose = () => { _db = null; };
-      resolve(_db);
+      db.onclose = () => { if (_db === db) _db = null; };
+      resolve(db);
     };
-    req.onerror = e => { _dbOpening = null; reject(e.target.error); };
+    req.onerror = e => { clearTimeout(timer); if (!late) _dbOpening = null; reject(e.target.error); };
   });
   return _dbOpening;
 }
 
+// One transaction on one store. work(store, done, alive) makes the requests, calls done(result)
+// at the end, and alive() whenever a longer job makes progress.
+function attempt(db, name, mode, work, quietMs) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(name, mode);
+    let timer;
+    const alive = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        reject(noAnswer());
+        // Cancelled, so a late write can't land on top of a newer one
+        try { tx.abort(); } catch {}
+      }, quietMs);
+    };
+    const done = value => { clearTimeout(timer); resolve(value); };
+    const fail = err => { clearTimeout(timer); reject(err); };
+    tx.onerror = e => fail(e.target.error);
+    tx.onabort = () => fail(tx.error ?? new DOMException('The save was cancelled', 'AbortError'));
+    alive();
+    try { work(tx.objectStore(name), done, alive, fail); } catch (err) { fail(err); }
+  });
+}
+
+async function run(name, mode, work) {
+  for (let i = 0; ; i++) {
+    let db;
+    try {
+      db = await openDB();
+      return await attempt(db, name, mode, work, QUIET_MS[i]);
+    } catch (err) {
+      if (i || !(err?.name === 'StorageTimeout' || LOST.includes(err?.name))) throw err;
+      console.warn('[db] trying again on a new connection:', name, err.name);
+      if (db) dropDB(db);
+    }
+  }
+}
+
 // ── Generic helpers ──────────────────────────────────────────────
+const collect = (makeReq, keep = () => true) => (store, done, alive) => {
+  const results = [];
+  makeReq(store).onsuccess = e => {
+    const cursor = e.target.result;
+    if (!cursor) { done(results); return; }
+    alive();
+    if (keep(cursor.value)) results.push(cursor.value);
+    cursor.continue();
+  };
+};
+
 function idbGet(store, key) {
-  return openDB().then(db => new Promise((resolve, reject) => {
-    const req = db.transaction(store, 'readonly').objectStore(store).get(key);
-    req.onsuccess = e => resolve(e.target.result ?? null);
-    req.onerror   = e => reject(e.target.error);
-  }));
+  return run(store, 'readonly', (s, done) => { s.get(key).onsuccess = e => done(e.target.result ?? null); });
 }
 
 function idbPut(store, record) {
-  return openDB().then(db => new Promise((resolve, reject) => {
-    const req = db.transaction(store, 'readwrite').objectStore(store).put(record);
-    req.onsuccess = () => resolve();
-    req.onerror   = e => reject(e.target.error);
-  }));
+  return run(store, 'readwrite', (s, done) => { s.put(record).onsuccess = () => done(); });
 }
 
 function idbDelete(store, key) {
-  return openDB().then(db => new Promise((resolve, reject) => {
-    const req = db.transaction(store, 'readwrite').objectStore(store).delete(key);
-    req.onsuccess = () => resolve();
-    req.onerror   = e => reject(e.target.error);
-  }));
+  return run(store, 'readwrite', (s, done) => { s.delete(key).onsuccess = () => done(); });
 }
 
 function idbGetAll(store) {
-  return openDB().then(db => new Promise((resolve, reject) => {
-    const results = [];
-    const req = db.transaction(store, 'readonly').objectStore(store).openCursor();
-    req.onsuccess = e => {
-      const cursor = e.target.result;
-      if (cursor) { results.push(cursor.value); cursor.continue(); }
-      else resolve(results);
-    };
-    req.onerror = e => reject(e.target.error);
-  }));
+  return run(store, 'readonly', collect(s => s.openCursor()));
 }
 
 function idbGetByIndex(store, indexName, value) {
-  return openDB().then(db => new Promise((resolve, reject) => {
-    const results = [];
-    const idx = db.transaction(store, 'readonly').objectStore(store).index(indexName);
-    const req = idx.openCursor(IDBKeyRange.only(value));
-    req.onsuccess = e => {
-      const cursor = e.target.result;
-      if (cursor) { results.push(cursor.value); cursor.continue(); }
-      else resolve(results);
-    };
-    req.onerror = e => reject(e.target.error);
-  }));
+  return run(store, 'readonly', collect(s => s.index(indexName).openCursor(IDBKeyRange.only(value))));
 }
 
 // Clear an entire store (used by backup restore)
 function idbClearStore(store) {
-  return openDB().then(db => new Promise((resolve, reject) => {
-    const req = db.transaction(store, 'readwrite').objectStore(store).clear();
-    req.onsuccess = () => resolve();
-    req.onerror   = e => reject(e.target.error);
-  }));
+  return run(store, 'readwrite', (s, done) => { s.clear().onsuccess = () => done(); });
 }
 
 // Bulk-put many records into a store in a single transaction
 function idbPutMany(store, records) {
   if (!records.length) return Promise.resolve();
-  return openDB().then(db => new Promise((resolve, reject) => {
-    const tx  = db.transaction(store, 'readwrite');
-    const obj = tx.objectStore(store);
-    records.forEach(r => obj.put(r));
-    tx.oncomplete = () => resolve();
-    tx.onerror    = e => reject(e.target.error);
-  }));
+  return run(store, 'readwrite', (s, done, alive) => {
+    records.forEach(r => { s.put(r).onsuccess = alive; });
+    s.transaction.oncomplete = () => done();
+  });
 }
 
 // ================================================================
-// ACTIVE ROUNDS — original API, unchanged
+// ACTIVE ROUNDS
 // ================================================================
 
 export async function idbSave(roundId, state, dirty = true) {
-  const db   = await openDB();
-  const rec  = { roundId, state, dirty, savedAt: Date.now() };
-  return new Promise((resolve, reject) => {
-    const tx  = db.transaction(STORE_ACTIVE, 'readwrite');
-    const req = tx.objectStore(STORE_ACTIVE).put(rec);
-    req.onsuccess = () => resolve();
-    req.onerror   = e => reject(e.target.error);
-  });
+  await idbPut(STORE_ACTIVE, { roundId, state, dirty, savedAt: Date.now() });
 }
 
 // ── Sequence-guarded save (Stage 1 reliability) ──────────────────
 // Writes only if seq >= the stored seq, preventing older async saves
 // from overwriting newer data.  Returns true if the write happened,
 // false if it was skipped because a newer record already exists.
-export async function idbSaveSeq(roundId, state, seq) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx      = db.transaction(STORE_ACTIVE, 'readwrite');
-    const store   = tx.objectStore(STORE_ACTIVE);
-    const getReq  = store.get(roundId);
-    getReq.onsuccess = () => {
-      const existing = getReq.result;
+export function idbSaveSeq(roundId, state, seq) {
+  return run(STORE_ACTIVE, 'readwrite', (store, done) => {
+    store.get(roundId).onsuccess = e => {
+      const existing = e.target.result;
       if (existing && typeof existing.seq === 'number' && existing.seq > seq) {
         // A newer save already won — skip this write silently
-        resolve(false);
+        done(false);
         return;
       }
-      const putReq = store.put({ roundId, state, dirty: true, savedAt: Date.now(), seq });
-      putReq.onsuccess = () => resolve(true);
-      putReq.onerror   = e => reject(e.target.error);
+      store.put({ roundId, state, dirty: true, savedAt: Date.now(), seq }).onsuccess = () => done(true);
     };
-    getReq.onerror = e => reject(e.target.error);
   });
 }
 
-export async function idbLoad(roundId) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx  = db.transaction(STORE_ACTIVE, 'readonly');
-    const req = tx.objectStore(STORE_ACTIVE).get(roundId);
-    req.onsuccess = e => resolve(e.target.result ?? null);
-    req.onerror   = e => reject(e.target.error);
-  });
+export function idbLoad(roundId) {
+  return idbGet(STORE_ACTIVE, roundId);
 }
 
 export async function idbMarkClean(roundId) {
-  const db  = await openDB();
   const rec = await idbLoad(roundId);
-  if (!rec) return;
-  return new Promise((resolve, reject) => {
-    const tx  = db.transaction(STORE_ACTIVE, 'readwrite');
-    const req = tx.objectStore(STORE_ACTIVE).put({ ...rec, dirty: false });
-    req.onsuccess = () => resolve();
-    req.onerror   = e => reject(e.target.error);
-  });
+  if (rec) await idbPut(STORE_ACTIVE, { ...rec, dirty: false });
 }
 
-export async function idbClear(roundId) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx  = db.transaction(STORE_ACTIVE, 'readwrite');
-    const req = tx.objectStore(STORE_ACTIVE).delete(roundId);
-    req.onsuccess = () => resolve();
-    req.onerror   = e => reject(e.target.error);
-  });
+export function idbClear(roundId) {
+  return idbDelete(STORE_ACTIVE, roundId);
 }
 
-export async function idbGetDirty() {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx      = db.transaction(STORE_ACTIVE, 'readonly');
-    const results = [];
-    const req     = tx.objectStore(STORE_ACTIVE).openCursor();
-    req.onsuccess = e => {
-      const cursor = e.target.result;
-      if (cursor) {
-        if (cursor.value.dirty) results.push(cursor.value);
-        cursor.continue();
-      } else {
-        resolve(results);
-      }
-    };
-    req.onerror = e => reject(e.target.error);
-  });
+export function idbGetDirty() {
+  return run(STORE_ACTIVE, 'readonly', collect(s => s.openCursor(), rec => rec.dirty));
 }
 
 // ================================================================
@@ -361,26 +335,18 @@ export const rounds = {
   putMany: records => idbPutMany(STORE_ROUNDS, records),
   getByStatus: status => idbGetByIndex(STORE_ROUNDS, 'status', status),
 
-  // Atomic get-then-put in a single readwrite transaction using the shared
-  // db connection.  Avoids iOS Safari IDB hangs caused by opening two
-  // separate transactions (or two openDB() calls) with an await between them.
+  // Atomic get-then-put in a single readwrite transaction.  Avoids iOS Safari
+  // IDB hangs caused by opening two separate transactions with an await between them.
   getAndPut: (id, updateFn) =>
-    openDB().then(db => new Promise((resolve, reject) => {
-      const tx      = db.transaction(STORE_ROUNDS, 'readwrite');
-      const store   = tx.objectStore(STORE_ROUNDS);
-      const getReq  = store.get(id);
-      getReq.onsuccess = () => {
-        const existing = getReq.result;
-        if (!existing) { reject(new Error('Round not found: ' + id)); return; }
+    run(STORE_ROUNDS, 'readwrite', (store, done, _alive, fail) => {
+      store.get(id).onsuccess = e => {
+        const existing = e.target.result;
+        if (!existing) { fail(new Error('Round not found: ' + id)); return; }
         let updated;
-        try { updated = updateFn(existing); } catch (err) { reject(err); return; }
-        const putReq = store.put(updated);
-        putReq.onsuccess = () => resolve();
-        putReq.onerror   = ev => reject(ev.target.error);
+        try { updated = updateFn(existing); } catch (err) { fail(err); return; }
+        store.put(updated).onsuccess = () => done();
       };
-      getReq.onerror = ev => reject(ev.target.error);
-      tx.onerror     = ev => reject(ev.target.error);
-    })),
+    }),
 };
 
 // ================================================================
