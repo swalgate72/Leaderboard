@@ -3739,7 +3739,7 @@ html.light .holes-btn.active {
 .sp-ctx { margin-top: 2px; font-size: 12px; color: var(--text-muted); }
 .sp-cols, .sp-num-btn { display: grid; grid-template-columns: 1fr 1.6fr 1fr; align-items: center; }
 .sp-cols { margin: 12px 0 5px; padding: 0 9px; font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--text-muted); }
-#sp-grid { position: relative; display: grid; gap: 6px; max-height: 42vh; margin-bottom: 11px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+#sp-grid { position: relative; display: grid; gap: 6px; max-height: 56vh; margin-bottom: 11px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .sp-num-btn { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 14px; background: #fff; color: var(--text); font-family: var(--font-ui); cursor: pointer; }
 .sp-num-btn b { font-size: 25px; font-weight: 900; line-height: 1.1; }
 .sp-num-btn span { font-size: 15px; font-weight: 700; color: var(--text-muted); }
@@ -3755,6 +3755,7 @@ html.light .holes-btn.active {
 
 /* Short phones */
 @media (max-height: 740px) {
+  #sp-grid { max-height: 42vh; }
   .game-hero { padding-bottom: 8px; }
   .gh-hole { margin-top: 6px; }
   .gh-hole-btn { font-size: 30px; }

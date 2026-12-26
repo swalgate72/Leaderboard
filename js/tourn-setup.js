@@ -5,10 +5,10 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261225e';
-import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261225e';
-import { tourneyGames, tourneyModes, makeGroups, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261225e';
-import { shortNames } from '../scoring.js?v=20261225e';
+import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261226a';
+import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261226a';
+import { tourneyGames, tourneyModes, makeGroups, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261226a';
+import { shortNames } from '../scoring.js?v=20261226a';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -88,6 +88,25 @@ export function roundsPart(ctx, d, redraw, { locked = () => false, max = 8 } = {
   };
 }
 
+/**
+ * Set one group's tee time. The groups after it follow ten minutes apart, as long as they are
+ * empty or still hold the time this filled in before. A time typed for a group is left alone.
+ */
+export function fillTimes(groups, at, time) {
+  const plus = (from, i) => {
+    if (!from) return '';
+    const [h, m] = from.split(':').map(Number), t = (h * 60 + m + i * 10) % 1440;
+    return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+  };
+  const was = groups[at].time ?? '';
+  groups[at].time = time;
+  if (!time) return;
+  for (let i = at + 1; i < groups.length; i++) {
+    if ((groups[i].time ?? '') !== plus(was, i - at)) break;
+    groups[i].time = plus(time, i - at);
+  }
+}
+
 // ── Groups: tap a player, then who to swap with, or a space ──────
 // pairs: 'show' puts partners together; 'keep' moves whole pairs, once they have played a round
 export function groupsPart(ctx, st, redraw, { players, size, pairs = '', locked = new Set(), times = true, bar = null, add = false }) {
@@ -135,13 +154,10 @@ export function groupsPart(ctx, st, redraw, { players, size, pairs = '', locked 
       out: () => { const move = unit(st.picked); g.forEach(x => { x.players = x.players.filter(p => !move.includes(p)); }); st.picked = null; ctx.saved?.(); redraw(); },
     },
     wire: el => el.querySelectorAll('[data-time]').forEach(x => x.addEventListener('change', () => {
-      const at = g.findIndex(q => q.id === x.dataset.time); g[at].time = x.value;
-      // The first time given fills in the rest, ten minutes apart
-      if (x.value && g.every((q, i) => i === at || !q.time)) {
-        const [h, m] = x.value.split(':').map(Number);
-        g.forEach((q, i) => { if (i > at) { const t = (h * 60 + m + (i - at) * 10) % 1440; q.time = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; } });
-        redraw();
-      }
+      const at = g.findIndex(q => q.id === x.dataset.time);
+      fillTimes(g, at, x.value);
+      // Written into the boxes, because drawing the page again would close the time picker
+      el.querySelectorAll('[data-time]').forEach(o => { if (o !== x) o.value = g.find(q => q.id === o.dataset.time)?.time ?? ''; });
       ctx.saved?.();
     })),
   };
@@ -149,8 +165,8 @@ export function groupsPart(ctx, st, redraw, { players, size, pairs = '', locked 
 
 // ── Adding players: friends or a guest ───────────────────────────
 // done(players) gets the people picked, as { name, hcp }
-export function addPage(ctx, { taken, back, done, title = 'Add players', one = false }) {
-  const { app } = ctx, st = { tab: app.friends().length ? 'friends' : 'guest', q: '', name: '', index: '', picked: new Set() };
+export function addPage(ctx, { taken, back, done, title = 'Add players', one = false, guest = false }) {
+  const { app } = ctx, st = { tab: app.friends().length && !guest ? 'friends' : 'guest', q: '', name: '', index: '', picked: new Set() };
   const has = n => taken().some(t => t.trim().toLowerCase() === String(n).trim().toLowerCase());
   const friends = [...app.friends()].sort((a, b) => (b.playCount ?? 0) - (a.playCount ?? 0) || String(a.name).localeCompare(String(b.name)));
   const missing = x => x.hcp == null || x.hcp === '';
@@ -354,7 +370,8 @@ export function startWizard(ctx, { resume = false } = {}) {
     page({ back: () => go(2), body: part.html, foot: footer('Next: players', { why: part.why }), segs: part.segs, on: { ...part.on, next: () => go(4) }, wire: part.wire });
   }
 
-  const addTo = gid => addPage(ctx, {
+  const addTo = (gid, guest = false) => addPage(ctx, {
+    guest,
     taken: () => d.players.map(p => p.name), back: draw,
     done: more => {
       more.forEach(p => {
@@ -376,14 +393,14 @@ export function startWizard(ctx, { resume = false } = {}) {
     });
     page({
       back: () => go(3),
-      body: `<div class="su-two tn-first"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="friends">Add guest</button></div>
+      body: `<div class="su-two tn-first"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="guest">Add guest</button></div>
         ${n ? label(`${plural(n, 'player')} in ${plural(inG, 'group')}`, n > 1 ? 'Tap a player to move them' : '') : ''}
         ${part.html}
         ${n > d.size ? '<button type="button" class="su-second tn-wide" data-a="mix">Mix up the groups</button>' : ''}
         <p class="su-lead su-gap">Players can also join later with the code.</p>`,
       foot: footer(pairs() ? 'Next: pairs' : 'Next: options', { why: n ? '' : 'Add at least one player' }),
       on: {
-        ...part.on, friends: () => addTo(null),
+        ...part.on, friends: () => addTo(null), guest: () => addTo(null, true),
         mix: () => { d.players = shuffle(d.players); regroup(); draw(); },
         hcp: () => { const p = d.players.find(x => x.id === st.picked); ctx.askIndex(p.name, app.fmtIndex(p.hcp), h => { p.hcp = h; st.picked = null; save(); draw(); }); },
         remove: () => { const id = st.picked; d.players = d.players.filter(p => p.id !== id); if (id === d.me) d.me = null; st.groups.forEach(g => { g.players = g.players.filter(p => p !== id); }); st.groups = st.groups.filter(g => g.players.length).map((g, i) => ({ ...g, id: `g${i + 1}` })); st.picked = null; save(); draw(); },

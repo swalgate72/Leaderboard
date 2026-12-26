@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261225e">
+  <link rel="stylesheet" href="styles.css?v=20261226a">
   <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
   <script src="jsQR.min.js?v=1.4.0"></script>
 </head>
@@ -54,6 +54,10 @@
     <div class="home-continue" id="home-continue" hidden>
       <button type="button" class="home-wide is-lime" id="btn-home-continue" hidden><span><b id="home-continue-title"></b><small id="home-continue-sub"></small></span><svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
       <button type="button" class="home-cancel" id="btn-home-cancel">Cancel</button>
+    </div>
+    <div class="home-continue has-cancel" id="home-course" hidden>
+      <button type="button" class="home-wide is-lime" id="btn-home-course"><span><b>Your course is ready to check</b><small id="home-course-sub"></small></span></button>
+      <button type="button" class="home-cancel" id="btn-home-course-later">Later</button>
     </div>
     <h1>How many are playing?</h1>
     <div class="home-counts">
@@ -1680,7 +1684,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261225e"></script>
+<script type="module" src="js/app.js?v=20261226a"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -3423,6 +3427,7 @@
       <div class="field"><label for="noprof-lname">Last name</label><input id="noprof-lname" type="text" autocomplete="family-name"></div>
       <div class="field"><label for="noprof-hcp">Handicap index</label><input id="noprof-hcp" type="number" step="0.1" min="0" max="54" inputmode="decimal">
         <div class="hint">For example 18.7. You can add it later.</div></div>
+      <p class="su-err" id="noprof-err" role="alert"></p>
       <div class="stack">
         <button class="btn btn-primary btn-full" id="btn-noprof-save" type="button">Create player</button>
         <button class="btn btn-ghost btn-full" id="btn-noprof-back" type="button">Back</button>
