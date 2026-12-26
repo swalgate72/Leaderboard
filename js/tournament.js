@@ -9,14 +9,14 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261226b';
-import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261226b';
-import { boardHtml, signed } from './board.js?v=20261226b';
+import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261226c';
+import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261226c';
+import { boardHtml, signed } from './board.js?v=20261226c';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261226b';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261226b';
+} from './standings.js?v=20261226c';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261226c';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -33,7 +33,7 @@ export function tournamentFromLocation(loc = window.location) {
 export const keepPending = link => write(PENDING, { ...link, at: Date.now() });
 
 // app: { courses(), friends(), me(), homeCourse(), lastTee(course), addCourse(cb), saveGuest(name, index), nameMatches, fmtIndex, parseIndex,
-//        showScreen(id), showNav(on), goHome(), sheet, closeSheet, store, workerUrl, siteUrl, qr(url), scan(cb),
+//        showScreen(id), showNav(on), goHome(), sheet, closeSheet, store, workerUrl, siteUrl, qr(url), scan(),
 //        startRound(opts), openRound(id), endRound(id), round(), older: { list(), open(code), find(code) }, toast(text) }
 export function createTournaments(app) {
   const $ = id => document.getElementById(id);
@@ -205,14 +205,14 @@ export function createTournaments(app) {
     view = null;
     page({
       key: 'join', title: 'Join a tournament', meta: 'Use the code from the organiser', nav: true, back: hub,
-      body: `<label class="su-field"><span>Tournament code</span><input id="tj-code" class="tn-code-in" type="text" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(code)}"></label>
-        <button type="button" class="tn-dark" data-a="find">Find tournament</button><div class="su-vs">or</div>
-        <button type="button" class="su-second tn-wide" data-a="scan">Scan a QR code</button>
+      body: `<button type="button" class="su-second tn-wide tn-scan-btn" data-a="scan">Scan QR code</button><div class="su-vs">or</div>
+        <label class="su-field"><span>Tournament code</span><input id="tj-code" class="tn-code-in" type="text" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(code)}"></label>
+        <button type="button" class="tn-dark" data-a="find">Find tournament</button>
         <p class="su-lead tn-mid">Got a link? Just open it and you will come straight here.</p>
         ${problem ? `<div class="su-note is-red" role="alert"><b>${problem === 'bad' ? 'That code did not work' : 'Couldn’t look that up'}</b><span>${problem === 'bad' ? 'Check the six characters, or ask the organiser for a new one.' : esc(problem)}</span></div>` : ''}`,
       on: {
         find: () => find($('tj-code').value),
-        scan: () => app.scan(text => { let link = null; try { link = tournamentFromLocation(new URL(text)); } catch {} const c = link?.code ?? String(text).trim(); if (link?.secret) arrive(link); else find(c); }),
+        scan: () => app.scan(),
       },
       wire: el => {
         const i = el.querySelector('#tj-code');
@@ -234,6 +234,8 @@ export function createTournaments(app) {
       join(code, e.code === 'not_found' ? 'bad' : e.message);
     }
   }
+  // Is there a tournament with this code? When the server can't say, find() explains why.
+  const exists = code => refresh(code).then(() => true, e => (e.code === 'not_found' ? app.older.find(code) : true));
   // A link was opened. A second organiser's link also carries the organiser key.
   async function arrive({ code, secret }) {
     if (secret) {
@@ -381,7 +383,7 @@ export function createTournaments(app) {
       const { t, players, joined } = rec.live, r = currentRound(t), who = players.filter(p => joined.includes(p.id)).length;
       page({
         key: `code-${code}`, title: t.name, meta: fresh ? 'Published, ready for players' : 'Code and invite link', back: () => home(rec),
-        body: `<div class="su-card tn-qr"><div id="tn-qr" aria-hidden="true"></div><b>${code}</b><p>Scan the QR or enter this code to join</p></div>
+        body: `<div class="su-card tn-qr"><div id="tn-qr" aria-hidden="true"></div><b>${code}</b><p>Scan the QR or enter this code to join</p><p>Players with the app should scan this from inside Leaderboard (Home → Scan a code) so it opens in their profile.</p></div>
           <div class="su-two"><button type="button" class="su-pill is-dark" data-a="share">Share link</button><button type="button" class="su-pill" data-a="copy">Copy link</button></div>
           ${label('Who has joined')}<div class="su-card">${players.map(p => { const g = r ? groupOf(r, p.id) : null; return `<div class="su-row"><span class="gi-avatar">${esc(initials(p.name))}</span><span class="su-id"><b>${esc(p.name)}</b><small>${p.id === rec.me && isOrg(rec) ? 'Organiser, ' : ''}${g ? `group ${g.id.slice(1)}` : 'no group yet'}</small></span>${joined.includes(p.id) ? tag('Joined') : tag('Waiting', 'amber')}</div>`; }).join('') || '<p class="su-lead">Nobody yet.</p>'}</div>
           <p class="su-lead su-gap">Players don’t have to join for you to score them.</p>`,
@@ -1026,7 +1028,7 @@ export function createTournaments(app) {
   const finished = async () => { await loadAll(); return [...all.values()].filter(r => r.live && r.status === 'finished' && (r.me || r.secret)).map(r => ({ code: r.code, name: r.name, meta: `${gameName(r.live.t.settings)}, ${plural(r.live.t.rounds.length, 'round')}`, won: winners(r), at: Math.max(0, ...r.live.t.rounds.map(x => x.closedAt ?? 0)), mine: (() => { const s = standings(r.live), m = s.rows.find(x => x.ids.includes(r.me)); return m?.pos ? ORD(m.pos) : ''; })() })); };
 
   return {
-    hub, open, join, arrive, start, unsent: () => Object.keys(outbox()).length, flush, saved, send, dropped, forRound, finishing, finished, get,
+    hub, open, join, arrive, exists, start, unsent: () => Object.keys(outbox()).length, flush, saved, send, dropped, forRound, finishing, finished, get,
     boardFor: async code => { const rec = await get(code); if (rec?.live) board(rec, { from: 'round' }); },
     onPaint: fn => { painter = fn; }, watch: code => refresh(code).then(paint).catch(() => {}),
   };

@@ -18,9 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261226b">
-  <!-- jsQR: fallback QR decoder for browsers without BarcodeDetector (iOS PWA) -->
-  <script src="jsQR.min.js?v=1.4.0"></script>
+  <link rel="stylesheet" href="styles.css?v=20261226c">
 </head>
 <body class="local-mode">
 
@@ -67,6 +65,7 @@
       <button type="button" class="home-count" data-count="4"><svg viewBox="0 0 105 49" aria-hidden="true"><g transform="translate(0 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g><g transform="translate(27 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g><g transform="translate(54 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g><g transform="translate(81 0)"><circle cx="12" cy="8" r="7.5"/><path d="M0 46V29a11 11 0 0 1 11-11h2a11 11 0 0 1 11 11v17a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3z"/></g></svg><span><b>4 Players</b><small>Fourball</small></span></button>
     </div>
     <button type="button" class="home-wide is-dark" id="btn-home-tournament"><svg class="home-flag" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M6 4.500l12 3.500-12 4z" fill="#d9ff62"/></svg><span><b>Tournament</b><small>Start or join a multi-group event</small></span><svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
+    <button type="button" class="home-wide" id="btn-home-scan"><span><b>Scan a code</b><small>Add a friend or join a tournament</small></span><svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
     <button type="button" class="home-wide" id="btn-home-calc"><span><b>Handicap Calculator</b><small>Course and playing handicap</small></span><svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
   </div>
 </div>
@@ -1118,8 +1117,9 @@
     <div class="card connect-card">
       <div data-logo="52" data-logo-dark></div>
       <b>Connect with a friend</b>
-      <p>Show them your QR code or type in theirs. You can then add each other to rounds in one tap.</p>
+      <p>Show them your QR code, or scan theirs. You can then add each other to rounds in one tap.</p>
       <button class="btn btn-primary btn-full" id="btn-friend-invite" type="button">Show or enter a code</button>
+      <button class="su-second tn-wide" id="btn-friends-scan" type="button">Scan QR code</button>
       <div class="addgrid">
         <button id="btn-open-invite" type="button">Copy app link</button>
         <button id="btn-add-guest-friend" type="button">+ Add player</button>
@@ -1684,7 +1684,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261226b"></script>
+<script type="module" src="js/app.js?v=20261226c"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -3216,6 +3216,7 @@
     <div style="padding:0 1rem 1.25rem;">
       <p style="font-size:0.85rem;color:var(--muted);margin:0 0 0.6rem;line-height:1.45;">
         Let your friend scan this, send them the link, or read out the code.
+        Friends with the app should scan this from inside Leaderboard (Friends → Scan QR code) so it opens in their profile.
       </p>
       <div id="fi-qr" aria-label="Friend invite QR code"
         style="background:#fff;border-radius:12px;padding:10px;margin:0 auto 0.6rem;
@@ -3234,6 +3235,7 @@
 
       <div style="border-top:1px solid var(--border);margin:0.5rem 0 0.75rem;"></div>
       <p style="font-size:0.85rem;color:var(--muted);margin:0 0 0.5rem;">Got a code from a friend?</p>
+      <button id="btn-fi-scan" class="btn btn-outline btn-full" type="button" style="font-weight:800;margin-bottom:0.5rem;">Scan QR code</button>
       <div style="display:flex;gap:0.5rem;">
         <input id="fi-enter-code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false"
           inputmode="text" placeholder="K7P4QX" aria-label="Friend's invite code"
