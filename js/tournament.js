@@ -9,14 +9,14 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261225d';
-import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261225d';
-import { boardHtml, signed } from './board.js?v=20261225d';
+import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261226a';
+import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261226a';
+import { boardHtml, signed } from './board.js?v=20261226a';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261225d';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261225d';
+} from './standings.js?v=20261226a';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261226a';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -722,7 +722,7 @@ export function createTournaments(app) {
         ${s.rows.length > 4 ? `<button type="button" class="su-second tn-wide" data-a="board">See all ${s.rows.length}</button>` : '<button type="button" class="su-second tn-wide" data-a="board">Hole by hole</button>'}
         ${next ? `${label('Next')}<div class="su-card"><div class="su-row"><span class="su-id"><b>Round ${next.n}, ${esc(next.course?.name ?? 'course to be picked')}</b><small>${[dayText(next.date), next.course ? `${esc(next.course.tee.name)} tees` : ''].filter(Boolean).join(', ') || 'No date set'}</small>${prov(next.course)}</span></div></div>` : ''}
         ${changes(rec, n)}
-        ${mine ? `<button type="button" class="su-second tn-wide" data-a="fix">Fix a score in round ${n}</button>` : ''}
+        ${mine ? `<button type="button" class="su-second tn-wide" data-a="fix">Fix a score in round ${n}</button>` : editable(t, rd) ? '' : `<p class="su-lead su-gap">Round ${n} is closed, so its scores can’t be changed.</p>`}
         <button type="button" class="su-second tn-wide" data-a="share">Share standings</button>`,
       foot: need && org ? footer(`Set up round ${next.n} groups`, { note: isTeamGame(gameById(t.settings.game)) ? 'The teams stay the same' : 'Keep the same groups or redraw by position' }) : footer('Go to tournament', { a: 'home' }),
       on: { fix: () => fix(rec, n), next: () => nextGroups(rec), home: () => home(rec), board: () => board(rec, { from: null }), share: () => shareStandings(rec), who: v => player(rec, v, () => between(rec, n)) },
@@ -787,13 +787,14 @@ export function createTournaments(app) {
         ${label('Players and groups')}${loose.length ? `<div class="su-note is-amber tn-first"><b>${plural(loose.length, 'player')} without a group</b><span>${esc(list(loose.slice(0, 4).map(p => p.name)))}${loose.length > 4 ? ' and others' : ''}</span></div>` : ''}
         <div class="su-card">${menuRow('late', begun ? 'Add a late player' : 'Add a player', begun ? 'Joins a group that has not started, or the next round' : 'Then put them in a group')}
           ${menuRow('groups', 'Move players between groups', 'Groups that have not started')}
+          ${menuRow('out', 'Take a player out', 'Anyone who has no scores')}
           ${menuRow('hcps', 'Change a handicap', begun ? 'Between rounds only' : 'For round ' + r.n + ' on')}</div>
         ${label('Tournament')}
         <div class="su-card">${menuRow('details', 'Edit details and options', 'Name, dates, ties, prizes')}${menuRow('rounds', 'Courses and rounds', 'Rounds that have not started')}
           ${menuRow('code', 'Code and invite link', rec.code)}${menuRow('second', 'Second organiser', 'Send them a private link')}</div>
         <button type="button" class="tn-red" data-a="finish">Finish tournament early</button>`,
       on: {
-        close: () => closePage(rec), late: () => late(rec), groups: () => (groups.length ? moveGroups(rec) : nextGroups(rec)), details: () => editDetails(rec), rounds: () => editRounds(rec), code: () => published(rec.code), second: () => secondOrganiser(rec), finish: () => finishEarly(rec),
+        close: () => closePage(rec), late: () => late(rec), groups: () => (groups.length ? moveGroups(rec) : nextGroups(rec)), details: () => editDetails(rec), out: () => takeOut(rec), rounds: () => editRounds(rec), code: () => published(rec.code), second: () => secondOrganiser(rec), finish: () => finishEarly(rec),
         hcps: () => { if (begun) say(`Wait until round ${r.n} is closed`); else handicaps(rec); },
       },
     });
@@ -932,7 +933,7 @@ export function createTournaments(app) {
         key: 'hcps', title: 'Change a handicap', meta: `For round ${r.n} on`, back: () => controls(rec),
         body: `<p class="su-lead">Tap a player to change their index for this tournament only.</p><div class="su-card">${players.map(p => `<button type="button" class="su-row" data-a="one" data-v="${p.id}"><span class="su-id"><b>${esc(p.name)}</b><small>${now.get(p.id) !== p.hcp ? `Started on ${app.fmtIndex(p.hcp)}` : 'Index'}</small></span><b class="tn-num">${app.fmtIndex(now.get(p.id))}</b>${chevron}</button>`).join('')}</div>
           ${r.course && r.groups.length ? '<button type="button" class="su-second tn-wide" data-a="shots">See shots by hole</button>' : ''}
-          <button type="button" class="tn-link" data-a="gone">Take a player out of the tournament</button>`,
+`,
         foot: footer('Save handicaps', { why: moved.length ? '' : 'Nothing changed yet' }),
         on: {
           one: v => { const p = players.find(x => x.id === v); ctx.askIndex(p.name, app.fmtIndex(now.get(v)), h => { now.set(v, h); draw(); }); },
@@ -941,7 +942,6 @@ export function createTournaments(app) {
             await change(rec, live => ({ players: live.players.map(p => { const v = now.get(p.id), was = p.adj ?? p.hcp; return !moved.some(m => m.id === p.id) || v === was ? p : r.n === 1 ? { ...p, hcp: v, adj: v } : { ...p, adj: v, changes: [...(p.changes ?? []), { n: r.n - 1, before: was, after: v, auto: false }] }; }) }));
             say('Handicaps saved'); controls(rec);
           }),
-          gone: () => takeOut(rec),
         },
       });
     };
@@ -949,12 +949,21 @@ export function createTournaments(app) {
   }
   function takeOut(rec) {
     const { players, t } = rec.live, scored = new Set(Object.values(rec.live.scores ?? {}).flatMap(r => Object.values(r).filter(c => c.thru > 0).flatMap(c => (c.players ?? []).map(p => p.id))));
-    const free = players.filter(p => !scored.has(p.id));
-    sheet({ title: 'Take a player out', text: free.length ? 'Only players with no scores can be taken out.' : 'Everyone has a score already, so nobody can be taken out. Leave them out of the next groups instead.',
+    const r = currentRound(t), going = new Set(r ? r.groups.filter(g => startedGroups(rec.live, r).has(g.id)).flatMap(g => g.players) : []);
+    const free = players.filter(p => !scored.has(p.id) && !going.has(p.id));
+    sheet({ title: 'Take a player out', text: free.length ? 'Only players with no scores, whose group has not started, can be taken out.' : 'Everyone has started or has a score, so nobody can be taken out. Leave them out of the next groups instead.',
       html: free.length ? `<div class="su-card tn-scroll">${free.map((p, i) => `<button type="button" class="su-row" data-i="${i}"><span class="su-id"><b>${esc(p.name)}</b></span></button>`).join('')}</div>` : '', buttons: [{ label: 'Cancel', quiet: true }],
       wire: el => el.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => {
         const id = free[Number(b.dataset.i)].id; closeSheet();
-        run(null, '', async () => { await change(rec, live => ({ players: live.players.filter(p => p.id !== id), removed: [id], rounds: live.t.rounds.map(r => (roundClosed(r) ? r : { ...r, groups: r.groups.map(g => ({ ...g, players: g.players.filter(x => x !== id) })).filter(g => g.players.length) })) })); say('Taken out'); controls(rec); });
+        run(null, '', async () => {
+          let begun = false;
+          await change(rec, live => {
+            const now = live.t.rounds.find(x => !roundClosed(x));
+            begun = !!now?.groups.some(g => g.players.includes(id) && startedGroups(live, now).has(g.id));   // they teed off while this was open
+            return begun ? null : { players: live.players.filter(p => p.id !== id), removed: [id], rounds: live.t.rounds.map(r => (roundClosed(r) ? r : { ...r, groups: r.groups.map(g => ({ ...g, players: g.players.filter(x => x !== id) })).filter(g => g.players.length) })) };
+          });
+          say(begun ? 'Their group has just started, so they can’t be taken out' : 'Taken out'); controls(rec);
+        });
       })) });
   }
 

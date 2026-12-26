@@ -3,6 +3,10 @@
     {
       "source": "/live",
       "destination": "/live.html"
+    },
+    {
+      "source": "/view",
+      "destination": "/view.html"
     }
   ],
   "functions": {

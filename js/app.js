@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261225d';
+window.APP_BUILD = '20261226a';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261225d';
+} from '../provider.js?v=20261226a';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261225d';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261225d';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261226a';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261226a';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,13 +72,14 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261225d';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261225d';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261225d';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261225d';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261225d';
-import { scanQr } from './scan.js?v=20261225d';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261225d';
+} from '../scoring.js?v=20261226a';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261226a';
+import { packRound, slimState } from './round-link.js?v=20261226a';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261226a';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261226a';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261226a';
+import { scanQr } from './scan.js?v=20261226a';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261226a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -87,12 +88,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261225d';
+} from './cloud.js?v=20261226a';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261225d';
+} from './cloud-backup.js?v=20261226a';
 
 
 // ================================================================
@@ -3778,6 +3779,7 @@ async function showHome() {
   if (currentUser) updateActiveGamesBadge();
 
   _renderHomeHead();
+  _renderHomeCourse();
 
   try {
     // Stage 2: use unified collector so IDB-only rounds appear in badge/card
@@ -3945,6 +3947,8 @@ function _hcpcParseIndex(str) {
   if (isNaN(n) || n > 54 || n < -10) return null;
   return plus ? -Math.abs(n) : n;
 }
+
+const BAD_INDEX = 'Enter an index up to 54, such as 12.4.';
 
 // Whole-number handicap for display: negative = plus handicap
 function _hcpcFmtWhole(n) {
@@ -5465,6 +5469,7 @@ document.getElementById('modal-add-game-player-close')?.addEventListener('click'
   // Restore title, save-guest checkbox, tee section and email field
   const titleEl = document.querySelector('#modal-add-game-player .modal-header div');
   if (titleEl) titleEl.textContent = 'New Player';
+  document.getElementById('btn-game-confirm-player').textContent = '✓ Add Player';
   const sg = document.getElementById('game-manual-save-guest');
   if (sg) {
     sg.disabled = false;
@@ -5524,6 +5529,7 @@ document.getElementById('btn-add-guest-friend')?.addEventListener('click', () =>
   // Reset modal title and clear any lingering edit-mode flags
   const titleEl = document.querySelector('#modal-add-game-player .modal-header div');
   if (titleEl) titleEl.textContent = 'New Player';
+  document.getElementById('btn-game-confirm-player').textContent = '✓ Add Player';
   const modal = document.getElementById('modal-add-game-player');
   delete modal.dataset.editGuestId;
   delete modal.dataset.editRealFriendId;
@@ -5560,6 +5566,12 @@ document.getElementById('btn-game-confirm-player')?.addEventListener('click', as
     confirmBtn._busy = false; confirmBtn.disabled = false;
     return;
   }
+  const hcp = hcpRaw ? _hcpcParseIndex(hcpRaw) : 0;
+  if (hcp == null || document.getElementById('game-manual-hcp').validity.badInput) {
+    _tell(BAD_INDEX);
+    confirmBtn._busy = false; confirmBtn.disabled = false;
+    return;
+  }
 
   // Close modal immediately — before async work
   const modal = document.getElementById('modal-add-game-player');
@@ -5567,7 +5579,6 @@ document.getElementById('btn-game-confirm-player')?.addEventListener('click', as
   // Reset button state so next player can be added
   confirmBtn._busy = false;
   confirmBtn.disabled = false;
-  const hcp  = hcpRaw ? parseFloat(hcpRaw) : 0;
 
   // Collect tee table data (home course handicaps)
   const homeCourseId = document.getElementById('game-manual-course-select')?.value || null;
@@ -5622,6 +5633,7 @@ document.getElementById('btn-game-confirm-player')?.addEventListener('click', as
     }
     const titleEl2 = document.querySelector('#modal-add-game-player .modal-header div');
     if (titleEl2) titleEl2.textContent = 'New Player';
+    confirmBtn.textContent = '✓ Add Player';
     allFriends = await friendsLoad(currentUser.id);
     await showFriends();
     return;
@@ -12119,7 +12131,9 @@ window.jumpToHole = function(holeIdx) {
   const played = gameState.log?.length ?? 0;
   // Can only jump to played holes or the current next hole
   if (holeIdx > played) _toast(`Score hole ${holeNo(gameState, played)} first. Hole ${holeNo(gameState, holeIdx)} opens when you get there.`);
-  gameState.hole = Math.min(holeIdx, played);
+  const to = Math.min(holeIdx, played);
+  if (to === gameState.hole) return;   // already there: drawing it again would lose the scores being entered
+  gameState.hole = to;
   renderScoreHeader();
   renderHolePanel();
 };
@@ -14940,7 +14954,7 @@ function buildEndRoundScorecard(state) {
 // SHARE OPTIONS MODAL
 // ================================================================
 
-function showShareOptions() {
+function showShareOptions({ link = true } = {}) {
   return new Promise(resolve => {
     // Remove any existing
     document.getElementById('_share-options-modal')?.remove();
@@ -14961,12 +14975,12 @@ function showShareOptions() {
           background:var(--green);color:#fff;border:none;border-radius:10px;cursor:pointer;">
           Share as Image (WhatsApp, Messages…)
         </button>
-        <button id="_share-link-btn" style="width:100%;padding:0.85rem;margin-bottom:0.5rem;
+        ${link ? `<button id="_share-link-btn" style="width:100%;padding:0.85rem;margin-bottom:0.5rem;
           font-family:var(--font-ui);font-size:1rem;font-weight:800;
           background:var(--surface2);color:var(--white);border:1px solid var(--border);
           border-radius:10px;cursor:pointer;">
           Share as Link
-        </button>
+        </button>` : ''}
         <button id="_share-cancel-btn" style="width:100%;padding:0.65rem;
           font-family:var(--font-ui);font-size:0.9rem;font-weight:700;
           background:none;color:var(--muted);border:none;cursor:pointer;">
@@ -14979,7 +14993,7 @@ function showShareOptions() {
     const cleanup = (val) => { modal.remove(); resolve(val); };
     modal.addEventListener('click', e => { if (e.target === modal) cleanup(null); });
     document.getElementById('_share-img-btn')   .onclick = () => cleanup('image');
-    document.getElementById('_share-link-btn')  .onclick = () => cleanup('link');
+    document.getElementById('_share-link-btn')?.addEventListener('click', () => cleanup('link'));
     document.getElementById('_share-cancel-btn').onclick = () => cleanup(null);
   });
 }
@@ -15406,22 +15420,25 @@ function showProfile() {
     };
   });
 
-  const initials = `${(p.first_name ?? '?')[0]}${(p.last_name ?? '')[0] ?? ''}`.toUpperCase();
-  document.getElementById('profile-avatar').textContent = initials;
-  document.getElementById('profile-name').textContent   =
-    `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || 'Welcome';
-
-  const hcpEl = document.getElementById('profile-hcp');
-  if (hcpEl) hcpEl.textContent = p.hcp != null ? fmtHandicap(p.hcp) : '--';
-  document.getElementById('profile-meta').textContent = 'Your details, courses and backup';
-  document.getElementById('profile-home-course').textContent =
-    allCourses.find(c => c.id === p.home_course_id)?.name ?? 'No home course yet';
+  _renderProfileHead();
 
   _profileTeeRows = []; // seed fresh from saved data
   populateProfileCourseSelect();
   renderCourseHandicapSection();
   renderLogos();
   showScreen('screen-profile');
+}
+
+// The card at the top of the Profile page
+function _renderProfileHead() {
+  const p = currentProfile ?? {};
+  document.getElementById('profile-avatar').textContent = `${(p.first_name ?? '?')[0] ?? '?'}${(p.last_name ?? '')[0] ?? ''}`.toUpperCase();
+  document.getElementById('profile-name').textContent   = `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || 'Welcome';
+  const hcpEl = document.getElementById('profile-hcp');
+  if (hcpEl) hcpEl.textContent = p.hcp != null ? fmtHandicap(p.hcp) : '--';
+  document.getElementById('profile-meta').textContent = 'Your details, courses and backup';
+  document.getElementById('profile-home-course').textContent =
+    allCourses.find(c => c.id === p.home_course_id)?.name ?? 'No home course yet';
 }
 
 function populateProfileCourseSelect() {
@@ -15615,7 +15632,7 @@ document.getElementById('btn-save-profile')?.addEventListener('click', async () 
     first_name:         document.getElementById('prof-fname').value.trim(),
     last_name:          document.getElementById('prof-lname').value.trim(),
     mobile:             document.getElementById('prof-mobile').value.trim(),
-    hcp:                parseFloat(document.getElementById('prof-hcp').value) || null,
+    hcp:                _hcpcParseIndex(document.getElementById('prof-hcp').value),
     whs:                document.getElementById('prof-whs').value.trim(),
     share_name:         document.getElementById('prof-share-name-search')?.dataset.checked   === 'true',
     friends_see_name:   document.getElementById('prof-share-name-friends')?.dataset.checked  === 'true',
@@ -15658,6 +15675,14 @@ document.getElementById('btn-save-profile')?.addEventListener('click', async () 
   }
   document.getElementById('prof-fname').style.borderColor = '';
   document.getElementById('prof-lname').style.borderColor = '';
+  const indexEl = document.getElementById('prof-hcp');
+  if (profile.hcp == null && (indexEl.value !== '' || indexEl.validity.badInput)) {
+    indexEl.focus();
+    indexEl.style.borderColor = 'var(--red)';
+    _tell(BAD_INDEX);
+    return;
+  }
+  indexEl.style.borderColor = '';
 
   const btn = document.getElementById('btn-save-profile');
   btn.disabled = true; btn.textContent = 'Saving…';
@@ -15668,6 +15693,7 @@ document.getElementById('btn-save-profile')?.addEventListener('click', async () 
     backupSoon();
     // ── Refresh header stat immediately ──────────────────────────
     _renderHomeHead();
+    _renderProfileHead();
     const syncEl = document.getElementById('profile-sync-text');
     if (syncEl) syncEl.textContent = 'Saved ✓';
     setTimeout(() => { if (syncEl) syncEl.textContent = 'Synced'; }, 2000);
@@ -15864,21 +15890,21 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
     const fname = document.getElementById('noprof-fname')?.value.trim() ?? '';
     const lname = document.getElementById('noprof-lname')?.value.trim() ?? '';
     const hcpRaw = document.getElementById('noprof-hcp')?.value ?? '';
-    const hcp   = hcpRaw !== '' ? parseFloat(hcpRaw) : null;
+    const hcp   = _hcpcParseIndex(hcpRaw);
 
     const fnameEl = document.getElementById('noprof-fname');
     const lnameEl = document.getElementById('noprof-lname');
-
-    if (!fname) {
-      if (fnameEl) { fnameEl.style.borderColor = 'var(--red)'; fnameEl.focus(); }
-      return;
-    }
-    if (!lname) {
-      if (lnameEl) { lnameEl.style.borderColor = 'var(--red)'; lnameEl.focus(); }
-      return;
-    }
-    if (fnameEl) fnameEl.style.borderColor = '';
-    if (lnameEl) lnameEl.style.borderColor = '';
+    const inputEl = document.getElementById('noprof-hcp');
+    const errEl   = document.getElementById('noprof-err');
+    [fnameEl, lnameEl, inputEl].forEach(el => { if (el) el.style.borderColor = ''; });
+    if (errEl) errEl.textContent = '';
+    const refuse = (el, text) => {
+      if (el) { el.style.borderColor = 'var(--red)'; el.focus(); }
+      if (errEl) errEl.textContent = text;
+    };
+    if (!fname) { refuse(fnameEl, 'Enter your first name.'); return; }
+    if (!lname) { refuse(lnameEl, 'Enter your last name.'); return; }
+    if (hcp == null && (hcpRaw !== '' || inputEl?.validity?.badInput)) { refuse(inputEl, BAD_INDEX); return; }
 
     const btn = document.getElementById('btn-noprof-save');
     if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
@@ -15888,7 +15914,7 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
         id:         currentUser?.id,
         first_name: fname,
         last_name:  lname,
-        hcp:        !isNaN(hcp) ? hcp : null,
+        hcp,
         email:      currentUser?.email ?? null,
       };
       await profileSave(profile);
@@ -15899,8 +15925,7 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
       // Reset form for next time
       if (fnameEl) fnameEl.value = '';
       if (lnameEl) lnameEl.value = '';
-      const hcpEl = document.getElementById('noprof-hcp');
-      if (hcpEl) hcpEl.value = '';
+      if (inputEl) inputEl.value = '';
       if (choices)    choices.style.display    = '';
       if (createForm) createForm.style.display = 'none';
       // Refresh home hero with the new name
@@ -16252,6 +16277,7 @@ function openEditGuestModal(f) {
   // Update modal title to "Edit Player"
   const titleEl = document.querySelector('#modal-add-game-player .modal-header div');
   if (titleEl) titleEl.textContent = 'Edit Player';
+  document.getElementById('btn-game-confirm-player').textContent = '✓ Save changes';
 
   // Hide tee section and email field — not relevant when editing a saved player
   const teeSectionEl = document.getElementById('game-manual-tee-section');
@@ -16905,26 +16931,42 @@ function showHistoryDetail(rid, rounds) {
 
   const hShareBtn = document.getElementById('hd-share-btn');
   if (hShareBtn) {
-    const shareUrl  = `${location.origin}/view?r=${r.id}`;
     const titleStr2 = `${r.course_name ?? 'Golf'} · ${fmtLabel(r.game_format)}`;
+    const groups    = state?.allGroupStates?.length ? state.allGroupStates : [state];
+    // The page behind a link shows one group's board
+    const canLink   = !!state && groups.length === 1 && !r.tournament_id && !state.tournamentId && !state._hubTournamentCode && !!boardModel(groups[0], _boardNames(groups[0]));
     hShareBtn.style.display = state ? '' : 'none';
     hShareBtn.onclick = async () => {
-      const choice = await showShareOptions();
+      const choice = await showShareOptions({ link: canLink });
       if (choice === 'image') {
-        await shareScorecardImage(mergeGroupStates(state.allGroupStates?.length ? state.allGroupStates : [state], state), titleStr2);
+        await shareScorecardImage(mergeGroupStates(groups, state), titleStr2);
       } else if (choice === 'link') {
+        const url = await _roundLink(r, groups[0]);
         if (navigator.share) {
-          try { await navigator.share({ title: titleStr2, url: shareUrl }); } catch {}
+          try { await navigator.share({ title: titleStr2, url }); } catch {}
         } else {
-          await navigator.clipboard.writeText(shareUrl);
-          hShareBtn.textContent = 'Copied';
-          setTimeout(() => { hShareBtn.textContent = 'Share'; }, 2000);
+          try {
+            await navigator.clipboard.writeText(url);
+            hShareBtn.textContent = 'Copied';
+            setTimeout(() => { hShareBtn.textContent = 'Share'; }, 2000);
+          } catch { _tell('The link couldn’t be copied. Try sharing the round as an image.'); }
         }
       }
     };
   }
 
   showScreen('screen-history-detail');
+}
+
+// A link that carries the finished round itself, so it opens for people without the app
+async function _roundLink(r, gs) {
+  const { label, how, name, value, unit } = _roundResult(gs, [gs]);
+  return `${location.origin}/view#${await packRound({
+    v: 1, course: r.course_name ?? '', title: _gameTitle(gs), tee: r.tee_name ?? '',
+    date: _shortDate(gs.gameDate ?? r.played_at ?? r.completed_at ?? r.started_at),
+    result: { label, how, name, value, unit },
+    sides: gs.names?.length === 4 ? [_sideName(gs, 0), _sideName(gs, 1)] : [], state: slimState(gs),
+  })}`;
 }
 
 document.getElementById('history-detail-back')?.addEventListener('click', () => showHistory());
@@ -17377,6 +17419,7 @@ function _syncCourses({ force = false } = {}) {
       const had = new Set(allCourses.map(c => c.sharedId));
       allCourses = await coursesLoadAll();
       _followCourses(done);
+      _renderHomeCourse();
       const ready = allCourses.find(c => c.provisional && c.mine && !c.checked && !had.has(c.sharedId));
       if (ready && _awaitingCourse()) {
         try { localStorage.removeItem(COURSE_ASKED_KEY); } catch {}
@@ -17409,8 +17452,26 @@ function _followCourses(done) {
   if (document.getElementById('screen-game')?.classList.contains('active')) renderGameTopBar();
 }
 
+// A requested course that is ready stays on Home until its card is checked or put off. The pop-up is easy to miss.
+const COURSE_LATER_KEY = 'lb-course-later';
+const _coursesLater = () => { try { return JSON.parse(localStorage.getItem(COURSE_LATER_KEY)) ?? []; } catch { return []; } };
+const _courseToCheck = () => allCourses.find(c => c.provisional && c.mine && !c.checked && !_coursesLater().includes(c.sharedId));
+function _renderHomeCourse() {
+  const c = _courseToCheck();
+  document.getElementById('home-course').hidden = !c;
+  if (c) document.getElementById('home-course-sub').textContent = c.name;
+}
+document.getElementById('btn-home-course')?.addEventListener('click', () => { const c = _courseToCheck(); if (c) openCourseCheck(c); });
+document.getElementById('btn-home-course-later')?.addEventListener('click', () => {
+  const c = _courseToCheck();
+  if (c) try { localStorage.setItem(COURSE_LATER_KEY, JSON.stringify([..._coursesLater(), c.sharedId].slice(-20))); } catch {}
+  _renderHomeCourse();
+  _toast('You can check it any time in Profile, My courses.');
+});
+
 const openCourseCheck = createCourseCheck({
   api: { check: checkCourse, report: reportCourse }, toast: _toast, refresh: () => _syncCourses({ force: true }),
+  latest: id => allCourses.find(c => c.provisional && c.sharedId === id),
 });
 
 // ── Request a course ─────────────────────────────────────────────
@@ -17745,7 +17806,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261225d';
+const APP_BUILD = '20261226a';
 
 async function checkForUpdate() {
   // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)

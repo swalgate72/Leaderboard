@@ -42,21 +42,29 @@ async function smaller(file) {
 
 /**
  * api: { check(id, version), report(id, body) }, refresh() fetches the player's courses again,
- * toast(text). Returns open(course, { use }): use(), when given, carries on to play the course.
+ * toast(text), latest(id) the course as this phone holds it now. Returns open(course, { use }): use(), when given, carries on to play the course.
  */
-export function createCourseCheck({ api, refresh, toast }) {
+export function createCourseCheck({ api, refresh, toast, latest }) {
   const modal = document.getElementById('modal-course-check'), box = document.getElementById('cc-body'), title = document.getElementById('cc-title');
   const close = () => modal.classList.remove('open');
   document.getElementById('btn-cc-close').addEventListener('click', close);
 
   return function open(course, { use = null } = {}) {
-    let tee = 0, photo = null;
+    let tee = 0, photo = null, draft = '';
     const id = course.sharedId, $ = s => box.querySelector(s);
     const say = (text, bad = true) => { const el = $('.cb-msg'); el.textContent = text; el.classList.toggle('is-bad', bad); };
     const carryOn = () => { close(); use?.(); };
     const failed = async e => {
       say(e.code === 'offline' || e.status === 0 || !navigator.onLine ? 'No connection, so we can’t save your answer now. You can still play the course and check it later.' : e.message || 'That didn’t work. Please try again.');
-      if (['course_changed', 'course_closed', 'not_found'].includes(e.code)) await refresh();
+      if (!['course_changed', 'course_closed', 'not_found'].includes(e.code)) return;
+      await refresh();
+      const now = latest(id);
+      if (e.code !== 'course_changed' || !now || now.version === course.version || !box.isConnected) return;
+      // Show the corrected card, so the next answer is about that one. What they were writing is kept.
+      draft = $('#cc-note')?.value ?? draft;
+      course = now; tee = Math.min(tee, course.tees.length - 1);
+      card(); box.scrollTop = 0;
+      say('The card has just been corrected. This is the new one, so please check it again.');
     };
     const send = async (btn, busy, run, done) => {
       const text = btn.textContent;
@@ -88,7 +96,7 @@ export function createCourseCheck({ api, refresh, toast }) {
       box.innerHTML = `<p class="card-text">Tell us what your card says and we’ll correct it. You can still play the course.</p>
         <div class="cc-pick"><label class="su-field"><span>Tee</span><select id="cc-tee"><option value="">All tees</option>${course.tees.map((t, i) => `<option${i === tee ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
           <label class="su-field"><span>Hole</span><select id="cc-hole"><option value="">Whole card</option>${course.tees[tee].par.map((_, i) => `<option value="${i + 1}">Hole ${i + 1}</option>`).join('')}</select></label></div>
-        <label class="su-field"><span>What should it say?</span><textarea id="cc-note" rows="3" maxlength="500" placeholder="e.g. par 5, stroke index 7, 498 yards"></textarea></label>
+        <label class="su-field"><span>What should it say?</span><textarea id="cc-note" rows="3" maxlength="500" placeholder="e.g. par 5, stroke index 7, 498 yards">${esc(draft)}</textarea></label>
         <label class="su-field"><span>Photo of the card (optional)</span><input id="cc-photo" type="file" accept="image/*"></label>
         <p class="crq-hint">The photo is deleted once the course is corrected or validated. Please leave names and scores out of it.</p>
         <div class="stack"><button type="button" class="btn btn-primary btn-full" data-send>Send</button><button type="button" class="btn btn-ghost btn-full" data-back>Back to the card</button></div>

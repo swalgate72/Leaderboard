@@ -33,7 +33,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261225d';
+const CACHE_NAME = 'leaderboard-v20261226a';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -51,7 +51,7 @@ const CLOUDFLARE_ORIGIN = 'https://leaderboardsync.sw-77d.workers.dev';
 const PASSTHROUGH_PREFIXES = [
   '/api/',          // Vercel serverless functions (push, guest, invite)
   '/live',          // live.html — depends on Cloudflare, useless offline
-  '/view',          // view.html — Supabase-dependent, useless offline
+  '/view',          // view.html — a shared round, opened from a link
   '/onboard',       // onboard.html — Supabase-dependent, useless offline
   '/version.json',  // version check — must always be fetched from network
 ];
@@ -70,25 +70,26 @@ const ESSENTIAL_URLS = [
   '/',
   '/index.html',
   '/privacy.html',
-  '/styles.css?v=20261225d',
+  '/styles.css?v=20261226a',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261225d',
-  '/js/board.js?v=20261225d',
-  '/js/formats.js?v=20261225d',
-  '/js/setup.js?v=20261225d',
-  '/js/standings.js?v=20261225d',
-  '/js/tourn-setup.js?v=20261225d',
-  '/js/tournament.js?v=20261225d',
-  '/js/scan.js?v=20261225d',
-  '/js/cloud.js?v=20261225d',
-  '/js/course-sync.js?v=20261225d',
-  '/js/course-check.js?v=20261225d',
-  '/js/cloud-backup.js?v=20261225d',
-  '/scoring.js?v=20261225d',
+  '/js/app.js?v=20261226a',
+  '/js/board.js?v=20261226a',
+  '/js/round-link.js?v=20261226a',
+  '/js/formats.js?v=20261226a',
+  '/js/setup.js?v=20261226a',
+  '/js/standings.js?v=20261226a',
+  '/js/tourn-setup.js?v=20261226a',
+  '/js/tournament.js?v=20261226a',
+  '/js/scan.js?v=20261226a',
+  '/js/cloud.js?v=20261226a',
+  '/js/course-sync.js?v=20261226a',
+  '/js/course-check.js?v=20261226a',
+  '/js/cloud-backup.js?v=20261226a',
+  '/scoring.js?v=20261226a',
   '/game.js?v=20260704l',
-  '/db.js?v=20261225d',
-  '/provider.js?v=20261225d',
-  '/local.js?v=20261225d',
+  '/db.js?v=20261226a',
+  '/provider.js?v=20261226a',
+  '/local.js?v=20261226a',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not
