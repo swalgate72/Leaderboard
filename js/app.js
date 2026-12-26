@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261226b';
+window.APP_BUILD = '20261226c';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261226b';
+} from '../provider.js?v=20261226c';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261226b';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261226b';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261226c';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261226c';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,14 +72,14 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261226b';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261226b';
-import { packRound, slimState } from './round-link.js?v=20261226b';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261226b';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261226b';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261226b';
-import { scanQr } from './scan.js?v=20261226b';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261226b';
+} from '../scoring.js?v=20261226c';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261226c';
+import { packRound, slimState } from './round-link.js?v=20261226c';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261226c';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261226c';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261226c';
+import { scanQr } from './scan.js?v=20261226c';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261226c';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -88,12 +88,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261226b';
+} from './cloud.js?v=20261226c';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261226b';
+} from './cloud-backup.js?v=20261226c';
 
 
 // ================================================================
@@ -1592,6 +1592,7 @@ function openFriendInviteModal() {
     };
     go?.addEventListener('click', submit);
     input?.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+    document.getElementById('btn-fi-scan')?.addEventListener('click', () => openScanner('friend', { statusEl: st }));
     document.getElementById('btn-fi-old-swap')?.addEventListener('click', () => { close(); openSwapFriendCodesModal(); });
   }
   const input = document.getElementById('fi-enter-code');
@@ -1607,9 +1608,9 @@ function openFriendInviteModal() {
 /**
  * Resolve a code and show "X wants to connect" with Accept / Not now.
  * Nothing irreversible happens until Accept is tapped.
- * Returns true once the confirm screen is shown.
+ * Returns true once the confirm screen is shown. onProblem(error) replaces the usual message.
  */
-async function openInviteConfirm(code, { fromLink = false, statusEl = null } = {}) {
+async function openInviteConfirm(code, { fromLink = false, statusEl = null, onProblem = null } = {}) {
   const say = msg => { if (statusEl) statusEl.textContent = msg; else _cloudToast(msg, false); };
   if (statusEl) statusEl.textContent = 'Looking up code…';
   let info;
@@ -1617,7 +1618,7 @@ async function openInviteConfirm(code, { fromLink = false, statusEl = null } = {
     info = await resolveInvite(code);
   } catch (e) {
     if (e.code === 'offline' && fromLink) setPendingInvite({ type: 'friend', code }); // retry next time we're online
-    say(e.message || "We couldn't find that code.");
+    if (onProblem) onProblem(e); else say(e.message || "We couldn't find that code.");
     return false;
   }
   if (statusEl) statusEl.textContent = '';
@@ -1679,6 +1680,31 @@ async function openInviteConfirm(code, { fromLink = false, statusEl = null } = {
   return true;
 }
 window.openFriendInviteModal = openFriendInviteModal;
+
+// ── Scan QR code (js/scan.js) ────────────────────────────────────
+// A scanned code goes the same way as a typed one, so the checks, messages and confirm screens are the same.
+// from: 'friend', 'tournament' or 'home'. It decides what a bare code means, because only links say which kind they are.
+function openScanner(from, { statusEl = null } = {}) {
+  scanQr(async ({ type, code }) => {
+    const kind = type ?? from;
+    if (kind === 'tournament') {
+      document.getElementById('modal-friend-invite')?.classList.remove('open');
+      tourneyFlow.arrive({ code });
+      return;
+    }
+    const again = message => setupFlow.sheet({ title: 'That code didn’t work', text: message, buttons: [
+      { label: 'Scan again', main: true, run: () => openScanner(from) }, { label: 'Close', quiet: true }] });
+    const problem = async e => {
+      // From Home a bare code can be either kind, so try it as a tournament before giving up
+      if (kind === 'home' && e.code === 'invite_not_found' && await tourneyFlow.exists(code)) { tourneyFlow.arrive({ code }); return; }
+      if (statusEl) statusEl.textContent = e.message; else again(e.message);
+    };
+    if (!statusEl) _toast('Looking up code…');
+    if (normaliseInviteCode(code)) await openInviteConfirm(code, { statusEl, onProblem: problem });
+    else await problem({ code: 'invite_not_found', message: "We couldn't find that code. Check it and try again." });
+    if (!statusEl) document.getElementById('app-toast')?.remove();
+  }, { from });
+}
 
 // ================================================================
 // CLOUD BACKUP (Phase 2, js/cloud-backup.js)
@@ -3928,6 +3954,7 @@ document.querySelectorAll('[data-holes]').forEach(btn => holdTouch(btn));
 // ── Home screen ──────────────────────────────────────────────────
 document.querySelectorAll('.home-count').forEach(btn => holdTouch(btn, () => setupFlow.choose(Number(btn.dataset.count))));
 holdTouch(document.getElementById('btn-home-tournament'), () => showTournamentHub());
+holdTouch(document.getElementById('btn-home-scan'), () => openScanner('home'));
 holdTouch(document.getElementById('btn-home-calc'), () => showHcpCalc());
 document.getElementById('home-avatar')?.addEventListener('click', () => { setActiveBottomNav('nav-profile'); showProfile(); });
 
@@ -4291,7 +4318,7 @@ const tourneyFlow = createTournaments({
   sheet: setupFlow.sheet, closeSheet: setupFlow.closeSheet,
   store: idbTournaments, workerUrl: SYNC_WORKER_URL, siteUrl: 'https://ldrbd.app/',
   qr: async url => (await getQRMod()).toSVG(url, { errorCorrectionLevel: 'M', margin: 1, width: 190, color: { dark: '#06281b', light: '#ffffff' } }),
-  scan: scanQr, toast: _toast, showCopy: _showCopy,
+  scan: () => openScanner('tournament'), toast: _toast, showCopy: _showCopy,
   round: () => gameState, startRound: _startTournamentRound, openRound: _openTournamentRound, endRound: _endTournamentRound,
   toScoring: () => { showScreen('screen-game'); renderGameTopBar(); renderScoreHeader(); renderHolePanel(); },
   older: {
@@ -5543,6 +5570,7 @@ document.getElementById('btn-add-guest-friend')?.addEventListener('click', () =>
 document.getElementById('btn-friend-invite')?.addEventListener('click', () => {
   openFriendInviteModal();
 });
+document.getElementById('btn-friends-scan')?.addEventListener('click', () => openScanner('friend'));
 
 // Done button in the Add from Friends picker (players are added one at a time inside the picker)
 document.getElementById('btn-add-selected-friends')?.addEventListener('click', () => {
@@ -17807,7 +17835,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261226b';
+const APP_BUILD = '20261226c';
 
 // An installed app can stay open for days, so it looks again when it comes back to the front or
 // returns to Home. Never while scoring, and not again once the message has been closed.

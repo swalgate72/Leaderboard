@@ -4473,11 +4473,35 @@ button.history-card { width: 100%; color: inherit; font-family: inherit; text-al
 .app-ask { z-index: 10060; }
 .app-ask p { white-space: pre-line; }
 .history-card-mine small { display: block; font-size: 11px; font-weight: 700; color: var(--text-muted); }
-.tn-scan { position: fixed; inset: 0; z-index: 850; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 14px; padding: 20px 20px calc(24px + env(safe-area-inset-bottom, 0px)); background: #000; }
+.tn-scan { position: fixed; inset: 0; z-index: 850; display: flex; flex-direction: column; align-items: center; justify-content: space-between; overflow: hidden; padding: calc(14px + env(safe-area-inset-top, 0px)) 18px calc(22px + env(safe-area-inset-bottom, 0px)); background: #000; font-family: var(--font-ui); }
+.tn-scan [hidden] { display: none; }
 .tn-scan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.tn-scan i { position: absolute; top: 24%; left: 50%; width: 240px; height: 240px; transform: translateX(-50%); border: 4px solid var(--lime); border-radius: 26px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); }
-.tn-scan p { position: relative; color: #fff; font: 700 16px/1.4 var(--font-ui); text-align: center; }
-.tn-scan .su-next { position: relative; }
+.scan-top { position: relative; z-index: 1; display: flex; width: 100%; min-height: 48px; }
+.scan-round { display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: 50%; background: rgba(6,40,27,.82); color: #fff; font: 700 20px/1 var(--font-ui); cursor: pointer; }
+.scan-round[data-s="close"] { margin-left: auto; }
+.scan-round svg { width: 24px; height: 24px; fill: currentColor; }
+.scan-round[aria-pressed="true"] { background: var(--lime); color: var(--ink); }
+.scan-view { position: relative; display: grid; justify-items: center; gap: 14px; width: 100%; color: #fff; text-align: center; }
+.scan-view i { display: grid; place-items: center; width: min(66vw, 38vh, 280px); aspect-ratio: 1; border: 4px solid #fff; border-radius: 26px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); }
+.scan-view i svg { width: 45%; fill: none; stroke: var(--lime); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+.scan-view p { position: relative; max-width: 320px; font: 700 17px/1.4 var(--font-ui); }
+/* Keeps its space when empty, so the frame stays still when a message appears */
+.scan-note { min-height: 64px; }
+.scan-note:not(:empty) { padding: 11px 15px; border-radius: 14px; background: #fff; color: var(--red); font-size: 15px; }
+.scan-type { position: relative; padding: 15px 22px; border: 1.5px solid rgba(255,255,255,.75); border-radius: 16px; background: rgba(6,40,27,.82); color: #fff; font: 800 15.5px/1.15 var(--font-ui); cursor: pointer; }
+.tn-scan.is-read .scan-view i { border-color: var(--lime); }
+.tn-scan.is-read .scan-view i svg { visibility: visible; }
+.tn-scan.is-read .scan-type, .tn-scan.is-read .scan-top { visibility: hidden; }
+.tn-scan.is-typing { justify-content: flex-start; gap: 22px; background: var(--deep); }
+.tn-scan.is-typing .scan-view, .tn-scan.is-typing .scan-type, .tn-scan.is-typing video { display: none; }
+.scan-entry { display: grid; gap: 11px; width: 100%; max-width: 420px; padding: 18px 16px; border-radius: 22px; background: var(--surface); }
+.scan-entry > p:first-child { margin: 0 2px; font: 700 16px/1.45 var(--font-ui); color: var(--text); }
+.scan-entry > p:empty { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .tn-scan.is-read .scan-view i { animation: scan-read .35s ease-out; }
+  @keyframes scan-read { 50% { transform: scale(1.06); } }
+}
+.tn-scan-btn { margin-top: 0; }
 .su-note + .su-card { margin-top: 11px; }
 .crq-foot { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 2px 0; border-top: 1px solid var(--border); font-size: 14px; font-weight: 700; color: var(--text-muted); }
 .crq-hint { margin: 6px 2px 14px; font-size: 13px; line-height: 1.4; color: var(--text-muted); }
