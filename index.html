@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261227d">
+  <link rel="stylesheet" href="styles.css?v=20261227e">
 </head>
 <body class="local-mode">
 
@@ -1142,8 +1142,10 @@
       <div data-logo="52" data-logo-dark></div>
       <b>Connect with a friend</b>
       <p>Show them your QR code, or scan theirs. You can then add each other to rounds in one tap.</p>
-      <button class="btn btn-primary btn-full" id="btn-friend-invite" type="button">Show or enter a code</button>
-      <button class="su-second tn-wide" id="btn-friends-scan" type="button">Scan QR code</button>
+      <div class="home-pair">
+        <button type="button" class="home-wide" id="btn-friends-scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></svg><span><b>Scan a code</b><small>Add a friend or join a tournament</small></span></button>
+        <button type="button" class="home-wide" id="btn-friends-share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z"/></svg><span><b>Share a code</b><small>Connect with someone beside you</small></span></button>
+      </div>
       <div class="addgrid">
         <button id="btn-open-invite" type="button">Copy app link</button>
         <button id="btn-add-guest-friend" type="button">+ Add player</button>
@@ -1708,7 +1710,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261227d"></script>
+<script type="module" src="js/app.js?v=20261227e"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -3240,7 +3242,7 @@
     <div style="padding:0 1rem 1.25rem;">
       <p style="font-size:0.85rem;color:var(--muted);margin:0 0 0.6rem;line-height:1.45;">
         Let your friend scan this, send them the link, or read out the code.
-        Friends with the app should scan this from inside Leaderboard (Friends → Scan QR code) so it opens in their profile.
+        Friends with the app should scan this from inside Leaderboard (Friends → Scan a code) so it opens in their profile.
       </p>
       <div id="fi-qr" aria-label="Friend invite QR code"
         style="background:#fff;border-radius:12px;padding:10px;margin:0 auto 0.6rem;

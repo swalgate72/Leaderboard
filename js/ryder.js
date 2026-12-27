@@ -8,13 +8,13 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules } from './setup.js?v=20261227d';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf } from './standings.js?v=20261227d';
+import { esc, plural, list, chevron, openRules } from './setup.js?v=20261227e';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf } from './standings.js?v=20261227e';
 import {
   TEAMS, other, cupGame, cupPoints, cupScore, cupWinner, matchState, matchCount, need, sitting, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
-} from './cup.js?v=20261227d';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261227d';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, RYDER_RULES } from './ryder-setup.js?v=20261227d';
+} from './cup.js?v=20261227e';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261227e';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, RYDER_RULES } from './ryder-setup.js?v=20261227e';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg } = T;

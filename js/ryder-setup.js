@@ -4,11 +4,11 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES } from './formats.js?v=20261227d';
-import { esc, plural, list, openRules } from './setup.js?v=20261227d';
-import { holesOf } from './standings.js?v=20261227d';
-import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261227d';
-import { label, seg, footer, newId, dayText, holesText, firstNames, snapCourse, roundsPart, addPage, clearDraft } from './tourn-setup.js?v=20261227d';
+import { ALLOWANCES } from './formats.js?v=20261227e';
+import { esc, plural, list, openRules } from './setup.js?v=20261227e';
+import { holesOf } from './standings.js?v=20261227e';
+import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261227e';
+import { label, seg, footer, newId, dayText, holesText, firstNames, snapCourse, roundsPart, addPage, clearDraft } from './tourn-setup.js?v=20261227e';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
