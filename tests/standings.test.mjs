@@ -40,8 +40,24 @@ const live = (s, players, rounds, scores = {}, status = 'open') => ({ t: { setti
 // ── groups ──
 assert.deepEqual(S.groupSizes(11, 4), [4, 4, 3]); assert.deepEqual(S.groupSizes(9, 4), [3, 3, 3]); assert.deepEqual(S.groupSizes(5, 4), [3, 2]); assert.deepEqual(S.groupSizes(4, 4), [4]);
 assert.deepEqual(S.makeGroups(ids.slice(0, 10), 4, gameById('betterball')).map(g => g.players.length), [4, 4, 2], 'pairs fill whole groups');
-assert.equal(S.tourneyGames(3).some(g => g.tab === 'pairs'), false);
-assert.equal(S.tourneyGames(4).some(g => ['wolf', 'rowan', 'match', 'daytona'].includes(g.id)), false);
+for (const [n, want] of [[10, [4, 3, 3]], [7, [4, 3]], [8, [4, 4]], [3, [3]], [1, [1]], [13, [4, 3, 3, 3]]]) assert.deepEqual(S.groupSizes(n), want);
+{ // uneven groups: tee times, adding and removing, and what the organiser is told
+  const G = (...sizes) => { let at = 0; return sizes.map((n, i) => ({ id: `g${i + 1}`, time: S.laterBy('09:00', i * 10), players: ids.slice(at, at += n) })); }, times = g => g.map(x => x.time);
+  assert.deepEqual(times(S.makeGroups(ids.slice(0, 9), 4, gameById('stableford'), G(4, 4))), ['09:00', '09:10', '09:20'], 'an extra group follows on');
+  let g = G(4, 0, 3); S.dropGroup(g, 'g2'); assert.deepEqual(times(g), ['09:00', '09:10']); assert.equal(g[1].id, 'g3');
+  assert.equal(S.addGroup(g).id, 'g2'); assert.deepEqual(g.map(x => x.id), ['g1', 'g2', 'g3']);
+  g = G(4, 0, 3); g[2].time = '11:30'; S.dropGroup(g, 'g2'); assert.deepEqual(times(g), ['09:00', '11:30'], 'a typed time stays');
+  assert.equal(S.roomiest(G(4, 2, 3)).id, 'g2'); assert.equal(S.roomiest(G(4, 4)), null);
+  const say = (game, ...sizes) => S.groupNotes(G(...sizes), gameById(game)).map(n => [n.text, !!n.block, !!n.soft]);
+  assert.deepEqual(say('stableford', 4, 4, 3), []); assert.deepEqual(say('stableford', 1), []);
+  assert.deepEqual(say('stroke', 4, 2), [['Group 2 has 2 players.', false, true]]);
+  assert.deepEqual(say('betterball', 4, 4, 3), [['Group 3 has 3 players — pairs need even numbers in each group.', true, false]]);
+  assert.deepEqual(say('betterball', 1), [['Group 1 has 1 player — pairs need even numbers in each group.', false, false]], 'still filling up');
+  assert.deepEqual(say('foursomes', 4, 2), [['Group 2 has 2 players — Foursomes needs two pairs in the group before it can be scored.', false, false]]);
+  assert.deepEqual(say('best2', 3, 2), [['Group 2 has 2 players — Best 2 needs at least 3 in each group.', false, false]]);
+}
+assert.equal(S.tourneyGames().some(g => g.tab === 'pairs'), true);
+assert.equal(S.tourneyGames().some(g => ['wolf', 'rowan', 'match', 'daytona'].includes(g.id)), false);
 
 // ── every game: the card adds up to the engine's own total, from any starting hole ──
 let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;

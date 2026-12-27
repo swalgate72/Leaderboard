@@ -10,8 +10,8 @@
 //   scores   { [round]: { [groupId]: card } }    card = what a scoring phone sends, see groupCard()
 // ================================================================
 
-import { GAMES, gameById, isPairsGame, isScramble, isShamble, MODE_LABELS } from './formats.js?v=20261227a';
-import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20261227a';
+import { GAMES, gameById, isPairsGame, isScramble, isShamble, MODE_LABELS } from './formats.js?v=20261227b';
+import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20261227b';
 
 const sum = a => a.reduce((n, v) => n + (v ?? 0), 0);
 export const MAX_ON_PHONE = 4;
@@ -19,7 +19,7 @@ export const MAX_ON_PHONE = 4;
 // ── Games ────────────────────────────────────────────────────────
 // Everyone has to be compared with everyone, so only games that add up a score can be used.
 const TOURNEY_IDS = ['stableford', 'stroke', 'betterball', 'csm', 'scramble2', 'shamble2', 'foursomes', 'greensomes', 'scramble', 'shamble', 'best2'];
-export const tourneyGames = size => GAMES.filter(g => TOURNEY_IDS.includes(g.id) && g.sizes.includes(size));
+export const tourneyGames = () => GAMES.filter(g => TOURNEY_IDS.includes(g.id));
 export const tourneyModes = game => (game?.modes ?? []).filter(m => m !== 'match');
 export const isTeamGame   = game => game?.tab === 'teams';
 export const minInGroup   = game => (isPairsGame(game) ? 4 : isTeamGame(game) ? Math.min(...game.sizes) : 1);
@@ -40,8 +40,9 @@ export function courseHandicap(index, tee) {
 export const handicapFor = (p, s, round) => Math.max(0, s.basis === 'index' ? Number(p.adj ?? p.hcp) || 0 : courseHandicap(p.adj ?? p.hcp, round.course?.tee));
 
 // ── Groups ───────────────────────────────────────────────────────
-// Even groups, never someone on their own: 9 players in fours is 3, 3 and 3.
-export function groupSizes(n, size) {
+// Groups never have to be the same size. These are only the suggestion: as few groups as four to a phone
+// allows, and no group more than one player bigger than another. 11 is 4, 4 and 3; 9 is 3, 3 and 3.
+export function groupSizes(n, size = MAX_ON_PHONE) {
   const k = Math.ceil(n / size), base = Math.floor(n / k) || 0;
   return Array.from({ length: k }, (_, i) => base + (i < n % k ? 1 : 0));
 }
@@ -50,7 +51,52 @@ const sizesFor = (n, size, game) => (isPairsGame(game) ? Array.from({ length: Ma
 
 export function makeGroups(ids, size, game, old = []) {
   let at = 0;
-  return sizesFor(ids.length, size, game).map((n, i) => ({ id: `g${i + 1}`, time: old[i]?.time ?? '', players: ids.slice(at, at += n) }));
+  return withTimes(sizesFor(ids.length, size, game).map(n => ids.slice(at, at += n)), old);
+}
+// Groups keep the tee times there were. Any extra group goes ten minutes after the one before.
+function withTimes(lists, old) {
+  const out = [];
+  lists.forEach((players, i) => out.push({ id: `g${i + 1}`, time: old[i] ? old[i].time ?? '' : laterBy(out[i - 1]?.time, 10), players }));
+  return out;
+}
+export function laterBy(time, minutes) {
+  if (!time) return '';
+  const [h, m] = time.split(':').map(Number), t = (h * 60 + m + minutes + 1440) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+}
+// Add a group in number order, ten minutes after the one before it
+export function addGroup(groups, players = []) {
+  let n = 1;
+  while (groups.some(g => g.id === `g${n}`)) n++;
+  if (n > 99) return null;
+  const at = groups.filter(g => Number(g.id.slice(1)) < n).length, made = { id: `g${n}`, time: laterBy(groups[at - 1]?.time, 10), players };
+  groups.splice(at, 0, made);
+  return made;
+}
+// Take a group away. Groups behind it that were ten minutes apart move up to close the gap; other times stay.
+export function dropGroup(groups, id) {
+  const at = groups.findIndex(g => g.id === id), was = groups[at]?.time;
+  if (at < 0) return;
+  groups.splice(at, 1);
+  if (was) for (let i = at; i < groups.length && groups[i].time === laterBy(was, (i - at + 1) * 10); i++) groups[i].time = laterBy(was, (i - at) * 10);
+}
+// The group with room that has fewest players
+export const roomiest = groups => groups.filter(g => g.players.length < MAX_ON_PHONE).sort((a, b) => a.players.length - b.players.length)[0] ?? null;
+
+/**
+ * What to tell the organiser about these groups: [{ id, text, block, soft }].
+ * block = this game can never score a group like that, so it can't be published. soft = only worth knowing.
+ * While fewer than four players are in, a pairs game is still filling up and nothing is blocked.
+ */
+export function groupNotes(groups, game) {
+  const used = groups.filter(g => g.players.length), total = sum(used.map(g => g.players.length)), least = game ? minInGroup(game) : 1;
+  return used.map(g => {
+    const n = g.players.length, has = `Group ${g.id.slice(1)} has ${n} player${n === 1 ? '' : 's'}`;
+    if (isPairsGame(game) && n % 2) return { id: g.id, block: total >= 4, text: `${has} — pairs need even numbers in each group.` };
+    if (isPairsGame(game) && n < 4) return { id: g.id, text: `${has} — ${game.title} needs two pairs in the group before it can be scored.` };
+    if (n < least) return { id: g.id, text: `${has} — ${game.title} needs at least ${least} in each group.` };
+    return n < 3 && used.length > 1 ? { id: g.id, soft: true, text: `${has}.` } : null;
+  }).filter(Boolean);
 }
 
 // Next round's groups by position. Leaders go out in the last group. Pairs stay together.
@@ -63,7 +109,7 @@ export function redraw(live, size) {
   const made = [];
   let at = 0;
   for (const k of sizesFor(all.length, n, game)) made.push(all.slice(at, at += k));
-  return made.reverse().map((players, i) => ({ id: `g${i + 1}`, time: prev[i]?.time ?? '', players }));
+  return withTimes(made.reverse(), prev);
 }
 const lastGroups = live => [...live.t.rounds].reverse().find(r => r.groups?.length)?.groups ?? [];
 export const groupOf = (round, id) => round?.groups?.find(g => g.players.includes(id)) ?? null;

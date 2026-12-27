@@ -5,10 +5,10 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261227a';
-import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261227a';
-import { tourneyGames, tourneyModes, makeGroups, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261227a';
-import { shortNames } from '../scoring.js?v=20261227a';
+import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261227b';
+import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261227b';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261227b';
+import { shortNames } from '../scoring.js?v=20261227b';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -93,11 +93,7 @@ export function roundsPart(ctx, d, redraw, { locked = () => false, max = 8 } = {
  * empty or still hold the time this filled in before. A time typed for a group is left alone.
  */
 export function fillTimes(groups, at, time) {
-  const plus = (from, i) => {
-    if (!from) return '';
-    const [h, m] = from.split(':').map(Number), t = (h * 60 + m + i * 10) % 1440;
-    return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
-  };
+  const plus = (from, i) => laterBy(from, i * 10);
   const was = groups[at].time ?? '';
   groups[at].time = time;
   if (!time) return;
@@ -107,28 +103,37 @@ export function fillTimes(groups, at, time) {
   }
 }
 
+export const notesHtml = notes => (notes.length ? `<div class="su-note is-amber"><b>Check the groups</b><span>${notes.map(n => esc(n.text)).join('<br>')}${notes.some(n => n.block) ? '<br>Add a player, move one, or leave one out of the groups for now.' : ''}</span></div>` : '');
+// The most players in any group, for choices that depend on how many share the tee shots
+export const biggestGroup = d => Math.max(0, ...(d.groups?.length ? d.groups : d.rounds.flatMap(r => r.groups ?? [])).map(g => g.players.length)) || MAX_ON_PHONE;
+
 // ── Groups: tap a player, then who to swap with, or a space ──────
+// Groups can be any size up to four, and different from each other.
 // pairs: 'show' puts partners together; 'keep' moves whole pairs, once they have played a round
-export function groupsPart(ctx, st, redraw, { players, size, pairs = '', locked = new Set(), times = true, bar = null, add = false }) {
+// moved() is called when somebody has changed place; more: groups can be added and empty ones removed
+export function groupsPart(ctx, st, redraw, { players, game = null, pairs = '', locked = new Set(), times = true, bar = null, add = false, more = false, moved = () => {} }) {
+  const size = MAX_ON_PHONE, notes = groupNotes(st.groups, game), tell = notes.filter(n => !n.soft), soft = notes.filter(n => n.soft);
   const name = firstNames(players), byId = new Map(players.map(p => [p.id, p])), g = st.groups;
   const placed = new Set(g.flatMap(x => x.players)), loose = players.filter(p => !placed.has(p.id)).map(p => p.id);
   const whole = pairs === 'keep', unit = id => { if (!whole) return [id]; const at = g.find(x => x.players.includes(id)); return at ? pairsOf(at.players).find(p => p.includes(id)) : [id]; };
   const on = id => st.picked && unit(st.picked).includes(id);
   const chip = id => `<button type="button" class="tn-chip${on(id) ? ' is-on' : ''}" data-a="chip" data-v="${id}" aria-pressed="${!!on(id)}"><b>${esc(name(id))}</b> <small>${ctx.app.fmtIndex(byId.get(id)?.adj ?? byId.get(id)?.hcp)}</small></button>`;
-  const space = (gid, n) => `<button type="button" class="tn-chip is-space" data-a="space" data-v="${gid}">${st.picked ? 'Move here' : add ? 'Add player' : n > 1 ? `${n} spaces` : '1 space'}</button>`;
-  const used = g.filter(x => x.players.length || !x.fixed);
+  const space = gid => (st.picked || add ? `<button type="button" class="tn-chip is-space" data-a="space" data-v="${gid}">${st.picked ? 'Move here' : 'Add player'}</button>` : '');
   const html = `
-    ${st.picked ? `<div class="su-note is-lime"><b>${esc(list(unit(st.picked).map(name)))} picked. Tap who to swap with.</b><span>Swaps can be inside a group or across groups.</span>
+    ${st.picked ? `<div class="su-note is-lime"><b>${esc(list(unit(st.picked).map(name)))} picked. Tap who to swap with.</b><span>Or tap Move here. Groups can be different sizes.</span>
       <div class="tn-bar">${bar ? bar(st.picked) : ''}${placed.has(st.picked) ? '<button type="button" class="su-pill" data-a="out">Leave out of the groups</button>' : ''}</div></div>` : ''}
-    ${used.map(x => {
+    ${loose.length ? `${label('Not in a group', st.picked ? '' : 'Tap a player, then Move here')}<div class="su-card tn-group"><div class="tn-chips">${loose.map(chip).join('')}</div></div>${label('Groups')}` : ''}
+    ${g.map(x => {
       const shut = locked.has(x.id), left = size - x.players.length, no = x.id.slice(1);
-      const cells = pairs ? [0, 1].map(s => `<div><small class="tn-pairname">Pair ${s + 1}</small>${x.players.slice(s * 2, s * 2 + 2).map(chip).join('')}${!shut && left > 0 && x.players.length < s * 2 + 2 && x.players.length >= s * 2 ? space(x.id, left) : ''}</div>`).join('') : x.players.map(chip).join('') + (!shut && left > 0 ? space(x.id, left) : '');
+      const cells = pairs ? [0, 1].map(s => `<div><small class="tn-pairname">Pair ${s + 1}</small>${x.players.slice(s * 2, s * 2 + 2).map(chip).join('')}${!shut && left > 0 && x.players.length < s * 2 + 2 && x.players.length >= s * 2 ? space(x.id) : ''}</div>`).join('') : x.players.map(chip).join('') + (!shut && left > 0 ? space(x.id) : '');
       return `<div class="su-card tn-group${shut ? ' is-shut' : ''}"><div class="tn-group-top"><b>Group ${no}</b>
         ${times && !shut ? `<label><input type="time" data-time="${x.id}" value="${esc(x.time ?? '')}" aria-label="Tee time for group ${no}"></label>` : `<span>${esc(x.time ?? '')}</span>`}
-        <em class="tn-tag${left > 0 ? ' is-amber' : ''}">${shut ? 'Started' : `${x.players.length} of ${size}`}</em></div>
-        <div class="tn-chips${pairs ? ' is-pairs' : ''}">${cells}</div></div>`;
+        <em class="tn-tag${tell.some(n => n.id === x.id) ? ' is-amber' : ''}">${shut ? 'Started' : x.players.length ? plural(x.players.length, 'player') : 'Empty'}</em></div>
+        ${x.players.length || st.picked || add ? `<div class="tn-chips${pairs ? ' is-pairs' : ''}">${cells}</div>` : ''}
+        ${more && !shut && !x.players.length ? `<button type="button" class="tn-link" data-a="dropGroup" data-v="${x.id}">Remove group ${no}</button>` : ''}</div>`;
     }).join('')}
-    ${loose.length ? `${label('Not in a group')}<div class="su-card tn-group"><div class="tn-chips">${loose.map(chip).join('')}</div></div>` : ''}`;
+    ${more ? '<button type="button" class="su-second tn-wide" data-a="moreGroup">Add another group</button>' : ''}
+    ${notesHtml(tell)}${soft.length ? `<p class="su-lead su-gap">${soft.map(n => n.text).join(' ')}</p>` : ''}`;
   const where = id => { const x = g.find(q => q.players.includes(id)); return x ? { x, i: x.players.indexOf(id) } : null; };
   const lockedId = id => { const w = where(id); return w && locked.has(w.x.id); };
   return {
@@ -140,8 +145,10 @@ export function groupsPart(ctx, st, redraw, { players, size, pairs = '', locked 
         const a = unit(st.picked), b = unit(id), wa = a.map(where), wb = b.map(where);
         a.forEach((x, k) => { if (wb[k]) wb[k].x.players[wb[k].i] = x; });
         b.forEach((x, k) => { if (wa[k]) wa[k].x.players[wa[k].i] = x; });
-        st.picked = null; ctx.saved?.(); redraw();
+        st.picked = null; moved(); ctx.saved?.(); redraw();
       },
+      moreGroup: () => { addGroup(g); moved(); ctx.saved?.(); redraw(); },
+      dropGroup: id => { dropGroup(g, id); moved(); ctx.saved?.(); redraw(); },
       space: gid => {
         const to = g.find(x => x.id === gid);
         if (!st.picked) { if (add) add(gid); return; }
@@ -149,9 +156,9 @@ export function groupsPart(ctx, st, redraw, { players, size, pairs = '', locked 
         if (to.players.filter(x => !move.includes(x)).length + move.length > size) return;
         g.forEach(x => { x.players = x.players.filter(p => !move.includes(p)); });
         to.players.push(...move);
-        st.picked = null; ctx.saved?.(); redraw();
+        st.picked = null; moved(); ctx.saved?.(); redraw();
       },
-      out: () => { const move = unit(st.picked); g.forEach(x => { x.players = x.players.filter(p => !move.includes(p)); }); st.picked = null; ctx.saved?.(); redraw(); },
+      out: () => { const move = unit(st.picked); g.forEach(x => { x.players = x.players.filter(p => !move.includes(p)); }); st.picked = null; moved(); ctx.saved?.(); redraw(); },
     },
     wire: el => el.querySelectorAll('[data-time]').forEach(x => x.addEventListener('change', () => {
       const at = g.findIndex(q => q.id === x.dataset.time);
@@ -214,7 +221,7 @@ export function addPage(ctx, { taken, back, done, title = 'Add players', one = f
 
 // ── Options ──────────────────────────────────────────────────────
 export function optionsPart(ctx, d, redraw, { scoring = true } = {}) {
-  const s = d.settings, g = gameById(s.game), { sheet, closeSheet } = ctx, pairs = isPairsGame(g), size = pairs ? 2 : s.size;
+  const s = d.settings, g = gameById(s.game), { sheet, closeSheet } = ctx, pairs = isPairsGame(g), size = pairs ? 2 : Math.max(2, biggestGroup(d));
   const count = Math.min(...d.rounds.map(r => holesOf(r).count)), scr = isScramble(g);
   const auto = ownBall(g), team = pairs ? 'pair' : 'team';
   const marks = a => (a.length ? list(a.map(String)) : 'None');
@@ -285,18 +292,23 @@ export function startWizard(ctx, { resume = false } = {}) {
   if (!d) {
     const me = app.me(), home = app.homeCourse();
     d = {
-      v: 2, step: 1, name: '', desc: '', starts: null, ends: null, same: true, size: 4, me: null, players: [], groups: [],
+      v: 2, step: 1, name: '', desc: '', starts: null, ends: null, same: true, me: null, players: [], groups: [],
       settings: { game: null, change: 'off', ties: 'countback', lock: 'closed', ld: [], ntp: [], size: 4 },
       rounds: [{ n: 1, status: 'open', holes: 18, date: null, course: home ? snapCourse(home, home.tees[app.lastTee(home)] ?? home.tees[0]) : null, groups: [] }],
     };
     if (me) { d.me = newId(); d.players.push({ id: d.me, name: me.name, hcp: me.hcp }); }
   }
+  // A draft from when every group had one size keeps the groups it has
+  if (d.size) { d.moved ||= d.groups.length > 1; delete d.size; d.settings.size = MAX_ON_PHONE; }
   const st = { picked: null, groups: d.groups };
   const save = () => { d.groups = st.groups; saveDraft(d); };
   const wctx = { ...ctx, saved: save };
   const game = () => gameById(d.settings.game), pairs = () => isPairsGame(game());
-  const go = step => { d.step = step; st.picked = null; save(); draw(); };
-  const regroup = () => { st.groups = makeGroups(d.players.map(p => p.id), d.size, game(), st.groups); st.picked = null; save(); };
+  // A minimum number of drives each has to fit the biggest team
+  const fitDrives = () => { const s = d.settings, most = mostDrives(Math.min(...d.rounds.map(r => holesOf(r).count)), pairs() ? 2 : Math.max(2, biggestGroup({ ...d, groups: st.groups }))); ['drives', 'minDrives'].forEach(k => { if (s[k] > most) s[k] = most; }); };
+  const go = step => { if (step > 4) { st.groups.filter(g => !g.players.length).forEach(g => dropGroup(st.groups, g.id)); renumber(); } if (step >= 5) fitDrives(); d.step = step; st.picked = null; save(); draw(); };
+  const regroup = () => { st.groups = makeGroups(d.players.map(p => p.id), MAX_ON_PHONE, game(), st.groups); st.picked = null; save(); };
+  const moved = () => { d.moved = true; };
   const page = p => ctx.page({ title: 'New tournament', meta: `Step ${Math.floor(d.step)} of 6, ${d.step === 4.5 ? 'pairs' : STEPS[Math.floor(d.step)]}`, step: Math.floor(d.step), ...p, key: `new${d.step}` });
   let publishing = false;
 
@@ -308,9 +320,7 @@ export function startWizard(ctx, { resume = false } = {}) {
         <label class="su-field"><span>Description, optional</span><input id="tw-desc" type="text" maxlength="300" autocomplete="off" placeholder="Anything players should know" value="${esc(d.desc)}"></label>
         <div class="su-two"><label class="su-field"><span>Starts, optional</span><input id="tw-starts" type="date" value="${esc(d.starts ?? '')}"></label><label class="su-field"><span>Ends, optional</span><input id="tw-ends" type="date" value="${esc(d.ends ?? '')}"></label></div>
         <p class="su-err" id="tw-err"></p>
-        ${label('How many rounds?')}${seg('rounds', [[1, 1], [2, 2], [3, 3], [4, 4], ...(more ? [[5, 5], [6, 6], [7, 7], [8, 8]] : [['more', 'More']])], d.rounds.length)}
-        ${label('Players in each group')}${seg('size', [[2, 2], [3, 3], [4, 4]], d.size)}
-        <p class="su-lead su-gap">Each phone scores one group, so four players is the most.</p>`,
+        ${label('How many rounds?')}${seg('rounds', [[1, 1], [2, 2], [3, 3], [4, 4], ...(more ? [[5, 5], [6, 6], [7, 7], [8, 8]] : [['more', 'More']])], d.rounds.length)}`,
       foot: footer('Next: format'),
       segs: {
         rounds: v => {
@@ -318,11 +328,6 @@ export function startWizard(ctx, { resume = false } = {}) {
           while (d.rounds.length > v) d.rounds.pop();
           while (d.rounds.length < v) d.rounds.push({ n: d.rounds.length + 1, status: 'open', holes: d.rounds[0].holes, date: null, course: d.same ? d.rounds[0].course : null, groups: [] });
           save(); draw();
-        },
-        size: v => {
-          d.size = Number(v); d.settings.size = d.size;
-          if (game() && !tourneyGames(d.size).includes(game())) d.settings.game = null;
-          regroup(); draw();
         },
       },
       on: {
@@ -339,7 +344,7 @@ export function startWizard(ctx, { resume = false } = {}) {
   }
 
   function format() {
-    const games = tourneyGames(d.size), tabs = [['solo', 'Individual'], ['pairs', 'Pairs'], ['teams', 'Teams']];
+    const games = tourneyGames(), tabs = [['solo', 'Individual'], ['pairs', 'Pairs'], ['teams', 'Teams']];
     page({
       back: () => go(1),
       body: `${tabs.map(([id, title]) => {
@@ -347,7 +352,7 @@ export function startWizard(ctx, { resume = false } = {}) {
         return some.length ? `${label(title)}${some.map(g => `<div class="game-card${g.id === d.settings.game ? ' is-on' : ''}"><button type="button" class="game-go" data-a="game" data-v="${g.id}"><span class="game-top"><b>${g.title}</b></span><span class="game-line">${g.line}</span></button>
           <button type="button" class="info-btn" data-a="info" data-v="${g.id}" aria-label="${g.title} rules">i</button></div>`).join('')}` : '';
       }).join('')}
-        ${d.size !== 4 ? '<p class="su-lead su-gap">Pairs games need groups of four.</p>' : ''}`,
+        <p class="su-lead su-gap">Pairs games are played in fours, two pairs to a group. In the others, groups can be different sizes.</p>`,
       foot: footer('Next: courses', { why: game() ? '' : 'Pick a format' }),
       on: {
         info: v => openRules(gameById(v)),
@@ -356,7 +361,7 @@ export function startWizard(ctx, { resume = false } = {}) {
             const { size: _s, ...def } = gameDefaults(gameById(v)), { game: _g, mode, pct, basis, method, count, minDrives, relief, drives, drives3 } = def;
             Object.assign(d.settings, { game: v, mode: mode ? 'stableford' : null, pct, basis, method, count, minDrives, relief, drives, drives3 });
             if (!ownBall(gameById(v)) && d.settings.change === 'auto') d.settings.change = 'off';
-            regroup();
+            if (!d.moved) regroup();
           }
           draw();
         },
@@ -376,19 +381,22 @@ export function startWizard(ctx, { resume = false } = {}) {
     done: more => {
       more.forEach(p => {
         const id = newId(); d.players.push({ id, ...p });
-        const to = st.groups.find(x => x.id === gid && x.players.length < d.size) ?? st.groups.find(x => x.players.length < d.size);
-        if (to) to.players.push(id); else st.groups.push({ id: `g${st.groups.length + 1}`, time: '', players: [id] });
+        const to = st.groups.find(x => x.id === gid && x.players.length < MAX_ON_PHONE) ?? roomiest(st.groups);
+        if (to) to.players.push(id); else addGroup(st.groups, [id]);
       });
       // Even the groups out while nobody has been moved by hand
       if (!d.moved) regroup();
       save(); draw();
     },
   });
+  // New people in the same shape of groups the organiser made
+  const mixUp = () => { const ids = shuffle(st.groups.flatMap(g => g.players)); let at = 0; st.groups.forEach(g => { g.players = ids.slice(at, at += g.players.length); }); st.picked = null; save(); };
+  const renumber = () => st.groups.forEach((g, i) => { g.id = `g${i + 1}`; });   // nothing is published yet, so numbers are free to change
   function players() {
     const n = d.players.length, inG = st.groups.filter(g => g.players.length).length;
     if (!st.groups.length && n) regroup();
-    const part = groupsPart(wctx, st, () => { d.moved = true; save(); draw(); }, {
-      players: d.players, size: d.size, add: addTo,
+    const part = groupsPart(wctx, st, () => { save(); draw(); }, {
+      players: d.players, game: game(), add: addTo, more: n > 1, moved,
       bar: () => '<button type="button" class="su-pill" data-a="hcp">Handicap</button><button type="button" class="su-pill" data-a="remove">Take out</button>',
     });
     page({
@@ -396,14 +404,15 @@ export function startWizard(ctx, { resume = false } = {}) {
       body: `<div class="su-two tn-first"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="guest">Add guest</button></div>
         ${n ? label(`${plural(n, 'player')} in ${plural(inG, 'group')}`, n > 1 ? 'Tap a player to move them' : '') : ''}
         ${part.html}
-        ${n > d.size ? '<button type="button" class="su-second tn-wide" data-a="mix">Mix up the groups</button>' : ''}
+        ${inG > 1 ? '<button type="button" class="su-second tn-wide" data-a="mix">Mix up the groups</button>' : ''}
         <p class="su-lead su-gap">Players can also join later with the code.</p>`,
       foot: footer(pairs() ? 'Next: pairs' : 'Next: options', { why: n ? '' : 'Add at least one player' }),
       on: {
         ...part.on, friends: () => addTo(null), guest: () => addTo(null, true),
-        mix: () => { d.players = shuffle(d.players); regroup(); draw(); },
+        mix: () => { if (d.moved) mixUp(); else { d.players = shuffle(d.players); regroup(); } draw(); },
         hcp: () => { const p = d.players.find(x => x.id === st.picked); ctx.askIndex(p.name, app.fmtIndex(p.hcp), h => { p.hcp = h; st.picked = null; save(); draw(); }); },
-        remove: () => { const id = st.picked; d.players = d.players.filter(p => p.id !== id); if (id === d.me) d.me = null; st.groups.forEach(g => { g.players = g.players.filter(p => p !== id); }); st.groups = st.groups.filter(g => g.players.length).map((g, i) => ({ ...g, id: `g${i + 1}` })); st.picked = null; save(); draw(); },
+        remove: () => { const id = st.picked; d.players = d.players.filter(p => p.id !== id); if (id === d.me) d.me = null; const was = st.groups.find(g => g.players.includes(id)); if (was) { was.players = was.players.filter(p => p !== id); if (!was.players.length) { dropGroup(st.groups, was.id); renumber(); } } if (!d.moved) regroup(); st.picked = null; save(); draw(); },
+        dropGroup: id => { dropGroup(st.groups, id); moved(); renumber(); save(); draw(); },
         next: () => go(pairs() ? 4.5 : 5),
       },
       wire: part.wire,
@@ -411,15 +420,13 @@ export function startWizard(ctx, { resume = false } = {}) {
   }
 
   function pairsPage() {
-    const part = groupsPart(wctx, st, () => { d.moved = true; save(); draw(); }, { players: d.players, size: 4, pairs: 'show', times: false });
-    const short = st.groups.filter(g => g.players.length && g.players.length < 4).map(g => g.id.slice(1));
+    const part = groupsPart(wctx, st, () => { save(); draw(); }, { players: d.players, game: game(), pairs: 'show', times: false, moved });
     page({
       back: () => go(4),
       body: `${st.picked ? '' : '<p class="su-lead">Tap a player, then tap who to swap with.</p>'}${part.html}
-        <button type="button" class="su-second tn-wide" data-a="mix">Shuffle all pairs</button>
-        ${short.length ? `<p class="su-lead su-gap">Group ${list(short)} need${short.length > 1 ? '' : 's'} four players before a pairs game can start.</p>` : ''}`,
+        <button type="button" class="su-second tn-wide" data-a="mix">Shuffle all pairs</button>`,
       foot: footer('Next: options'),
-      on: { ...part.on, mix: () => { const ids = shuffle(st.groups.flatMap(g => g.players)); let at = 0; st.groups.forEach(g => { g.players = ids.slice(at, at += g.players.length); }); d.moved = true; st.picked = null; save(); draw(); }, next: () => go(5) },
+      on: { ...part.on, mix: () => { mixUp(); moved(); save(); draw(); }, next: () => go(5) },
     });
   }
 
@@ -433,7 +440,7 @@ export function startWizard(ctx, { resume = false } = {}) {
   const playable = holes => holes.filter(h => d.rounds.some(r => { const { offset, count } = holesOf(r); return h > offset && h <= offset + count; }));
 
   function review() {
-    const s = d.settings, n = d.players.length, inG = st.groups.filter(g => g.players.length), short = inG.filter(g => g.players.length < d.size);
+    const s = d.settings, n = d.players.length, inG = st.groups.filter(g => g.players.length), notes = groupNotes(inG, game()), stop = notes.filter(x => x.block), warn = notes.filter(x => !x.soft), placed = new Set(inG.flatMap(g => g.players)), loose = d.players.filter(p => !placed.has(p.id));
     const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
     const prizes = [s.ld.length ? `Longest drive on ${list(s.ld.map(String))}` : '', s.ntp.length ? `Nearest the pin on ${list(s.ntp.map(String))}` : ''].filter(Boolean);
     page({
@@ -442,17 +449,18 @@ export function startWizard(ctx, { resume = false } = {}) {
         <dl class="su-card tn-facts">
           ${row('Format', `${esc(gameName(s))}, ${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}`)}
           ${d.rounds.map((r, i) => row(`Round ${i + 1}`, `${r.course ? `${esc(r.course.name)}, ${esc(r.course.tee.name)}, ${holesText(r.holes)}${ctx.app.provisional(r.course) ? `<br>${ctx.app.badge}` : ''}` : 'Course to be picked'}${r.date ? `<br>${dayText(r.date)}` : ''}`)).join('')}
-          ${row('Players', `${n} in ${plural(inG.length, 'group')} of up to ${d.size}`)}
+          ${row('Players', `${placed.size} in ${plural(inG.length, 'group')}${inG.length > 1 ? ` (${inG.map(g => g.players.length).join(', ')})` : ''}${loose.length ? `<br>${loose.length} not in a group` : ''}`)}
           ${d.rounds.length > 1 ? row('Handicaps', { off: 'Stay the same all through', hand: 'Changed by hand between rounds', auto: 'Changed automatically between rounds' }[s.change]) : ''}
           ${row('Ties', s.ties === 'share' ? 'Share the place' : 'Countback')}
           ${row('Results', s.lock === 'closed' ? 'Locked when a round is closed' : 'Locked when the tournament finishes')}
           ${prizes.length ? row('Prizes', prizes.join('<br>')) : ''}
         </dl>
-        ${short.length ? `<div class="su-note is-amber"><b>Group ${list(short.map(g => g.id.slice(1)))} ${short.length > 1 ? 'have spaces' : 'has a space'}</b><span>You can publish now and fill ${short.length > 1 ? 'them' : 'it'} later.</span></div>` : ''}
+        ${notesHtml(warn)}${loose.length ? `<div class="su-note is-amber"><b>${plural(loose.length, 'player')} without a group</b><span>${esc(list(loose.map(p => p.name)))}. You can put them in a group after you publish.</span></div>` : ''}
+        ${warn.length || loose.length ? '<button type="button" class="su-second tn-wide" data-a="groups">Change the groups</button>' : ''}
         ${d.rounds[0].course ? '<button type="button" class="su-second tn-wide" data-a="shots">See handicaps and shots by hole</button>' : ''}
         <p class="su-err" id="tw-pub"></p>`,
-      foot: footer(publishing ? 'Publishing…' : 'Publish tournament', { note: 'You get a code and link to share' }),
-      on: { shots: () => ctx.shots({ settings: s, round: d.rounds[0], groups: inG, players: d.players, back: draw, title: 'Handicaps, round 1' }), next: publish },
+      foot: footer(publishing ? 'Publishing…' : 'Publish tournament', { why: stop.length ? `Group${stop.length > 1 ? 's' : ''} ${list(stop.map(x => x.id.slice(1)))} can’t be scored with an odd number` : '', note: 'You get a code and link to share' }),
+      on: { groups: () => go(4), shots: () => ctx.shots({ settings: s, round: d.rounds[0], groups: inG, players: d.players, back: draw, title: 'Handicaps, round 1' }), next: publish },
     });
   }
   async function publish(_, btn) {
@@ -460,7 +468,7 @@ export function startWizard(ctx, { resume = false } = {}) {
     publishing = true; btn.disabled = true; btn.textContent = 'Publishing…';
     try {
       const rounds = d.rounds.map((r, i) => ({ ...r, n: i + 1, groups: i ? [] : st.groups.filter(g => g.players.length) }));
-      await ctx.create({ name: d.name.trim(), desc: d.desc.trim(), starts: d.starts, ends: d.ends, settings: { ...d.settings, size: d.size }, rounds, players: d.players }, d.me, !!d.second);
+      await ctx.create({ name: d.name.trim(), desc: d.desc.trim(), starts: d.starts, ends: d.ends, settings: { ...d.settings, size: MAX_ON_PHONE }, rounds, players: d.players }, d.me, !!d.second);
       clearDraft();
     } catch (e) {
       const el = document.getElementById('tw-pub');
