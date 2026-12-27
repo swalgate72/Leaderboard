@@ -104,7 +104,7 @@ If the app is merged first, the shared course library still reaches phones throu
    This repository is public, so never write the address in a file here.
 3. **Make a key for the assistant.** Same place: type **Secret**, name `COURSE_KEY`, value: a new random password of
    at least 20 characters. It can read course requests and save provisional courses. It cannot approve one.
-   Never give an assistant `ADMIN_SECRET`: that key can also read player profiles and delete courses.
+   To let an assistant use the Course Admin page as well, see the last section: never share your own password.
 4. **Update the Worker code.** Edit code → replace everything with `cloudflare-worker.js` from this branch → Deploy.
 5. **Check it.** `https://leaderboardsync.sw-77d.workers.dev/api/health` should show
    `"courseRequests":true,"courseKey":true,"courseAlerts":true`.
@@ -126,3 +126,27 @@ No new binding, secret, table or migration. Ordinary tournaments, including ones
 2. **Check it.** `https://leaderboardsync.sw-77d.workers.dev/t/cup` should show `{"ok":true}`.
 
 Until then, publishing a Ryder Cup says it isn't ready on the server yet, and the setup is kept on the phone.
+
+---
+
+# Course Admin sign-in (build 20261227g)
+
+Replaces the shared admin key with an email, a password and an emailed code. Do all of it in one go: from the merge until
+step 4 is done, Course Admin says the server needs its update. The app, tournaments and the course requests key carry on.
+
+1. **Merge the pull request.** Vercel then passes `ldrbd.app/admin-api` on to the Worker (`vercel.json`).
+2. **Add the tables.** Storage & Databases → D1 SQL Database → `leaderboard-eu` → Console. Paste and run
+   `cloudflare/migrations/0006_admin_login.sql` (safe to run again).
+3. **Say who the admin is.** Workers & Pages → `leaderboardsync` → Settings → Variables and Secrets → Add. Type **Secret**,
+   name `ADMIN_EMAIL`, value: the address you will sign in with. This repository is public, so never write it in a file here.
+4. **Update the Worker code.** Edit code → replace everything with `cloudflare-worker.js` → Deploy.
+5. **Check it.** `https://leaderboardsync.sw-77d.workers.dev/api/health` should show `"adminLogin":true`.
+6. **Choose your password.** Open `https://ldrbd.app/admin` → **Email me the set-up link** → open the link → choose a password
+   of 12 characters or more → sign in with it and the code that is emailed. The set-up link can't be used again, and the
+   set-up button goes once the account exists.
+7. **Delete the old key.** Same place as step 3: delete `ADMIN_SECRET`. Nothing reads it any more.
+8. **Give an assistant access, if you want to.** Course Admin → Settings → Assistant access → Create token. It is shown once.
+
+Locked out? "Forgot password?" emails a reset link. Codes and links need Resend to be working. Changing `ADMIN_EMAIL` later does
+not change the account. Changing `EMAIL_HASH_KEY` would stop the password working until it is reset (and would break players'
+recovery emails, so never do it).

@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="same-origin">
 <title>Course Admin</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -32,9 +34,36 @@
                padding: 2rem; width: 100%; max-width: 360px; text-align: center; }
   #auth-box h1 { font-size: 1.3rem; margin-bottom: 0.4rem; color: var(--gold); }
   #auth-box p  { font-size: 0.9rem; color: var(--muted); margin-bottom: 1.25rem; }
-  #auth-key  { width: 100%; padding: 0.7rem 0.9rem; background: var(--bg); border: 1px solid var(--border);
-               border-radius: var(--radius); color: var(--text); font-size: 1rem; margin-bottom: 0.75rem; }
-  #auth-key:focus { outline: none; border-color: var(--gold); }
+  #auth-box input { width: 100%; padding: 0.7rem 0.9rem; background: var(--bg); border: 1px solid var(--border);
+               border-radius: var(--radius); color: var(--text); font-size: 1rem; }
+  #auth-box input:focus { outline: none; border-color: var(--gold); }
+  #auth-box label { display: block; text-align: left; font-size: 0.82rem; color: var(--muted); margin-bottom: 0.75rem; }
+  #auth-box label input { margin-top: 0.25rem; }
+  #auth-box form { display: none; }
+  #auth-box .btn-primary { width: 100%; padding: 0.65rem; font-size: 0.95rem; }
+  #auth-code { text-align: center; font-size: 1.5rem !important; letter-spacing: 0.3em; }
+  .link-btn { background: none; border: none; color: var(--blue); cursor: pointer; font: inherit; font-size: 0.85rem; padding: 0.6rem 0.5rem; }
+  .link-btn:disabled { color: var(--muted); cursor: default; }
+  #auth-note { color: var(--green); font-size: 0.85rem; margin-top: 0.5rem; }
+  .is-assistant .admin-only { display: none !important; }
+  #assistant-badge { display: none; background: var(--blue); color: #111; font-size: 0.78rem; font-weight: 800; padding: 0.25rem 0.65rem; border-radius: 999px; }
+  .is-assistant #assistant-badge { display: inline-block; }
+
+  /* ── Settings ── */
+  #settings { display: none; }
+  .set-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.85rem 1rem; margin-bottom: 0.6rem; overflow-wrap: anywhere; }
+  .set-card p { font-size: 0.88rem; line-height: 1.5; margin-bottom: 0.6rem; }
+  .set-card form { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: flex-end; }
+  .set-card label { font-size: 0.8rem; color: var(--muted); flex: 1 1 200px; }
+  .set-card input, .set-card select, #audit-kind { display: block; width: 100%; margin-top: 0.25rem; padding: 0.5rem 0.7rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); font-size: 1rem; }
+  .set-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.5rem 0; border-top: 1px solid var(--border); font-size: 0.88rem; }
+  .set-msg { font-size: 0.85rem; margin-top: 0.5rem; }
+  .set-msg:empty { display: none; }
+  #new-token { display: none; border: 1px solid var(--gold); border-radius: var(--radius); padding: 0.75rem; margin: 0.6rem 0; }
+  #new-token code { display: block; font-size: 0.9rem; margin: 0.4rem 0 0.6rem; user-select: all; overflow-wrap: anywhere; }
+  .audit-row { padding: 0.55rem 0; border-top: 1px solid var(--border); font-size: 0.86rem; line-height: 1.45; overflow-wrap: anywhere; }
+  .audit-row small { display: block; color: var(--muted); font-size: 0.78rem; }
+  .audit-row .bad { color: var(--red); }
   #auth-error { color: var(--red); font-size: 0.85rem; margin-top: 0.5rem; min-height: 1.1em; }
 
   /* ── App ── */
@@ -223,12 +252,40 @@
 <div id="auth-gate">
   <div id="auth-box">
     <h1>⛳ Course Admin</h1>
-    <p>Enter your admin key to continue.</p>
-    <input id="auth-key" type="password" placeholder="Admin key" autocomplete="off"
-           onkeydown="if(event.key==='Enter') login()">
-    <br>
-    <button class="btn btn-primary" style="width:100%;padding:0.65rem;" onclick="login()">Sign In</button>
-    <div id="auth-error"></div>
+    <p id="auth-intro">Loading…</p>
+    <form id="f-login">
+      <label>Email<input id="auth-email" type="email" autocomplete="username" required></label>
+      <label>Password<input id="auth-password" type="password" autocomplete="current-password" required></label>
+      <button class="btn btn-primary">Sign in</button>
+      <button type="button" class="link-btn" data-gate="forgot">Forgot password?</button>
+      <button type="button" class="link-btn" data-gate="assistant">Assistant sign-in</button>
+    </form>
+    <form id="f-code">
+      <label>6-digit code<input id="auth-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+      <button class="btn btn-primary">Continue</button>
+      <button type="button" class="link-btn" id="auth-resend">Resend code</button>
+      <button type="button" class="link-btn" data-gate="login">Start again</button>
+    </form>
+    <form id="f-assistant">
+      <label>Assistant token<input id="auth-token" type="password" autocomplete="off" required></label>
+      <button class="btn btn-primary">Sign in</button>
+      <button type="button" class="link-btn" data-gate="login">Back</button>
+    </form>
+    <form id="f-forgot">
+      <label>Email<input id="forgot-email" type="email" autocomplete="username" required></label>
+      <button class="btn btn-primary">Email me a reset link</button>
+      <button type="button" class="link-btn" data-gate="login">Back</button>
+    </form>
+    <form id="f-setup">
+      <button class="btn btn-primary">Email me the set-up link</button>
+    </form>
+    <form id="f-password">
+      <label>New password<input id="new-password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required></label>
+      <label>The same again<input id="new-password-2" type="password" autocomplete="new-password" maxlength="200" required></label>
+      <button class="btn btn-primary">Save password</button>
+    </form>
+    <div id="auth-note" role="status"></div>
+    <div id="auth-error" role="alert"></div>
   </div>
 </div>
 
@@ -241,6 +298,8 @@
       <h1>⛳ Course Admin</h1>
       <input id="search" type="search" placeholder="Search courses…" oninput="filterCourses(this.value)">
       <button class="btn btn-outline btn-sm" onclick="loadCourses()" title="Refresh this page’s lists">⟳ Refresh</button>
+      <span id="assistant-badge">Assistant session</span>
+      <button class="btn btn-outline btn-sm admin-only" onclick="openSettings()">⚙︎ Settings</button>
       <button class="btn btn-outline btn-sm" onclick="logout()">Sign out</button>
     </header>
 
@@ -259,7 +318,7 @@
     </div>
 
     <!-- Tournaments on the server -->
-    <div id="tourns">
+    <div id="tourns" class="admin-only">
       <div class="section-label">🏆 Tournaments <span id="tourns-count"></span></div>
       <div id="tourns-msg" role="status"></div>
       <div id="tourns-list"></div>
@@ -340,6 +399,59 @@
     </div>
   </div>
 
+  <!-- Settings -->
+  <div id="settings">
+    <div class="detail-header">
+      <h2>Settings</h2>
+      <button class="btn btn-back" onclick="closeSettings()">← Back</button>
+    </div>
+    <div class="set-msg" id="set-error" style="color:var(--red);"></div>
+
+    <div class="section-label">Your account</div>
+    <div class="set-card">
+      <p id="set-account"></p>
+      <form id="set-password">
+        <label>Current password<input id="pw-current" type="password" autocomplete="current-password" required></label>
+        <label>New password, 12 characters or more<input id="pw-new" type="password" autocomplete="new-password" minlength="12" maxlength="200" required></label>
+        <button class="btn btn-primary">Change password</button>
+      </form>
+      <div class="set-msg" id="pw-msg" role="status"></div>
+    </div>
+    <div class="set-card">
+      <p>Sign out every browser, including this one and any assistant. An assistant can sign in again until its token is revoked.</p>
+      <button class="btn btn-danger" id="set-signout-all">Sign out everywhere</button>
+    </div>
+
+    <div class="section-label">Assistant access</div>
+    <div class="set-card">
+      <p>A token signs an assistant in without an emailed code. It can look at courses and requests, send in new courses and edit pending ones. It can’t approve, delete or turn anything down, see tournaments, or open these settings.</p>
+      <div id="new-token">
+        <strong>Copy this now. It is not shown again.</strong>
+        <code id="new-token-value"></code>
+        <button class="btn btn-primary btn-sm" id="new-token-copy">Copy token</button>
+      </div>
+      <div id="token-list"></div>
+      <form id="token-form" style="margin-top:0.6rem;">
+        <label>Name for a new token<input id="token-label" type="text" maxlength="40" placeholder="Muse" required></label>
+        <button class="btn btn-primary">Create token</button>
+      </form>
+      <div class="set-msg" id="token-msg" role="status"></div>
+    </div>
+
+    <div class="section-label">Audit list</div>
+    <div class="set-card">
+      <select id="audit-kind" aria-label="Show" style="margin:0 0 0.6rem;">
+        <option value="">Everything</option>
+        <option value="assistant">Assistant actions</option>
+        <option value="signin">Sign-ins and codes</option>
+        <option value="admin">Admin actions</option>
+      </select>
+      <div id="audit-list"></div>
+      <button class="btn btn-outline btn-sm" id="audit-more" style="display:none;margin-top:0.5rem;">Show older</button>
+    </div>
+    <p style="font-size:0.85rem;"><a href="admin-codes.html" style="color:var(--blue);">Active game codes</a></p>
+  </div>
+
   <!-- Detail view -->
   <div id="detail">
     <div class="detail-header">
@@ -352,9 +464,9 @@
 
     <div id="approve-bar" class="approve-bar" style="display:none;">
       <p id="approve-text"></p>
-      <button class="btn btn-approve" onclick="approveCourse()">✅ Approve &amp; Edit</button>
+      <button class="btn btn-approve admin-only" onclick="approveCourse()">✅ Approve &amp; Edit</button>
       <button class="btn btn-edit" id="btn-correct" onclick="enterEditMode()">✏️ Correct it</button>
-      <button class="btn btn-outline" id="btn-discard" style="border-color:var(--red);color:var(--red);" onclick="discardPending()">🗑 Discard</button>
+      <button class="btn btn-outline admin-only" id="btn-discard" style="border-color:var(--red);color:var(--red);" onclick="discardPending()">🗑 Discard</button>
     </div>
 
     <div id="review-notes"></div>
@@ -372,8 +484,8 @@
     <div class="hole-table-wrap" id="detail-table"></div>
 
     <div style="margin-top:1.25rem;display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
-      <button id="btn-edit-approved" class="btn btn-edit" style="display:none;" onclick="enterEditMode()">✏️ Edit this course</button>
-      <button id="btn-delete" class="btn" style="display:none;border:1px solid var(--red);color:var(--red);background:transparent;" onclick="deleteCourse()">🗑 Delete course</button>
+      <button id="btn-edit-approved" class="btn btn-edit admin-only" style="display:none;" onclick="enterEditMode()">✏️ Edit this course</button>
+      <button id="btn-delete" class="btn admin-only" style="display:none;border:1px solid var(--red);color:var(--red);background:transparent;" onclick="deleteCourse()">🗑 Delete course</button>
     </div>
   </div>
 
@@ -381,8 +493,29 @@
 
 <script>
 // ================================================================
-const WORKER = 'https://leaderboardsync.sw-77d.workers.dev';
-let ADMIN_KEY = '';
+// The server is reached through this site's own address (vercel.json passes /admin-api on to the Worker),
+// so the session lives in a cookie that no script on the page can read.
+let SESSION = null;
+const isAssistant = () => SESSION?.role === 'assistant';
+
+/** A call to the server. A session that has ended brings the sign-in screen back, over whatever was open. */
+async function adminFetch(path, method = 'GET', body) {
+  const r = await fetch('/admin-api' + path, { method, credentials: 'same-origin', cache: 'no-store',
+    headers: { 'X-Admin-Request': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  if (r.status === 401 && SESSION && !path.startsWith('/auth/')) {
+    SESSION = null;
+    showGate('login', 'Your sign-in has ended. Please sign in again.');
+  }
+  return r;
+}
+/** The words in an error answer: { error: 'text' } or { error: { message } }. */
+const errText = (j, r) => j?.error?.message ?? (typeof j?.error === 'string' ? j.error : null) ?? 'Server error ' + r.status;
+async function adminData(path, method, body) {
+  const r = await adminFetch(path, method, body), j = await r.json().catch(() => null);
+  if (!r.ok || !j?.ok) throw Object.assign(new Error(errText(j, r)), { code: j?.error?.code, status: r.status, problems: j?.error?.problems });
+  return j.data;
+}
 
 // ── Submit JSON panel ─────────────────────────────────────────────
 function toggleSubmitPanel() {
@@ -442,11 +575,7 @@ async function submitCourseJson() {
   msg.style.color = 'var(--muted)'; msg.textContent = 'Submitting…';
 
   try {
-    const r = await fetch(WORKER + '/courses/submit', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify(data),
-    });
+    const r = await adminFetch('/courses/submit', 'POST', data);
     const result = await r.json();
     if (r.ok) {
       msg.style.color = 'var(--green)';
@@ -456,7 +585,7 @@ async function submitCourseJson() {
       await loadCourses();
     } else {
       msg.style.color = 'var(--red)';
-      msg.textContent = 'Error ' + r.status + ': ' + (result.error ?? JSON.stringify(result));
+      msg.textContent = 'Error ' + r.status + ': ' + errText(result, r);
     }
   } catch (e) {
     msg.style.color = 'var(--red)';
@@ -465,51 +594,206 @@ async function submitCourseJson() {
 }
 
 // ── Auth ─────────────────────────────────────────────────────────
-async function login() {
-  const key = document.getElementById('auth-key').value.trim();
-  if (!key) return;
-  document.getElementById('auth-error').textContent = '';
+const $ = id => document.getElementById(id);
+const GATES = {
+  login: 'Sign in to continue.',
+  code: 'We have emailed you a 6-digit code. It works for 10 minutes.',
+  assistant: 'For an assistant with a token from Settings.',
+  forgot: 'We will email you a link to choose a new password.',
+  setup: 'There is no admin account yet. The set-up link goes to the admin email address saved on the server.',
+  password: 'Choose a password of at least 12 characters.',
+  stop: '',
+};
+let gateLink = null;   // { token } from a set-up or reset email
+const PENDING = 'admin_login';   // the sign-in waiting for its code, so opening the mail app doesn't lose it
 
-  // Quick test — fetch pending list
-  const r = await fetch(WORKER + '/admin/courses/pending', {
-    headers: { 'X-Admin-Key': key }
-  });
-  if (r.status === 401) {
-    document.getElementById('auth-error').textContent = 'Invalid admin key.';
-    return;
-  }
-  if (!r.ok) {
-    document.getElementById('auth-error').textContent = 'Worker error: ' + r.status;
-    return;
-  }
+function showGate(which, error = '', note = '') {
+  $('app').style.display = 'none';
+  $('auth-gate').style.display = 'flex';
+  $('auth-intro').textContent = GATES[which];
+  for (const k of Object.keys(GATES)) if ($('f-' + k)) $('f-' + k).style.display = k === which ? 'block' : 'none';
+  $('auth-error').textContent = error;
+  $('auth-note').textContent = note;
+  if (which === 'login') sessionStorage.removeItem(PENDING);
+  if (which === 'code') waitToResend();
+  $('f-' + which)?.querySelector('input')?.focus();
+}
 
-  ADMIN_KEY = key;
-  sessionStorage.setItem('admin_key', key);
-  document.getElementById('auth-gate').style.display = 'none';
-  document.getElementById('app').style.display = 'block';
+function enter(session) {
+  SESSION = session;
+  sessionStorage.removeItem(PENDING);
+  for (const f of document.querySelectorAll('#auth-box form')) f.reset();
+  document.body.classList.toggle('is-assistant', isAssistant());
+  $('assistant-badge').textContent = isAssistant() ? `Assistant session: ${session.name}` : '';
+  if (isAssistant()) closeSettings();
+  $('auth-gate').style.display = 'none';
+  $('app').style.display = 'block';
   loadCourses();
 }
 
-function logout() {
-  ADMIN_KEY = '';
-  sessionStorage.removeItem('admin_key');
+/** Runs one of the sign-in forms, with its button off until the answer is back. */
+function onGate(which, run) {
+  $('f-' + which).addEventListener('submit', async e => {
+    e.preventDefault();
+    const b = e.target.querySelector('.btn-primary');
+    b.disabled = true; $('auth-error').textContent = ''; $('auth-note').textContent = '';
+    try { await run(); }
+    catch (err) {
+      if (err.code === 'start_again') showGate('login', err.message);
+      else $('auth-error').textContent = err instanceof TypeError ? 'Could not reach the server. Please try again.' : err.message;
+    }
+    b.disabled = false;
+  });
+}
+onGate('login', async () => {
+  const { login } = await adminData('/auth/login', 'POST', { email: $('auth-email').value, password: $('auth-password').value });
+  $('auth-password').value = '';
+  sessionStorage.setItem(PENDING, JSON.stringify({ login, sentAt: Date.now() }));
+  showGate('code');
+});
+onGate('code', async () => {
+  const code = $('auth-code').value; $('auth-code').value = '';
+  enter((await adminData('/auth/code', 'POST', { login: pendingLogin().login, code })).session);
+});
+onGate('assistant', async () => { enter((await adminData('/auth/assistant', 'POST', { token: $('auth-token').value })).session); });
+onGate('forgot', async () => {
+  await adminData('/auth/forgot', 'POST', { email: $('forgot-email').value });
+  showGate('login', '', 'If that is an admin account, a reset link is on its way. It works once, for 30 minutes.');
+});
+onGate('setup', async () => {
+  const { hint } = await adminData('/auth/setup', 'POST', {});
+  $('auth-note').textContent = `Sent to ${hint}. The link works once, for 30 minutes.`;
+});
+onGate('password', async () => {
+  const password = $('new-password').value;
+  if (password !== $('new-password-2').value) throw new Error('The two passwords are not the same.');
+  try {
+    const { email } = await adminData('/auth/password', 'POST', { token: gateLink, password });
+    gateLink = null;
+    $('auth-email').value = email;
+    showGate('login', '', 'Password saved. Sign in with it now.');
+  } catch (e) { if (e.code === 'link_expired') start(e.message); else throw e; }
+});
+document.querySelectorAll('[data-gate]').forEach(b => b.addEventListener('click', () => showGate(b.dataset.gate)));
+
+const pendingLogin = () => { try { return JSON.parse(sessionStorage.getItem(PENDING)) ?? {}; } catch { return {}; } };
+let resendTimer;
+function waitToResend() {
+  clearInterval(resendTimer);
+  const tick = () => {
+    const left = Math.ceil((pendingLogin().sentAt + 61000 - Date.now()) / 1000);
+    $('auth-resend').disabled = left > 0;
+    $('auth-resend').textContent = left > 0 ? `Resend code (${left}s)` : 'Resend code';
+    if (!(left > 0)) clearInterval(resendTimer);
+  };
+  resendTimer = setInterval(tick, 1000); tick();
+}
+$('auth-resend').addEventListener('click', async () => {
+  $('auth-resend').disabled = true; $('auth-error').textContent = '';
+  const { login } = pendingLogin();
+  try {
+    await adminData('/auth/resend', 'POST', { login });
+    sessionStorage.setItem(PENDING, JSON.stringify({ login, sentAt: Date.now() }));
+    $('auth-note').textContent = 'A new code is on its way. The old one no longer works.';
+    waitToResend();
+  } catch (e) {
+    if (e.code === 'start_again') return showGate('login', e.message);
+    $('auth-error').textContent = e.message; $('auth-resend').disabled = false;
+  }
+});
+
+async function logout() {
+  try { await adminData('/auth/logout', 'POST', {}); }
+  catch (e) { return alert('You are still signed in: the server could not be reached. Please try again.'); }
   location.reload();
 }
+
+async function start(error = '') {
+  let r, j;
+  try { r = await adminFetch('/auth/state'); j = await r.json(); } catch { /* not the new server, or none at all */ }
+  if (!j?.ok) return showGate('stop', !r ? 'Could not reach the server. Please try again.' : j?.error?.code ? j.error.message
+    : 'The server needs its update. Paste the new cloudflare-worker.js into Cloudflare.');
+  if (gateLink) return showGate('password');
+  if (j.data.session) return enter(j.data.session);
+  if (j.data.setupNeeded) return j.data.setupEmail ? showGate('setup', error) : showGate('stop', 'Add the secret ADMIN_EMAIL to the Worker in Cloudflare, then open this page again.');
+  showGate(pendingLogin().login && !error ? 'code' : 'login', error);
+}
+
+// ── Settings ─────────────────────────────────────────────────────
+const fmtWhen = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function say(id, text, bad = false) { $(id).textContent = text; $(id).style.color = bad ? 'var(--red)' : 'var(--green)'; }
+
+function openSettings() {
+  $('list-view').style.display = 'none'; $('detail').style.display = 'none'; $('settings').style.display = 'block';
+  for (const id of ['pw-msg', 'token-msg', 'set-error']) $(id).textContent = '';
+  window.scrollTo(0, 0);
+  loadSettings();
+}
+function closeSettings() {
+  $('settings').style.display = 'none'; $('list-view').style.display = '';
+  $('new-token').style.display = 'none'; $('new-token-value').textContent = '';
+}
+async function loadSettings() {
+  try {
+    const a = await adminData('/account');
+    $('set-account').textContent = `Signed in as ${a.email}, on ${a.sessions} ${a.sessions === 1 ? 'browser' : 'browsers'}. This one stays signed in until ${fmtWhen(SESSION.expiresAt)}.`;
+    $('token-list').innerHTML = a.tokens.map(t => `<div class="set-row"><span><strong>${esc(t.label)}</strong><br><span style="color:var(--muted);">Made ${fmtDate(t.createdAt)}. ${t.lastUsedAt ? `Last signed in ${esc(fmtWhen(t.lastUsedAt))}` : 'Not used yet'}</span></span>
+      <button class="btn btn-sm btn-danger" data-revoke="${esc(t.id)}" data-label="${esc(t.label)}">Revoke</button></div>`).join('') || '<p style="color:var(--muted);margin:0;">No tokens yet.</p>';
+    await loadAudit();
+  } catch (e) { $('set-error').textContent = 'Could not load settings: ' + e.message; }
+}
+let auditLast = '';
+async function loadAudit(more = false) {
+  const { entries } = await adminData(`/account/audit?kind=${$('audit-kind').value}${more ? '&before=' + encodeURIComponent(auditLast) : ''}`);
+  const rows = entries.map(x => `<div class="audit-row">${esc(x.action)}${x.target ? `: <strong>${esc(x.target)}</strong>` : ''}${x.result === 'ok' || (!x.result && x.kind === 'signin') ? '' : ` <span class="bad">${esc(x.result ?? 'not finished')}</span>`}
+    <small>${esc(fmtWhen(x.at))}${x.who ? ` · ${x.kind === 'assistant' ? 'Assistant ' : ''}${esc(x.who)}` : ''}${x.ip ? ` · ${esc(x.ip)}` : ''}</small></div>`).join('');
+  if (more) $('audit-list').insertAdjacentHTML('beforeend', rows);
+  else $('audit-list').innerHTML = rows || '<p style="color:var(--muted);">Nothing yet.</p>';
+  auditLast = entries.at(-1)?.at ?? auditLast;
+  $('audit-more').style.display = entries.length === 100 ? '' : 'none';
+}
+const auditAgain = more => loadAudit(more).catch(e => { $('set-error').textContent = e.message; });
+$('audit-kind').addEventListener('change', () => auditAgain(false));
+$('audit-more').addEventListener('click', () => auditAgain(true));
+
+$('set-password').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    await adminData('/account/password', 'POST', { current: $('pw-current').value, password: $('pw-new').value });
+    e.target.reset(); say('pw-msg', 'Password changed. Everywhere else is signed out.'); loadSettings();
+  } catch (err) { say('pw-msg', err.message, true); }
+});
+$('set-signout-all').addEventListener('click', async () => {
+  if (!confirm('Sign out every browser, including this one?')) return;
+  try { await adminData('/account/sign-out-everywhere', 'POST', {}); location.reload(); }
+  catch (e) { $('set-error').textContent = e.message; window.scrollTo(0, 0); }
+});
+$('token-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    const t = await adminData('/account/tokens', 'POST', { label: $('token-label').value });
+    e.target.reset();
+    $('new-token-value').textContent = t.token; $('new-token').style.display = 'block'; $('new-token-copy').textContent = 'Copy token';
+    say('token-msg', `${t.label} can sign in with this token.`); loadSettings();
+  } catch (err) { say('token-msg', err.message, true); }
+});
+$('new-token-copy').addEventListener('click', async e => {
+  try { await navigator.clipboard.writeText($('new-token-value').textContent); e.target.textContent = 'Copied'; }
+  catch { e.target.textContent = 'Press and hold the token to copy it'; }
+});
+$('token-list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-revoke]');
+  if (!b || !confirm(`Revoke ${b.dataset.label}? It is signed out straight away and its token stops working.`)) return;
+  try { await adminData('/account/tokens/' + b.dataset.revoke, 'DELETE'); $('new-token').style.display = 'none'; say('token-msg', `${b.dataset.label} is revoked.`); loadSettings(); }
+  catch (err) { say('token-msg', err.message, true); }
+});
 
 // ── Course requests ──────────────────────────────────────────────
 const REQ_LABELS = { new: 'New', researching: 'Researching', provisional: 'Provisional, player checking', 'awaiting-validation': 'Awaiting your validation', approved: 'In the library', rejected: 'Turned down', duplicate: 'Joined to another' };
 const REQ_OPEN = ['new', 'researching', 'provisional', 'awaiting-validation'];
 let allRequests = [], showClosed = false;
 
-async function requestApi(path = '', method = 'GET', body = null) {
-  const r = await fetch(WORKER + '/api/course-requests' + path, {
-    method, headers: { 'X-Admin-Key': ADMIN_KEY, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const j = await r.json().catch(() => null);
-  if (!r.ok || !j?.ok) throw Object.assign(new Error(j?.error?.message ?? 'Server error ' + r.status), { problems: j?.error?.problems });
-  return j.data;
-}
+const requestApi = (path = '', method = 'GET', body) => adminData('/course-requests' + path, method, body ?? undefined);
 
 function requestMsg(text, bad = false) {
   const el = document.getElementById('requests-msg');
@@ -555,12 +839,12 @@ function renderRequests() {
       ${r.handlerNotes ? `<p style="color:var(--muted);">Handling note: ${esc(r.handlerNotes)}</p>` : ''}
       ${live ? `<p>Provisional course: <strong>${esc(c.name)}</strong>, version ${esc(c.version)}. ${checkText(c)}.${r.canCheck ? '' : ' The player wasn’t signed in, so nobody can check it but you.'}</p>${c.reports.map(x => reportHtml(r, x)).join('')}`
         : r.duplicateOf ? `<p>Joined to: <strong>${esc(asked[r.duplicateOf] ?? r.duplicateOf)}</strong></p>` : r.courseId && r.status === 'approved' ? `<p>Course: <strong>${esc(names[r.courseId] ?? r.courseId)}</strong></p>` : ''}
-      <div class="req-actions">
+      <div class="req-actions">${isAssistant() ? (live ? btn('review', 'Look at the card', 'btn-edit') : '') : `
         ${live ? btn('review', 'Review', 'btn-edit') + btn('approve', 'Approve', 'btn-approve') : ''}
         ${r.status === 'new' ? btn('researching', 'Mark researching') : ''}
         ${isOpen(r) ? `<select aria-label="Join this request to a course or another request"><option value="">Join to…</option>${options(r)}</select>${btn('rejected', 'Turn down')}` : ''}
         ${r.status === 'rejected' || (r.status === 'researching' && !live) ? btn('new', 'Back to new') : ''}
-        ${r.status === 'approved' && r.wantsReadyEmail && !r.readyEmailSentAt ? btn('approve', 'Send ready email again') : ''}
+        ${r.status === 'approved' && r.wantsReadyEmail && !r.readyEmailSentAt ? btn('approve', 'Send ready email again') : ''}`}
       </div></div>`;
   }).join('') || '<div class="empty" style="padding:1rem;">No open requests.</div>';
 }
@@ -585,13 +869,13 @@ async function requestAction(id, act, joinTo) {
   } catch (e) { requestMsg(e.message, true); }
 }
 
-// Photos need the key, so they are fetched when asked for
+// Photos need the session, so they are fetched when asked for
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-photo]');
   if (!b) return;
   b.disabled = true;
   try {
-    const r = await fetch(`${WORKER}/api/course-requests/${b.dataset.request}/reports/${b.dataset.photo}/photo`, { headers: { 'X-Admin-Key': ADMIN_KEY } });
+    const r = await adminFetch(`/course-requests/${b.dataset.request}/reports/${b.dataset.photo}/photo`);
     if (!r.ok) throw new Error('Server error ' + r.status);
     const img = Object.assign(new Image(), { alt: 'Photo of the scorecard sent by the player', src: URL.createObjectURL(await r.blob()) });
     b.replaceWith(img);
@@ -619,10 +903,9 @@ function tournMsg(text, bad = false) {
 }
 
 async function tournApi(path = '', method = 'GET') {
-  const r = await fetch(WORKER + '/admin/tournaments' + path, { method, headers: { 'X-Admin-Key': ADMIN_KEY } });
+  const r = await adminFetch('/tournaments' + path, method);
   const j = await r.json().catch(() => null);
-  if (r.status === 404 && j?.error === 'Not found') throw new Error('the server needs its update. Paste the new cloudflare-worker.js into Cloudflare');
-  if (!r.ok || !j) throw new Error(j?.error ?? 'Server error ' + r.status);
+  if (!r.ok || !j) throw new Error(errText(j, r));
   return j;
 }
 
@@ -693,8 +976,8 @@ let allPending  = [];
 async function loadCourses() {
   try {
     const [aRes, pRes] = await Promise.all([
-      fetch(WORKER + '/courses?limit=200', { headers: { 'X-Admin-Key': ADMIN_KEY } }),
-      fetch(WORKER + '/admin/courses/pending?limit=200', { headers: { 'X-Admin-Key': ADMIN_KEY } }),
+      adminFetch('/courses?limit=200'),
+      adminFetch('/courses/pending?limit=200'),
     ]);
     if (!aRes.ok || !pRes.ok) throw new Error('Fetch failed');
     const [aData, pData] = await Promise.all([aRes.json(), pRes.json()]);
@@ -703,7 +986,8 @@ async function loadCourses() {
     allPending  = (pData.courses ?? []).sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
 
     renderList(document.getElementById('search').value);
-    await Promise.all([loadRequests(), loadTourns()]);
+    $('load-error').style.display = 'none';
+    await Promise.all([loadRequests(), isAssistant() ? null : loadTourns()]);
     if (location.hash === '#requests' && !loadCourses.jumped) {
       loadCourses.jumped = true;
       document.getElementById('requests').scrollIntoView();
@@ -775,7 +1059,7 @@ function courseRow(c, isPending) {
         <span>${dateStr}</span>
       </div>
     </div>
-    <button class="btn btn-edit btn-sm" data-id="${esc(c.id)}" data-pending="${isPending}" onclick="openCourse(this.dataset.id, this.dataset.pending==='true')">Edit</button>
+    <button class="btn btn-edit btn-sm" data-id="${esc(c.id)}" data-pending="${isPending}" onclick="openCourse(this.dataset.id, this.dataset.pending==='true')">${isAssistant() && !isPending ? 'View' : 'Edit'}</button>
   `;
   return row;
 }
@@ -833,12 +1117,13 @@ function showDetail() {
   document.getElementById('approve-bar').style.display     = isPending ? '' : 'none';
   document.getElementById('btn-edit-approved').style.display = isPending ? 'none' : '';
   document.getElementById('btn-delete').style.display        = _request ? 'none' : '';
-  document.getElementById('btn-correct').style.display       = _request ? '' : 'none';
+  // An admin corrects a pending course as they approve it. An assistant can correct it, but not approve it
+  document.getElementById('btn-correct').style.display       = !!_request !== isAssistant() ? '' : 'none';
   document.getElementById('btn-discard').style.display       = _request ? 'none' : '';
   document.querySelector('#approve-bar .btn-approve').textContent = _request ? '✅ Approve' : '✅ Approve & Edit';
   document.getElementById('approve-text').innerHTML = _request
-    ? '⚠️ This course is <strong>provisional</strong>. Only the people who asked for it can see it. Approve it for everyone, or correct it first.'
-    : '⚠️ This course is <strong>pending approval</strong>. Review the details below then approve or discard.';
+    ? '⚠️ This course is <strong>provisional</strong>. Only the people who asked for it can see it. ' + (isAssistant() ? 'Only an admin can change it here.' : 'Approve it for everyone, or correct it first.')
+    : '⚠️ This course is <strong>pending approval</strong>. ' + (isAssistant() ? 'You can correct it. Only an admin can approve it.' : 'Review the details below then approve or discard.');
   const c = _request?.course;
   document.getElementById('review-notes').innerHTML = c ? `<p style="font-size:0.86rem;margin-bottom:0.5rem;">${checkText(c)}.</p>${c.sourceNotes ? `<p style="font-size:0.86rem;margin-bottom:0.5rem;overflow-wrap:anywhere;">Sources: ${esc(c.sourceNotes)}</p>` : ''}${c.reports.map(x => reportHtml(_request, x)).join('')}<div style="height:0.75rem;"></div>` : '';
   document.getElementById('diff-text').textContent = _request ? `Amber shows what changed from version ${c.previous?.version}.` : 'Cells highlighted in amber have changed from the current approved version.';
@@ -1108,11 +1393,7 @@ async function approveCourse() {
     return;
   }
 
-  const r = await fetch(`${WORKER}/admin/courses/approve/${id}`, {
-    method:  'POST',
-    headers: { 'X-Admin-Key': ADMIN_KEY, 'Content-Type': 'application/json' },
-    body:    JSON.stringify({}),
-  });
+  const r = await adminFetch(`/courses/approve/${id}`, 'POST', {});
 
   if (r.ok) {
     btn.disabled = false; btn.textContent = '✅ Approve & Edit';
@@ -1141,10 +1422,7 @@ async function discardPending() {
   if (!_currentCourse || !confirm(`Discard pending submission for "${_currentCourse.name}"?`)) return;
   const id = _currentCourse.id;
 
-  const r = await fetch(`${WORKER}/admin/courses/pending/${id}`, {
-    method:  'DELETE',
-    headers: { 'X-Admin-Key': ADMIN_KEY },
-  });
+  const r = await adminFetch(`/courses/pending/${id}`, 'DELETE');
   if (!r.ok) { alert('Discard failed: ' + r.status); return; }
   allPending = allPending.filter(c => c.id !== id);
   showList();
@@ -1222,14 +1500,10 @@ async function saveEdits() {
 
   // PUT to worker
   const endpoint = _isPending
-    ? `${WORKER}/admin/courses/pending/${_currentCourse.id}`
-    : `${WORKER}/admin/courses/${_currentCourse.id}`;
+    ? `/courses/pending/${_currentCourse.id}`
+    : `/courses/${_currentCourse.id}`;
 
-  const r = await fetch(endpoint, {
-    method:  'PUT',
-    headers: { 'X-Admin-Key': ADMIN_KEY, 'Content-Type': 'application/json' },
-    body:    JSON.stringify(updated),
-  });
+  const r = await adminFetch(endpoint, 'PUT', updated);
 
   if (r.ok) {
     // Update local data
@@ -1265,16 +1539,13 @@ async function deleteCourse() {
   if (!confirmed) return;
 
   const endpoint = _isPending
-    ? `${WORKER}/admin/courses/pending/${_currentCourse.id}`
-    : `${WORKER}/admin/courses/${_currentCourse.id}`;
+    ? `/courses/pending/${_currentCourse.id}`
+    : `/courses/${_currentCourse.id}`;
 
   const delBtn = document.getElementById('btn-delete');
   delBtn.disabled = true; delBtn.textContent = 'Deleting…';
 
-  const r = await fetch(endpoint, {
-    method:  'DELETE',
-    headers: { 'X-Admin-Key': ADMIN_KEY },
-  });
+  const r = await adminFetch(endpoint, 'DELETE');
 
   if (r.ok) {
     if (_isPending) {
@@ -1388,13 +1659,15 @@ function teeTextColor(color) {
   return map[color?.toLowerCase()] ?? '#e8eaf0';
 }
 
-// ── Auto-login from session storage ──────────────────────────────
+// ── Start ────────────────────────────────────────────────────────
 (function init() {
-  const saved = sessionStorage.getItem('admin_key');
-  if (saved) {
-    document.getElementById('auth-key').value = saved;
-    login();
+  sessionStorage.removeItem('admin_key');   // left by the old sign-in
+  const link = location.hash.match(/^#(setup|reset)=([\w-]{43})$/);
+  if (link) {
+    gateLink = link[2];
+    history.replaceState(null, '', location.pathname);   // keep the link out of history and screenshots
   }
+  start();
 })();
 </script>
 </body>

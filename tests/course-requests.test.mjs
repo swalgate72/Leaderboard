@@ -5,13 +5,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { makeD1 } from './d1-shim.mjs';
 import { makeKV } from './kv-shim.mjs';
+import { signedIn, ADMIN_SQL } from './admin-session.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const worker = (await import(root + 'cloudflare-worker.js')).default;
-const sql = ['0001_identity_invites', '0002_cloud_backup', '0003_recovery_security', '0004_course_requests', '0005_provisional_courses'].map(f => `${root}cloudflare/migrations/${f}.sql`);
-const ADMIN = 'the-admin-secret', KEY = 'a-course-key-of-24-chars';
+const sql = ['0001_identity_invites', '0002_cloud_backup', '0003_recovery_security', '0004_course_requests', '0005_provisional_courses'].map(f => `${root}cloudflare/migrations/${f}.sql`).concat(ADMIN_SQL);
+const OLD_ADMIN = 'the-admin-secret', KEY = 'a-course-key-of-24-chars';
 let env, mail, mailOk, waits;
 const reset = () => {
-  env = { DB: makeD1(...sql), COURSE_LIBRARY: makeKV(), ADMIN_SECRET: ADMIN, COURSE_KEY: KEY, RESEND_API_KEY: 're_x', EMAIL_FROM: 'L <a@mail.example>', EMAIL_HASH_KEY: 'h', COURSE_ALERT_EMAIL: 'owner@example.com' };
+  env = { DB: makeD1(...sql), COURSE_LIBRARY: makeKV(), ADMIN_SECRET: OLD_ADMIN, COURSE_KEY: KEY, RESEND_API_KEY: 're_x', EMAIL_FROM: 'L <a@mail.example>', EMAIL_HASH_KEY: 'h', COURSE_ALERT_EMAIL: 'owner@example.com' };
   mail = []; mailOk = true; waits = [];
 };
 globalThis.fetch = async (url, o) => {
@@ -20,15 +21,17 @@ globalThis.fetch = async (url, o) => {
   mail.push(JSON.parse(o.body)); return new Response('{}');
 };
 const quiet = console.error; console.error = () => {};
-async function call(method, path, body, { key, admin, token, ip = '1.1.1.1' } = {}) {
-  const headers = { 'CF-Connecting-IP': ip, ...(key ? { 'X-Course-Key': key } : {}), ...(admin ? { 'X-Admin-Key': admin } : {}), ...(token ? { Authorization: 'Bearer ' + token } : {}) };
+async function call(method, path, body, { key, admin, oldKey, token, ip = '1.1.1.1' } = {}) {
+  // The admin page's own way in: a session, through /admin-api
+  if (admin) path = path.replace(/^\/(api|admin)\//, '/admin-api/');
+  const headers = { 'CF-Connecting-IP': ip, ...(key ? { 'X-Course-Key': key } : {}), ...(oldKey ? { 'X-Admin-Key': oldKey } : {}), ...(admin ? await signedIn(env) : {}), ...(token ? { Authorization: 'Bearer ' + token } : {}) };
   const r = await worker.fetch(new Request('https://w.dev' + path, { method, headers, body: body ? JSON.stringify(body) : undefined }), env, { waitUntil: p => waits.push(p) });
   await Promise.all(waits);
   const j = await r.json(); return { status: r.status, d: j.data ?? j, e: j.error };
 }
 let n = 0;
 const ask = (courseName, location, more = {}, o = {}) => call('POST', '/api/course-requests', { courseName, location, ...more }, { ip: 'ip' + n++, ...o });
-const R = '/api/course-requests', bot = { key: KEY }, boss = { admin: ADMIN };
+const R = '/api/course-requests', bot = { key: KEY }, boss = { admin: true };
 const rows = () => env.DB._db.prepare('SELECT * FROM course_requests ORDER BY rowid').all();
 const holes = f => Array.from({ length: 18 }, (_, i) => f(i));
 const card = (name = 'Sonning Golf Club', tee = {}) => ({ name, town: 'Reading', country: 'England', tees: [{ name: 'White (Men)', par: holes(() => 4), si: holes(i => i + 1), yards: holes(() => 400), courseRating: 70.1, slopeRating: 125, ...tee }] });
@@ -38,7 +41,7 @@ let r;
 reset(); env.DB = makeD1(...sql.slice(0, 4));
 assert.equal((await call('GET', '/api/health')).d.courseRequests, false);
 reset(); r = await call('GET', '/api/health');
-assert.deepEqual(r.d, { db: true, email: true, courseRequests: true, courseKey: true, courseAlerts: true });
+assert.deepEqual(r.d, { db: true, email: true, courseRequests: true, courseKey: true, courseAlerts: true, adminLogin: true });
 
 // Validation and the robot trap
 for (const [a, b, m, code] of [['', 'Reading', {}, 'invalid_name'], ['Golf Club ', '', {}, 'invalid_location'], ['Sonning', 'Reading', { email: 'nope' }, 'invalid_email']]) assert.equal((await ask(a, b, m)).e.code, code);
@@ -52,10 +55,10 @@ assert.equal(mail[0].to[0], 'owner@example.com'); assert.equal(mail[0].subject, 
 
 // Keys
 reset(); await ask('Sonning GC', 'Reading', { email: 'pat@example.com', requesterName: 'Pat' });
-for (const o of [{}, { key: 'wrong' }, { key: ADMIN }, { admin: KEY }]) assert.equal((await call('GET', R, null, o)).status, 401);
+for (const o of [{}, { key: 'wrong' }, { key: OLD_ADMIN }, { oldKey: OLD_ADMIN }, { oldKey: KEY }]) assert.equal((await call('GET', R, null, o)).status, 401);
 env.COURSE_KEY = 'short'; assert.equal((await call('GET', R, null, { key: 'short' })).status, 401);
 delete env.COURSE_KEY; assert.equal((await call('GET', R, null, { key: 'undefined' })).status, 401);
-delete env.ADMIN_SECRET; assert.equal((await call('GET', R)).status, 401); env.ADMIN_SECRET = ADMIN; env.COURSE_KEY = KEY;
+env.COURSE_KEY = KEY;
 r = await call('GET', R + '?status=new', null, bot); assert.equal(r.d.requests.length, 1);
 assert.ok(!/pat/i.test(JSON.stringify(r.d)), 'no name or address for the course key'); assert.equal(r.d.requests[0].wantsReadyEmail, true);
 r = await call('GET', R, null, boss); assert.equal(r.d.requests[0].requesterName, 'Pat'); assert.ok(!JSON.stringify(r.d).includes('pat@'));
@@ -121,7 +124,7 @@ assert.deepEqual((await call('GET', '/courses/catalogue?rev=' + r.d.rev)).d, { r
 assert.deepEqual((await list(pat)).map(c => [c.status, c.course]), [['approved', undefined]]); assert.equal((await call('POST', `${M}/${cid}/check`, { version: 2 }, pat)).e.code, 'course_closed'); assert.equal((await call('POST', at + '/course', { course: card() }, bot)).e.code, 'request_closed');
 
 // A yardage corrected in admin is a new version, and the one before is kept
-const lib = (await call('GET', '/courses?limit=200', null, boss)).d.courses[0]; assert.equal(lib.sourceNotes, 'Club card, 2026'); lib.tees[0].yards[0] = 412;
+const lib = (await call('GET', '/admin-api/courses?limit=200', null, boss)).d.courses[0]; assert.equal(lib.sourceNotes, 'Club card, 2026'); lib.tees[0].yards[0] = 412;
 assert.equal((await call('PUT', '/admin/courses/' + cid, lib, boss)).d.version, 3); r = await call('GET', '/courses/catalogue'); assert.deepEqual([r.d.courses[0].version, r.d.courses[0].tees[0].yards[0]], [3, 412]);
 assert.deepEqual(env.DB._db.prepare('SELECT version FROM course_versions ORDER BY version').all().map(v => v.version), [1, 2, 3]);
 await call('DELETE', '/admin/courses/' + cid, null, boss); assert.deepEqual((await call('GET', '/courses/catalogue')).d.courses, []);

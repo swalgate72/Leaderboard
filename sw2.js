@@ -33,7 +33,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261227f';
+const CACHE_NAME = 'leaderboard-v20261227g';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -50,6 +50,7 @@ const CLOUDFLARE_ORIGIN = 'https://leaderboardsync.sw-77d.workers.dev';
 // Same-origin path prefixes that bypass the cache entirely.
 const PASSTHROUGH_PREFIXES = [
   '/api/',          // Vercel serverless functions (push, guest, invite)
+  '/admin',         // Course Admin and /admin-api — signed in, never from a cache
   '/live',          // live.html — depends on Cloudflare, useless offline
   '/view',          // view.html — a shared round, opened from a link
   '/onboard',       // onboard.html — Supabase-dependent, useless offline
@@ -70,29 +71,29 @@ const ESSENTIAL_URLS = [
   '/',
   '/index.html',
   '/privacy.html',
-  '/styles.css?v=20261227f',
+  '/styles.css?v=20261227g',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261227f',
-  '/js/board.js?v=20261227f',
-  '/js/round-link.js?v=20261227f',
-  '/js/formats.js?v=20261227f',
-  '/js/setup.js?v=20261227f',
-  '/js/standings.js?v=20261227f',
-  '/js/tourn-setup.js?v=20261227f',
-  '/js/tournament.js?v=20261227f',
-  '/js/cup.js?v=20261227f',
-  '/js/ryder.js?v=20261227f',
-  '/js/ryder-setup.js?v=20261227f',
-  '/js/scan.js?v=20261227f',
-  '/js/cloud.js?v=20261227f',
-  '/js/course-sync.js?v=20261227f',
-  '/js/course-check.js?v=20261227f',
-  '/js/cloud-backup.js?v=20261227f',
-  '/scoring.js?v=20261227f',
+  '/js/app.js?v=20261227g',
+  '/js/board.js?v=20261227g',
+  '/js/round-link.js?v=20261227g',
+  '/js/formats.js?v=20261227g',
+  '/js/setup.js?v=20261227g',
+  '/js/standings.js?v=20261227g',
+  '/js/tourn-setup.js?v=20261227g',
+  '/js/tournament.js?v=20261227g',
+  '/js/cup.js?v=20261227g',
+  '/js/ryder.js?v=20261227g',
+  '/js/ryder-setup.js?v=20261227g',
+  '/js/scan.js?v=20261227g',
+  '/js/cloud.js?v=20261227g',
+  '/js/course-sync.js?v=20261227g',
+  '/js/course-check.js?v=20261227g',
+  '/js/cloud-backup.js?v=20261227g',
+  '/scoring.js?v=20261227g',
   '/game.js?v=20260704l',
-  '/db.js?v=20261227f',
-  '/provider.js?v=20261227f',
-  '/local.js?v=20261227f',
+  '/db.js?v=20261227g',
+  '/provider.js?v=20261227g',
+  '/local.js?v=20261227g',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not
