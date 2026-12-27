@@ -185,6 +185,13 @@
   .was { color: var(--amber); font-size: 0.8em; font-weight: 700; }
   #requests-msg { font-size: 0.85rem; margin: 0.4rem 0; }
 
+  /* ── Tournaments ── */
+  .tourn-code { font-family: ui-monospace, Menlo, monospace; font-weight: 800; letter-spacing: 0.08em; color: var(--gold); }
+  .btn-danger { background: transparent; border: 1px solid var(--red); color: var(--red); }
+  #tourns { margin-bottom: 1rem; }
+  #tourns .course-meta span { display: inline-block; }
+  #tourns-msg { font-size: 0.85rem; margin: 0.4rem 0; }
+
   /* ── Submit JSON panel ── */
   #submit-panel { background: var(--surface); border: 1px solid var(--border);
                   border-radius: var(--radius); margin-bottom: 1.25rem; overflow: hidden; }
@@ -233,7 +240,7 @@
     <header>
       <h1>⛳ Course Admin</h1>
       <input id="search" type="search" placeholder="Search courses…" oninput="filterCourses(this.value)">
-      <button class="btn btn-outline btn-sm" onclick="loadCourses()" title="Refresh course list">⟳ Refresh</button>
+      <button class="btn btn-outline btn-sm" onclick="loadCourses()" title="Refresh this page’s lists">⟳ Refresh</button>
       <button class="btn btn-outline btn-sm" onclick="logout()">Sign out</button>
     </header>
 
@@ -249,6 +256,14 @@
       <div id="requests-msg" role="status"></div>
       <div id="requests-list"></div>
       <button class="btn btn-outline btn-sm" id="requests-toggle" onclick="toggleClosedRequests()">Show closed requests</button>
+    </div>
+
+    <!-- Tournaments on the server -->
+    <div id="tourns">
+      <div class="section-label">🏆 Tournaments <span id="tourns-count"></span></div>
+      <div id="tourns-msg" role="status"></div>
+      <div id="tourns-list"></div>
+      <button class="btn btn-outline btn-sm" id="tourns-toggle" style="display:none;" onclick="toggleFinishedTourns()">Show finished</button>
     </div>
 
     <!-- Submit JSON panel -->
@@ -594,6 +609,83 @@ document.getElementById('requests-list').addEventListener('change', e => {
   else e.target.value = '';
 });
 
+// ── Tournaments ──────────────────────────────────────────────────
+let allTourns = [], tournsNotRead = 0, showFinished = false;
+
+function tournMsg(text, bad = false) {
+  const el = document.getElementById('tourns-msg');
+  el.textContent = text;
+  el.style.color = bad ? 'var(--red)' : 'var(--green)';
+}
+
+async function tournApi(path = '', method = 'GET') {
+  const r = await fetch(WORKER + '/admin/tournaments' + path, { method, headers: { 'X-Admin-Key': ADMIN_KEY } });
+  const j = await r.json().catch(() => null);
+  if (r.status === 404 && j?.error === 'Not found') throw new Error('the server needs its update. Paste the new cloudflare-worker.js into Cloudflare');
+  if (!r.ok || !j) throw new Error(j?.error ?? 'Server error ' + r.status);
+  return j;
+}
+
+async function loadTourns() {
+  try {
+    const { tournaments, total, read } = await tournApi();
+    allTourns = tournaments;
+    tournsNotRead = total - read;
+    tournMsg('');
+    renderTourns();
+  } catch (e) { tournMsg('Could not load tournaments: ' + e.message, true); }
+}
+
+function toggleFinishedTourns() { showFinished = !showFinished; renderTourns(); }
+
+function agoText(at) {
+  if (!at) return 'not known';
+  const mins = Math.max(0, Math.round((Date.now() - at) / 60000)), n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'} ago`;
+  if (mins < 2) return 'just now';
+  if (mins < 60) return n(mins, 'minute');
+  if (mins < 48 * 60) return n(Math.round(mins / 60), 'hour');
+  return `${n(Math.round(mins / 1440), 'day')}, ${fmtDate(at)}`;
+}
+const tournName = t => t.name || 'Leftover scores';
+
+function renderTourns() {
+  const open = allTourns.filter(t => t.status !== 'finished'), shown = showFinished ? allTourns : open, finished = allTourns.length - open.length;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  document.getElementById('tourns-count').textContent = `(${open.filter(t => t.status === 'open').length} open)`;
+  const toggle = document.getElementById('tourns-toggle');
+  toggle.textContent = showFinished ? 'Hide finished' : `Show ${finished} finished`;
+  toggle.style.display = finished ? '' : 'none';
+  document.getElementById('tourns-list').innerHTML = (shown.map(t => {
+    const last = `<span>Last activity ${esc(agoText(t.lastActivity))}</span>`, btn = (act, label, cls) => `<button class="btn btn-sm ${cls}" data-act="${act}">${label}</button>`;
+    const badge = { open: t.scored === false ? 'Open, no scores yet' : 'Open', finished: 'Finished', leftover: 'Already deleted' }[t.status] ?? esc(t.status);
+    const dates = [...new Set([t.starts, t.ends].filter(Boolean).map(d => fmtDate(d)))].join(' to ');
+    return `<div class="req-row ${t.status === 'open' ? 'is-new' : ''}" data-code="${esc(t.code)}">
+      <div class="course-main"><span class="course-name">${esc(tournName(t))}</span><span class="tourn-code">${esc(t.code)}</span><span class="req-badge">${badge}</span></div>
+      ${t.status === 'leftover' ? `<div class="course-meta">${last}</div><p>A phone sent scores after this tournament was deleted. Safe to delete.</p>` : `
+      <div class="course-meta">${t.organiser ? `<span>Organiser ${esc(t.organiser)}</span>` : ''}<span>${plural(t.players, 'player')}${t.joined == null ? '' : `, ${t.joined} joined`}</span><span>${t.status === 'open' && t.round && t.rounds > 1 ? `Round ${esc(t.round)} of ${esc(t.rounds)}` : plural(t.rounds, 'round')}</span></div>
+      <div class="course-meta">${dates ? `<span>${esc(dates)}</span>` : ''}${t.createdAt ? `<span>Set up ${fmtDate(t.createdAt)}</span>` : ''}${last}</div>
+      ${t.v === 1 ? '<p style="color:var(--muted);">Made in an older version of the app, so it can only be deleted.</p>' : ''}`}
+      <div class="req-actions">${t.v === 2 && t.status === 'open' ? btn('close', 'Close', 'btn-outline') : ''}${btn('delete', 'Delete', 'btn-danger')}</div></div>`;
+  }).join('') || '<div class="empty" style="padding:1rem;">No open tournaments.</div>')
+    + (tournsNotRead > 0 ? `<p class="course-meta">${tournsNotRead} more, not shown. Delete some, then refresh.</p>` : '');
+}
+
+document.getElementById('tourns-list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'), t = b && allTourns.find(x => x.code === b.closest('[data-code]').dataset.code);
+  if (!t) return;
+  const del = b.dataset.act === 'delete', name = `${tournName(t)} (${t.code})`;
+  if (!confirm(del
+    ? `Delete ${name}?\n\n${t.status === 'open' ? `Last activity ${agoText(t.lastActivity)}. ` : ''}Its players, scores and results are removed for everyone, and the code is freed. This cannot be undone.`
+    : `Close ${name}?\n\nNobody else can join or send scores. The results so far stay, and rounds not played are taken out. This cannot be undone.`)) return;
+  b.disabled = true;
+  try {
+    const r = await tournApi(`/${t.code}${del ? '' : '/close'}`, del ? 'DELETE' : 'POST');
+    if (del && !r.left) allTourns = allTourns.filter(x => x !== t); else if (!del) Object.assign(t, { status: r.status, rounds: r.rounds });
+    renderTourns();
+    tournMsg(!del ? `${name} is closed. It can take a minute to reach every phone.` : r.left ? `Part of ${name} is deleted. Press Delete again for the rest.` : `${name} is deleted. It can take a minute to go everywhere.`);
+  } catch (err) { b.disabled = false; tournMsg(`${name}: ${err.message}`, true); }
+});
+
 // ── Data ──────────────────────────────────────────────────────────
 let allApproved = [];
 let allPending  = [];
@@ -611,7 +703,7 @@ async function loadCourses() {
     allPending  = (pData.courses ?? []).sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
 
     renderList(document.getElementById('search').value);
-    await loadRequests();
+    await Promise.all([loadRequests(), loadTourns()]);
     if (location.hash === '#requests' && !loadCourses.jumped) {
       loadCourses.jumped = true;
       document.getElementById('requests').scrollIntoView();
