@@ -33,7 +33,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261227h';
+const CACHE_NAME = 'leaderboard-v20261227i';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -71,29 +71,29 @@ const ESSENTIAL_URLS = [
   '/',
   '/index.html',
   '/privacy.html',
-  '/styles.css?v=20261227h',
+  '/styles.css?v=20261227i',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261227h',
-  '/js/board.js?v=20261227h',
-  '/js/round-link.js?v=20261227h',
-  '/js/formats.js?v=20261227h',
-  '/js/setup.js?v=20261227h',
-  '/js/standings.js?v=20261227h',
-  '/js/tourn-setup.js?v=20261227h',
-  '/js/tournament.js?v=20261227h',
-  '/js/cup.js?v=20261227h',
-  '/js/ryder.js?v=20261227h',
-  '/js/ryder-setup.js?v=20261227h',
-  '/js/scan.js?v=20261227h',
-  '/js/cloud.js?v=20261227h',
-  '/js/course-sync.js?v=20261227h',
-  '/js/course-check.js?v=20261227h',
-  '/js/cloud-backup.js?v=20261227h',
-  '/scoring.js?v=20261227h',
+  '/js/app.js?v=20261227i',
+  '/js/board.js?v=20261227i',
+  '/js/round-link.js?v=20261227i',
+  '/js/formats.js?v=20261227i',
+  '/js/setup.js?v=20261227i',
+  '/js/standings.js?v=20261227i',
+  '/js/tourn-setup.js?v=20261227i',
+  '/js/tournament.js?v=20261227i',
+  '/js/cup.js?v=20261227i',
+  '/js/ryder.js?v=20261227i',
+  '/js/ryder-setup.js?v=20261227i',
+  '/js/scan.js?v=20261227i',
+  '/js/cloud.js?v=20261227i',
+  '/js/course-sync.js?v=20261227i',
+  '/js/course-check.js?v=20261227i',
+  '/js/cloud-backup.js?v=20261227i',
+  '/scoring.js?v=20261227i',
   '/game.js?v=20260704l',
-  '/db.js?v=20261227h',
-  '/provider.js?v=20261227h',
-  '/local.js?v=20261227h',
+  '/db.js?v=20261227i',
+  '/provider.js?v=20261227i',
+  '/local.js?v=20261227i',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not

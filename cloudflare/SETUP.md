@@ -146,6 +146,7 @@ step 4 is done, Course Admin says the server needs its update. The app, tourname
    set-up button goes once the account exists.
 7. **Delete the old key.** Same place as step 3: delete `ADMIN_SECRET`. Nothing reads it any more.
 8. **Give an assistant access, if you want to.** Course Admin → Settings → Assistant access → Create token. It is shown once.
+   An assistant can edit pending, provisional and approved courses. It can't approve, delete or turn anything down.
 
 Locked out? "Forgot password?" emails a reset link. Codes and links need Resend to be working. Changing `ADMIN_EMAIL` later does
 not change the account. Changing `EMAIL_HASH_KEY` would stop the password working until it is reset (and would break players'

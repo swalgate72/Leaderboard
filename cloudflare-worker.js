@@ -4026,13 +4026,13 @@ const ADMIN_ROUTES = [
   ['PUT',    /^\/courses\/pending\/([\w-]+)$/,     'both',  'Edited a pending course', c => handleAdminEditPending(c.m[0], c.request, c.env), nameInKv('pending')],
   ['POST',   /^\/courses\/approve\/([\w-]+)$/,     'admin', 'Approved a course', c => handleAdminApprove(c.m[0], c.request, c.env), nameInKv('pending')],
   ['DELETE', /^\/courses\/pending\/([\w-]+)$/,     'admin', 'Discarded a pending course', c => handleAdminDeletePending(c.m[0], c.env), nameInKv('pending')],
-  ['PUT',    /^\/courses\/([\w-]+)$/,              'admin', 'Edited an approved course', c => handleAdminEdit(c.m[0], c.request, c.env), nameInKv('approved')],
+  ['PUT',    /^\/courses\/([\w-]+)$/,              'both',  'Edited an approved course', c => (c.session.role === 'admin' ? handleAdminEdit(c.m[0], c.request, c.env) : assistantEdit(c)), nameInKv('approved')],
   ['DELETE', /^\/courses\/([\w-]+)$/,              'admin', 'Deleted an approved course', c => handleAdminDeleteApproved(c.m[0], c.env), nameInKv('approved')],
   ['GET',    /^\/course-requests$/,                'both',  null, viaRequests],
   ['GET',    /^\/course-requests\/([\w-]+)$/,      'both',  '~Opened a course request', viaRequests, nameOfRequest],
   ['GET',    /^\/course-requests\/([\w-]+)\/reports\/[\w-]+\/photo$/, 'both', '~Opened a player’s photo', viaRequests, nameOfRequest],
   ['PATCH',  /^\/course-requests\/([\w-]+)$/,      'admin', 'Updated a course request', viaRequests, nameOfRequest],
-  ['POST',   /^\/course-requests\/([\w-]+)\/course$/,  'admin', 'Corrected a provisional course', viaRequests, nameOfRequest],
+  ['POST',   /^\/course-requests\/([\w-]+)\/course$/,  'both',  'Corrected a provisional course', viaRequests, nameOfRequest],
   ['POST',   /^\/course-requests\/([\w-]+)\/approve$/, 'admin', 'Approved a requested course', viaRequests, nameOfRequest],
   ['GET',    /^\/tournaments$/,                    'admin', null, viaTournaments],
   ['POST',   /^\/tournaments\/([A-Za-z0-9]+)\/close$/, 'admin', 'Closed a tournament', viaTournaments, tournTarget],
@@ -4070,6 +4070,14 @@ async function adminDispatch(request, env, ctx, url, path, method) {
   headers.set('Cache-Control', 'no-store');
   for (const h of Object.keys(CORS)) headers.delete(h);
   return new Response(res.body, { status: res.status, headers });
+}
+
+/** An approved course goes to every phone, so an assistant's card must pass the full check, and only the card changes. */
+async function assistantEdit({ request, env, m }) {
+  const { body } = await readJson(request, 64 * 1024);
+  const { course, problems } = checkCourse(body);
+  if (problems) return apiErr('invalid_course', 'The course card has mistakes.', 422, { problems });
+  return handleAdminEdit(m[0], new Request(request.url, { method: 'PUT', body: JSON.stringify(course) }), env);
 }
 
 // ── Settings ─────────────────────────────────────────────────────

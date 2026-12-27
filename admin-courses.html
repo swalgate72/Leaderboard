@@ -424,7 +424,7 @@
 
     <div class="section-label">Assistant access</div>
     <div class="set-card">
-      <p>A token signs an assistant in without an emailed code. It can look at courses and requests, send in new courses and edit pending ones. It can’t approve, delete or turn anything down, see tournaments, or open these settings.</p>
+      <p>A token signs an assistant in without an emailed code. It can look at courses and requests, send in new courses, and edit any course: pending, provisional or approved. Edits to an approved course reach players straight away. It can’t approve, delete or turn anything down, see tournaments, or open these settings.</p>
       <div id="new-token">
         <strong>Copy this now. It is not shown again.</strong>
         <code id="new-token-value"></code>
@@ -484,7 +484,7 @@
     <div class="hole-table-wrap" id="detail-table"></div>
 
     <div style="margin-top:1.25rem;display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
-      <button id="btn-edit-approved" class="btn btn-edit admin-only" style="display:none;" onclick="enterEditMode()">✏️ Edit this course</button>
+      <button id="btn-edit-approved" class="btn btn-edit" style="display:none;" onclick="enterEditMode()">✏️ Edit this course</button>
       <button id="btn-delete" class="btn admin-only" style="display:none;border:1px solid var(--red);color:var(--red);background:transparent;" onclick="deleteCourse()">🗑 Delete course</button>
     </div>
   </div>
@@ -846,7 +846,7 @@ function renderRequests() {
       ${r.handlerNotes ? `<p style="color:var(--muted);">Handling note: ${esc(r.handlerNotes)}</p>` : ''}
       ${live ? `<p>Provisional course: <strong>${esc(c.name)}</strong>, version ${esc(c.version)}. ${checkText(c)}.${r.canCheck ? '' : ' The player wasn’t signed in, so nobody can check it but you.'}</p>${c.reports.map(x => reportHtml(r, x)).join('')}`
         : r.duplicateOf ? `<p>Joined to: <strong>${esc(asked[r.duplicateOf] ?? r.duplicateOf)}</strong></p>` : r.courseId && r.status === 'approved' ? `<p>Course: <strong>${esc(names[r.courseId] ?? r.courseId)}</strong></p>` : ''}
-      <div class="req-actions">${isAssistant() ? (live ? btn('review', 'Look at the card', 'btn-edit') : '') : `
+      <div class="req-actions">${isAssistant() ? (live ? btn('review', 'Review', 'btn-edit') : '') : `
         ${live ? btn('review', 'Review', 'btn-edit') + btn('approve', 'Approve', 'btn-approve') : ''}
         ${r.status === 'new' ? btn('researching', 'Mark researching') : ''}
         ${isOpen(r) ? `<select aria-label="Join this request to a course or another request"><option value="">Join to…</option>${options(r)}</select>${btn('rejected', 'Turn down')}` : ''}
@@ -1066,7 +1066,7 @@ function courseRow(c, isPending) {
         <span>${dateStr}</span>
       </div>
     </div>
-    <button class="btn btn-edit btn-sm" data-id="${esc(c.id)}" data-pending="${isPending}" onclick="openCourse(this.dataset.id, this.dataset.pending==='true')">${isAssistant() && !isPending ? 'View' : 'Edit'}</button>
+    <button class="btn btn-edit btn-sm" data-id="${esc(c.id)}" data-pending="${isPending}" onclick="openCourse(this.dataset.id, this.dataset.pending==='true')">Edit</button>
   `;
   return row;
 }
@@ -1125,11 +1125,11 @@ function showDetail() {
   document.getElementById('btn-edit-approved').style.display = isPending ? 'none' : '';
   document.getElementById('btn-delete').style.display        = _request ? 'none' : '';
   // An admin corrects a pending course as they approve it. An assistant can correct it, but not approve it
-  document.getElementById('btn-correct').style.display       = !!_request !== isAssistant() ? '' : 'none';
+  document.getElementById('btn-correct').style.display       = _request || isAssistant() ? '' : 'none';
   document.getElementById('btn-discard').style.display       = _request ? 'none' : '';
   document.querySelector('#approve-bar .btn-approve').textContent = _request ? '✅ Approve' : '✅ Approve & Edit';
   document.getElementById('approve-text').innerHTML = _request
-    ? '⚠️ This course is <strong>provisional</strong>. Only the people who asked for it can see it. ' + (isAssistant() ? 'Only an admin can change it here.' : 'Approve it for everyone, or correct it first.')
+    ? '⚠️ This course is <strong>provisional</strong>. Only the people who asked for it can see it. ' + (isAssistant() ? 'You can correct it. Only an admin can approve it.' : 'Approve it for everyone, or correct it first.')
     : '⚠️ This course is <strong>pending approval</strong>. ' + (isAssistant() ? 'You can correct it. Only an admin can approve it.' : 'Review the details below then approve or discard.');
   const c = _request?.course;
   document.getElementById('review-notes').innerHTML = c ? `<p style="font-size:0.86rem;margin-bottom:0.5rem;">${checkText(c)}.</p>${c.sourceNotes ? `<p style="font-size:0.86rem;margin-bottom:0.5rem;overflow-wrap:anywhere;">Sources: ${esc(c.sourceNotes)}</p>` : ''}${c.reports.map(x => reportHtml(_request, x)).join('')}<div style="height:0.75rem;"></div>` : '';
@@ -1530,8 +1530,8 @@ async function saveEdits() {
     renderHoleTable(_currentCourse, _approvedVersion);
     saveBtn.disabled = false; saveBtn.textContent = '💾 Save Changes';
   } else {
-    const body = await r.text();
-    alert('Save failed (' + r.status + '): ' + body);
+    const j = await r.json().catch(() => null);
+    alert('Save failed: ' + errText(j, r) + (j?.error?.problems ? '\n\n' + j.error.problems.join('\n') : ''));
     saveBtn.disabled = false; saveBtn.textContent = '💾 Save Changes';
   }
 }

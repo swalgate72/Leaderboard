@@ -149,13 +149,21 @@ r = await muse.call('POST', '/admin-api/courses/submit', course('New Place')); a
 assert.equal((await muse.call('PUT', '/admin-api/courses/pending/' + pending, { ...course('New Place'), town: 'Reading', editOf: 'c_ok' })).status, 200);
 assert.deepEqual((({ town, editOf, status }) => ({ town, editOf, status }))((await muse.call('GET', '/admin-api/courses/pending')).d.courses[0]), { town: 'Reading', editOf: undefined, status: 'pending' });
 assert.equal((await muse.call('GET', '/admin-api/courses')).d.courses.length, 1); r = await muse.call('GET', '/admin-api/course-requests'); assert.equal(r.d.requests.length, 1); assert.ok(!/pat/i.test(JSON.stringify(r.d)), 'no names or addresses');
-const no = [['POST', '/courses/approve/' + pending], ['DELETE', '/courses/pending/' + pending], ['PUT', '/courses/c_ok'], ['DELETE', '/courses/c_ok'], ['PATCH', '/course-requests/' + req], ['POST', `/course-requests/${req}/approve`], ['POST', `/course-requests/${req}/course`],
+const no = [['POST', '/courses/approve/' + pending], ['DELETE', '/courses/pending/' + pending], ['DELETE', '/courses/c_ok'], ['PATCH', '/course-requests/' + req], ['POST', `/course-requests/${req}/approve`], 
   ['GET', '/tournaments'], ['POST', '/tournaments/ABCDEF/close'], ['DELETE', '/tournaments/ABCDEF'], ['GET', '/kv-list'], ['GET', '/kv-get'], ['GET', '/account'], ['GET', '/account/audit'], ['POST', '/account/password'], ['POST', '/account/tokens'], ['DELETE', '/account/tokens/' + tokenId], ['POST', '/account/sign-out-everywhere']];
 for (const [m, p] of no) assert.equal((await muse.call(m, '/admin-api' + p, m === 'GET' ? null : { status: 'rejected', password: 'x'.repeat(20) })).status, 403, m + p);
 assert.equal((await env.COURSE_LIBRARY.get('course:pending:' + pending, { type: 'json' })).status, 'pending'); assert.equal(all('SELECT status FROM course_requests')[0].status, 'new');
 r = (await boss.call('GET', A + '/audit?kind=assistant')).d.entries; assert.ok(r.every(x => x.who === 'Muse' && x.at && x.result));
 for (const [what, target, result] of [['Signed in', null, 'ok'], ['Submitted a pending course', 'New Place', 'ok'], ['Edited a pending course', `New Place (${pending})`, 'ok'], ['Approved a course', `New Place (${pending})`, 'refused']]) assert.ok(r.some(x => x.action === what && x.target === target && x.result === result), what);
 assert.equal(r.filter(x => x.result === 'refused').length, no.length);
+// it can edit an approved course: a new version, the card only, and never a broken one
+const live = () => env.COURSE_LIBRARY.get('course:approved:c_ok', { type: 'json' });
+r = await muse.call('PUT', '/admin-api/courses/c_ok', { ...course('Approved'), tees: [{ name: 'White', par: [4], si: [1] }] }); assert.equal(r.status, 422); assert.ok(r.e.problems.length); assert.equal((await live()).version, 1);
+r = await muse.call('PUT', '/admin-api/courses/c_ok', { ...course('Approved'), town: 'Reading', approvedAt: 'never', id: 'c_other' }); assert.deepEqual([r.status, r.d.version], [200, 2]);
+assert.deepEqual((({ id, town, status, approvedAt }) => [id, town, status, approvedAt])(await live()), ['c_ok', 'Reading', 'approved', undefined]); assert.equal((await browser().call('GET', '/courses/catalogue')).d.courses[0].town, 'Reading');
+// and save or correct a provisional one, which still waits for the admin
+r = await muse.call('POST', `/admin-api/course-requests/${req}/course`, { course: course('Theale') }); assert.ok(r.status < 300); assert.equal(all('SELECT status FROM course_requests')[0].status, 'provisional'); assert.equal(all('SELECT saved_by FROM course_versions WHERE course_id <> \'c_ok\'')[0].saved_by, 'assistant');
+assert.equal((await muse.call('POST', `/admin-api/course-requests/${req}/approve`)).status, 403);
 const dup = browser(); await dup.auth('assistant', { token }); assert.equal((await boss.call('DELETE', `${A}/tokens/${tokenId}`)).status, 200);
 assert.deepEqual([await muse.in(), await dup.in()], [null, null]); assert.equal((await muse.call('GET', '/admin-api/courses')).status, 401); assert.equal((await browser().auth('assistant', { token })).status, 401);
 assert.equal((await browser().auth('login', { email: OWNER, password: token })).status, 401);
