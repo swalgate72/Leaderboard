@@ -80,6 +80,11 @@
 //   POST   /api/my-courses/:id/report       — { version, tee?, hole?, note, photo? }: something's wrong (Bearer token)
 //   GET    /courses/catalogue?rev=          — the whole library, or { unchanged: true } (public)
 //
+// Tournaments, for the admin page (X-Admin-Key):
+//   GET    /admin/tournaments             — every tournament still stored, with its last activity
+//   POST   /admin/tournaments/:code/close — finish it: no more joining or scoring, results kept
+//   DELETE /admin/tournaments/:code       — remove it and everything under its code
+//
 // Admin routes require the header: X-Admin-Key: <ADMIN_SECRET env var>
 // ================================================================
 
@@ -249,6 +254,12 @@ export default {
     if (path === '/admin/kv-get') {
       if (!isAdmin(request, env)) return err('Unauthorized', 401);
       return handleAdminKvGet(request, env, url);
+    }
+
+    // ── Admin: tournaments ────────────────────────────────────────
+    if (path === '/admin/tournaments' || path.startsWith('/admin/tournaments/')) {
+      if (!isAdmin(request, env)) return err('Unauthorized', 401);
+      return handleAdminTournaments(env, method, path);
     }
 
     // Admin routes
@@ -1364,6 +1375,10 @@ async function t2cards(env, code, t, n, keepAll = false) {
 }
 const t2frozen = (t, r) => r.status === 'closed' && (t.settings.lock === 'closed' || t.status === 'finished');
 
+// Freeze the cards of a round as it closes, and of every closed round when the tournament finishes
+const t2freeze = (env, code, t, next) => Promise.all(next.rounds.filter(r => t2frozen(next, r) && !(t.rounds[r.n - 1] && t2frozen(t, t.rounds[r.n - 1])))
+  .map(async r => t2put(env, `${code}:closed:${r.n}`, await t2cards(env, code, next, r.n))));
+
 // Everything a phone needs to draw the tournament, in one answer
 async function t2live(env, code, t) {
   const { organiserHash: _o, picks, ...safe } = t;
@@ -1427,10 +1442,8 @@ async function handleT2(request, env, method, path) {
     if (!f || (body.players && !players) || (t.cup && f.rounds && !f.rounds.every(r => r.game)) || (!t.cup && f.cup)) return t2fail('invalid', 'Those changes are not valid');
     // An unlock is never undone by a change made from an older copy
     if (t.cup && f.rounds) f.rounds.forEach(r => T2_TEAMS.forEach(k => { r.turns[k] = Math.max(r.turns[k], t.rounds[r.n - 1]?.turns?.[k] ?? 0); }));
-    const { picks: _p, ...held } = t, next = { ...held, ...f, updatedAt: Date.now() }, closing = next.rounds.filter(r => r.status === 'closed');
-    // Freeze the cards of a round as it closes, and of every closed round when the tournament finishes
-    await Promise.all(closing.filter(r => t2frozen(next, r) && !(t.rounds[r.n - 1] && t2frozen(t, t.rounds[r.n - 1])))
-      .map(async r => t2put(env, `${code}:closed:${r.n}`, await t2cards(env, code, next, r.n))));
+    const { picks: _p, ...held } = t, next = { ...held, ...f, updatedAt: Date.now() };
+    await t2freeze(env, code, t, next);
     if (players) {
       await t2put(env, code + ':players', players);
       // Someone who joined by the link and was then taken out must not come back
@@ -1526,6 +1539,7 @@ async function handleT2(request, env, method, path) {
       if (body.wipe && held?.hash === key && round.status !== 'closed') await env.GAMES.delete('t2:' + cardKey);
       return json({ ok: true });
     }
+    if (t.status === 'finished') return t2fail('closed', 'This tournament has finished', 409);
     if (t2frozen(t, round)) return t2fail('closed', `Round ${n} is closed`, 409);
     if (held && held.hash !== key && !body.force) return t2fail('taken', `${held.name || 'Someone'} is already scoring this group`, 409, { name: held.name });
     await t2put(env, claimKey, { hash: key, name: t2text(body.name, 40), at: Date.now() });
@@ -1541,6 +1555,7 @@ async function handleT2(request, env, method, path) {
   if (what === 'card' && method === 'PUT') {
     const body = await t2body(request, T2_MAX_CARD), card = body?.card;
     if (!body?.scorer || !card || !Array.isArray(card.units) || card.units.length > 4) return t2fail('invalid', 'Those scores are not valid');
+    if (t.status === 'finished') return t2fail('closed', 'This tournament has finished, so its scores can’t change', 409);
     if (t2frozen(t, round)) return t2fail('closed', `Round ${n} is closed, so its scores can’t change`, 409);
     const held = await t2get(env, claimKey), key = await sha256Hex(t2text(body.scorer, 80));
     if (held && held.hash !== key) return t2fail('taken', `${held.name || 'Someone else'} is now scoring this group`, 409, { name: held.name });
@@ -1549,6 +1564,110 @@ async function handleT2(request, env, method, path) {
     return json({ ok: true });
   }
   return err('Not found', 404);
+}
+
+// ================================================================
+// ADMIN: TOURNAMENTS
+// ================================================================
+// One request may use KV 1,000 times, so a list reads at most this many tournaments (three reads each)
+// and a delete removes at most this many keys.
+const ADMIN_TOURN_LIST   = 250;
+const ADMIN_TOURN_DELETE = 900;
+
+async function kvKeys(env, prefix, max = Infinity) {
+  const keys = [];
+  let cursor;
+  do {
+    const page = await env.GAMES.list({ prefix, cursor });
+    keys.push(...page.keys);
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor && keys.length < max);
+  return keys.slice(0, max);
+}
+const timeOf = v => (v == null ? 0 : new Date(v).getTime() || 0);
+
+async function handleAdminTournaments(env, method, path) {
+  if (!env.GAMES) return err('KV not configured', 503);
+  const [, , , rawCode, what, extra] = path.split('/');
+  if (!rawCode && method === 'GET') return json(await adminTournList(env));
+  const code = (rawCode ?? '').toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code) || extra != null) return err('Not found', 404);
+  if (what === 'close' && method === 'POST') return adminTournClose(env, code);
+  if (what == null && method === 'DELETE') return adminTournDelete(env, code);
+  return err('Not found', 404);
+}
+
+async function adminTournList(env) {
+  const [keys, oldKeys] = await Promise.all([kvKeys(env, 't2:'), kvKeys(env, 'tourn:')]);
+  const found = new Map();
+  for (const k of keys) {
+    const m = /^t2:([A-Z0-9]{6})(?::(.+))?$/.exec(k.name);
+    if (!m) continue;
+    const x = found.get(m[1]) ?? { code: m[1], main: false, cards: 0, saved: 0 };
+    if (!m[2]) x.main = true;
+    if (m[2]?.startsWith('card:')) x.cards++;
+    // Every save renews the 400 days, so the expiry says when a key was last saved
+    if (k.expiration) x.saved = Math.max(x.saved, (k.expiration - T2_TTL) * 1000);
+    found.set(m[1], x);
+  }
+  const all = [...found.values()].sort((a, b) => b.saved - a.saved);
+  const old = oldKeys.map(k => k.name.slice('tourn:'.length)).filter(c => /^[A-Z0-9]{6}$/.test(c));
+  const now = all.slice(0, ADMIN_TOURN_LIST), then = old.slice(0, ADMIN_TOURN_LIST - now.length);
+
+  const rows = await Promise.all([
+    ...now.map(async x => {
+      // Scores that reached the server after the tournament was deleted
+      if (!x.main) return { v: 2, code: x.code, status: 'leftover', lastActivity: x.saved };
+      const [t, players, joined] = await Promise.all([t2get(env, x.code), t2get(env, x.code + ':players'), t2get(env, x.code + ':joined')]);
+      if (!t) return null;   // deleted a moment ago
+      const known = new Set((players ?? []).map(p => p.id));
+      const added = Object.entries(joined ?? {}).filter(([id, j]) => j.name && !known.has(id)).length;
+      return {
+        v: 2, code: x.code, name: t.name, organiser: t.organiser ?? '', status: t.status, starts: t.starts ?? null, ends: t.ends ?? null,
+        createdAt: t.createdAt ?? null, lastActivity: x.saved || t.updatedAt || t.createdAt || 0,
+        rounds: t.rounds.length, round: t.rounds.find(r => r.status !== 'closed')?.n ?? null,
+        players: known.size + added, joined: Object.keys(joined ?? {}).length, scored: x.cards > 0,
+      };
+    }),
+    ...then.map(async code => {
+      const [t, roster] = await Promise.all([env.GAMES.get('tourn:' + code, { type: 'json' }), env.GAMES.get('roster:' + code, { type: 'json' })]);
+      if (!t) return null;
+      return {
+        v: 1, code, name: t.name, organiser: '', status: t.status === 'completed' || (t.expiresAt && t.expiresAt < Date.now()) ? 'finished' : 'open', starts: null, ends: null,
+        createdAt: t.createdAt ?? null, lastActivity: Math.max(timeOf(t.createdAt), timeOf(t.updatedAt), timeOf(roster?.updatedAt)),
+        rounds: t.totalRounds ?? 1, round: t.currentRound ?? null, players: roster?.players?.length ?? 0, joined: null, scored: null,
+      };
+    }),
+  ]);
+  return { tournaments: rows.filter(Boolean).sort((a, b) => b.lastActivity - a.lastActivity), total: all.length + old.length, read: now.length + then.length };
+}
+
+// The same as an organiser finishing early: rounds with scores are closed as they stand, later ones are taken out
+async function adminTournClose(env, code) {
+  const live = await t2reveal(env, code, await t2get(env, code));
+  if (!live) return err('That tournament can’t be closed. It may have been deleted already.', 404);
+  if (live.status === 'finished') return json({ ok: true, code, status: 'finished', rounds: live.rounds.length });
+  const { picks: _p, ...t } = live;
+  const played = await Promise.all(t.rounds.map(async r => r.status === 'closed' || r.groups.some(g => g.award) || Object.values(await t2cards(env, code, t, r.n)).some(c => c.thru > 0)));
+  const last = played.lastIndexOf(true), now = Date.now();
+  // With no scores at all, round 1 is left as it was so there is something to show
+  const rounds = last < 0 ? t.rounds.slice(0, 1) : t.rounds.slice(0, last + 1).map(r => ({ ...r, status: 'closed', closedAt: r.closedAt ?? now }));
+  const next = { ...t, rounds, status: 'finished', closedBy: 'admin', updatedAt: now };
+  await t2freeze(env, code, t, next);
+  await t2put(env, code, next);
+  return json({ ok: true, code, status: 'finished', rounds: rounds.length });
+}
+
+async function adminTournDelete(env, code) {
+  // Whole codes only: the colon stops one code matching another. The tournament itself goes first, so nothing new can be saved to it.
+  const under = (await Promise.all(['t2', 'roster', 'claimed', 'scores'].map(k => kvKeys(env, `${k}:${code}:`, ADMIN_TOURN_DELETE)))).flat().map(k => k.name);
+  const main = [];
+  for (const k of ['t2:', 'tourn:', 'roster:']) if (await env.GAMES.get(k + code)) main.push(k + code);
+  if (!main.length && !under.some(k => k.startsWith('t2:'))) return err('That tournament has already gone', 404);
+  const names = [...main, ...under], now = names.slice(0, ADMIN_TOURN_DELETE);
+  await Promise.all(now.slice(0, main.length).map(k => env.GAMES.delete(k)));
+  await Promise.all(now.slice(main.length).map(k => env.GAMES.delete(k)));
+  return json({ ok: true, code, deleted: now.length, left: names.length - now.length });
 }
 
 // ================================================================
