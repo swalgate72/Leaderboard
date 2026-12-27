@@ -58,6 +58,8 @@ address, so only do that when Steve agrees.
     "location": "Village",
     "town": "Town",
     "country": "England",
+    "latitude": 51.3712,
+    "longitude": -0.8183,
     "tees": [
       {
         "name": "White (Men)",
@@ -77,6 +79,9 @@ address, so only do that when Steve agrees.
 
 - 18 values in `par`, `si` and `yards`, or 9 for a 9-hole course. Every tee has the same number of holes.
 - `par` 3 to 6. `si` uses each number once. `yards` 40 to 750, or `null`. `courseRating` and `slopeRating` (55 to 155) may be `null`.
+- `latitude` and `longitude`: where the clubhouse is, in decimal degrees (minus is south or west). Send both or neither, as numbers.
+  Include them for every course you add, and check the point lands on the course. They let players sort courses by nearest.
+  If you leave them out of a correction, the ones we hold stay.
 - `color`: white, yellow, red, blue, black, green, gold, silver, orange or purple. Left out, it is taken from the tee's name.
 - `gender`: `male` or `female`, or leave it out.
 - Keep the tees in the same order and with the same names when you correct a card. Put the longest first the first time.

@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261227i">
+  <link rel="stylesheet" href="styles.css?v=20261227j">
 </head>
 <body class="local-mode">
 
@@ -212,8 +212,8 @@
         <input id="hcpc-index" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 12.4 or +1.2">
       </div>
       <div class="field">
-        <label for="hcpc-course">Course</label>
-        <select id="hcpc-course"></select>
+        <label>Course</label>
+        <div class="course-pick" role="button" tabindex="0" aria-label="Choose a course"><select tabindex="-1" id="hcpc-course"></select></div>
       </div>
       <div class="hcpc-row">
         <div class="field">
@@ -292,7 +292,7 @@
       <div class="field">
         <label>Select Course</label>
         <div class="flex gap-sm">
-          <select id="setup-course-select" style="flex:1"></select>
+          <div class="course-pick" role="button" tabindex="0" aria-label="Choose a course" style="flex:1;min-width:0;"><select tabindex="-1" id="setup-course-select"></select></div>
           <button class="btn btn-ghost" id="setup-add-course-btn" title="Add new course">＋</button>
         </div>
       </div>
@@ -1024,9 +1024,9 @@
         <input id="prof-hcp" type="number" placeholder="12.4" step="0.1" min="0" max="54">
       </div>
       <div class="field">
-        <label for="prof-course-select">Home course</label>
+        <label>Home course</label>
         <div class="flex gap-sm">
-          <select id="prof-course-select" style="flex:1;min-width:0;"></select>
+          <div class="course-pick" role="button" tabindex="0" aria-label="Choose a course" data-none="No home course" style="flex:1;min-width:0;"><select tabindex="-1" id="prof-course-select"></select></div>
           <button class="btn btn-outline" id="prof-add-course-btn" type="button" aria-label="Add a course">＋</button>
         </div>
       </div>
@@ -1314,12 +1314,12 @@
 
     <div class="field">
       <label>Home Course <span style="font-weight:400;color:var(--muted);font-size:0.75rem;">(optional)</span></label>
-      <select id="game-manual-course-select"
+      <div class="course-pick" role="button" tabindex="0" aria-label="Choose a course" data-none="No home course"><select tabindex="-1" id="game-manual-course-select"
         style="width:100%;padding:0.65rem 0.75rem;border-radius:var(--radius-sm);
                border:1px solid var(--border);background:var(--surface2);
                color:var(--white);font-size:0.95rem;font-family:inherit;">
         <option value="">— No home course —</option>
-      </select>
+      </select></div>
     </div>
 
     <!-- Tee table — shown when a course is selected -->
@@ -1710,7 +1710,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261227i"></script>
+<script type="module" src="js/app.js?v=20261227j"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -2109,7 +2109,7 @@
           <!-- Same course: single selector -->
           <div id="tourn-course-single" class="field" style="margin-bottom:0;">
             <label>Course</label>
-            <select id="tourn-course-select-single" style="font-size:1.05rem;"></select>
+            <div class="course-pick" role="button" tabindex="0" aria-label="Choose a course"><select tabindex="-1" id="tourn-course-select-single" style="font-size:1.05rem;"></select></div>
             <label style="margin-top:0.75rem;">Tees</label>
             <select id="tourn-tee-select-single" style="font-size:1.05rem;"></select>
           </div>
@@ -2390,7 +2390,7 @@
       <div class="card" id="tsr-course-card">
         <div class="field" style="margin-bottom:0;">
           <label>Course for this round</label>
-          <select id="tsr-course-select" style="font-size:1.05rem;"></select>
+          <div class="course-pick" role="button" tabindex="0" aria-label="Choose a course"><select tabindex="-1" id="tsr-course-select" style="font-size:1.05rem;"></select></div>
         </div>
       </div>
 
@@ -2743,7 +2743,7 @@
       <div class="modal-title">My Courses</div>
       <button class="btn-close" id="all-courses-close">✕</button>
     </div>
-    <div id="all-courses-list" style="display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:0.5rem;overflow-y:auto;flex:1;padding:0 1rem 1rem;"></div>
+    <div id="all-courses-list" style="overflow-y:auto;flex:1;padding:0 1rem 1rem;"></div>
   </div>
 </div>
 
@@ -3152,6 +3152,14 @@
       <p class="card-text" id="crq-done-text"></p>
       <div class="stack" id="crq-done-btns" style="margin-top:14px;"></div>
     </div>
+  </div>
+</div>
+
+<!-- ══ CHOOSE A COURSE (from a drop-down) ══ -->
+<div class="modal-overlay vv-fit" id="modal-course-pick" role="dialog" aria-modal="true" aria-labelledby="course-pick-title" style="align-items:flex-start;padding:0;">
+  <div class="course-pick-sheet">
+    <div class="course-pick-head"><b id="course-pick-title">Choose a course</b><button type="button" class="btn-close" id="course-pick-close" aria-label="Close">✕</button></div>
+    <div class="course-pick-body"><div id="course-pick-list"></div><button type="button" class="tn-link" id="course-pick-none" hidden></button></div>
   </div>
 </div>
 

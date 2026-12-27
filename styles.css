@@ -4683,3 +4683,18 @@ button.history-card { width: 100%; color: inherit; font-family: inherit; text-al
 #game-status.is-red #game-overall { border-left: 8px solid var(--cup-red); }
 .is-side-blue { box-shadow: inset 6px 0 0 var(--cup-blue), 0 1px 3px rgba(0, 0, 0, .06); }
 .is-side-red { box-shadow: inset 6px 0 0 var(--cup-red), 0 1px 3px rgba(0, 0, 0, .06); }
+
+/* ── Course list: A–Z or Nearest, and search (js/course-list.js) ── */
+.cl-note { margin: 10px 2px 0; color: var(--text-muted); font-size: 13.5px; line-height: 1.45; }
+.cl-note button { min-height: 32px; padding: 4px 2px; border: 0; background: none; color: #075c39; font: 700 13.5px/1.2 var(--font-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.cl-mi { color: var(--text-muted); font-weight: 600; white-space: nowrap; }
+.cl-list { margin-top: 10px; }
+.cl-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+.cl-none { padding: 1.5rem 0; color: var(--text-muted); text-align: center; }
+/* A drop-down that opens the course list: the box around it takes the tap */
+.course-pick { cursor: pointer; border-radius: 12px; }
+.course-pick select { width: 100%; pointer-events: none; }
+.course-pick:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.course-pick-sheet { display: flex; flex-direction: column; width: 100%; height: 100%; padding-top: env(safe-area-inset-top, 0px); background: var(--bg); }
+.course-pick-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 8px; font: 800 1.3rem/1.2 var(--font-ui); }
+.course-pick-body { flex: 1; width: 100%; max-width: 560px; margin: 0 auto; padding: 4px 16px calc(24px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; }

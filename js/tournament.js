@@ -9,17 +9,17 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261227i';
-import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261227i';
-import { boardHtml, signed } from './board.js?v=20261227i';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261227j';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261227j';
+import { boardHtml, signed } from './board.js?v=20261227j';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261227i';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261227i';
-import { createCup } from './ryder.js?v=20261227i';
-import { RYDER_RULES } from './ryder-setup.js?v=20261227i';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261227i';
+} from './standings.js?v=20261227j';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261227j';
+import { createCup } from './ryder.js?v=20261227j';
+import { RYDER_RULES } from './ryder-setup.js?v=20261227j';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261227j';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -180,19 +180,16 @@ export function createTournaments(app) {
   function pickCourse(done) {
     const home = app.homeCourse()?.id, from = view;
     let q = '';
-    const courses = () => [...app.courses()].sort((a, b) => (b.id === home) - (a.id === home) || String(a.name).localeCompare(String(b.name)));
-    const draw = () => {
-      const rows = courses();
-      page({
-        key: 'course', title: 'Choose a course', back: () => done(null, true),
-        body: `<label class="su-field"><input id="tc-q" type="search" placeholder="Search courses" autocomplete="off" aria-label="Search courses"></label>
-          <div class="su-card" id="tc-list">${rows.map((c, i) => `<button type="button" class="su-row" data-a="pick" data-v="${i}"><span class="gi-avatar">${esc(initials(c.name))}</span><span class="su-id"><b>${esc(c.name)}</b><small>${c.id === home ? 'Your home course' : esc(c.location ?? '')}</small>${prov(c)}</span>${chevron}</button>`).join('')}</div>
-          <button type="button" class="su-add" data-a="add">Add a course</button>
-          <button type="button" class="tn-link" data-a="ask">Can’t find it? Request a course</button>`,
-        on: { pick: v => app.checkFirst(rows[Number(v)], () => done(rows[Number(v)])), ask: () => app.requestCourse(), add: () => app.addCourse(id => { const c = app.courses().find(x => x.id === id); if (c) done(c); else draw(); }) },
-        wire: el => { const input = el.querySelector('#tc-q'), items = el.querySelectorAll('#tc-list .su-row'); input.addEventListener('input', () => { q = input.value.trim().toLowerCase(); items.forEach((r, i) => { r.style.display = `${rows[i].name} ${rows[i].location ?? ''}`.toLowerCase().includes(q) ? '' : 'none'; }); }); },
-      });
-    };
+    const draw = () => page({
+      key: 'course', title: 'Choose a course', back: () => done(null, true),
+      body: `<div id="tc-list"></div>
+        <button type="button" class="su-add" data-a="add">Add a course</button>
+        <button type="button" class="tn-link" data-a="ask">Can’t find it? Request a course</button>`,
+      on: { ask: () => app.requestCourse(), add: () => app.addCourse(id => { const c = app.courses().find(x => x.id === id); if (c) done(c); else draw(); }) },
+      wire: el => app.courseList(el.querySelector('#tc-list'), {
+        courses: app.courses, q, onQ: v => { q = v; }, row: (c, name) => courseRow(c, name, home, prov(c)), pick: c => app.checkFirst(c, () => done(c)),
+      }),
+    });
     view = from; draw();
   }
 

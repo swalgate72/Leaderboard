@@ -161,6 +161,16 @@ const live = () => env.COURSE_LIBRARY.get('course:approved:c_ok', { type: 'json'
 r = await muse.call('PUT', '/admin-api/courses/c_ok', { ...course('Approved'), tees: [{ name: 'White', par: [4], si: [1] }] }); assert.equal(r.status, 422); assert.ok(r.e.problems.length); assert.equal((await live()).version, 1);
 r = await muse.call('PUT', '/admin-api/courses/c_ok', { ...course('Approved'), town: 'Reading', approvedAt: 'never', id: 'c_other' }); assert.deepEqual([r.status, r.d.version], [200, 2]);
 assert.deepEqual((({ id, town, status, approvedAt }) => [id, town, status, approvedAt])(await live()), ['c_ok', 'Reading', 'approved', undefined]); assert.equal((await browser().call('GET', '/courses/catalogue')).d.courses[0].town, 'Reading');
+// Positions: an assistant can set one, never blank one by leaving it out, and moving a course is not a new version of its card
+const place = async () => { const { latitude, longitude, version } = await live(); return [latitude, longitude, version]; }, readingCard = { ...course('Approved'), town: 'Reading' };
+for (const bad of [{ latitude: 91, longitude: 0 }, { latitude: 51 }, { latitude: '51', longitude: '0' }, { lat: 51, lng: 0 }]) for (const who of [muse, boss]) assert.equal((await who.call('PUT', '/admin-api/courses/c_ok', { ...readingCard, ...bad })).status, 422);
+assert.equal((await boss.call('POST', '/admin-api/courses/positions', { positions: [{ id: 'c_ok', latitude: 51.4, longitude: -0.8 }, { id: 'c_gone', latitude: 1, longitude: 1 }] })).d.added.join(), 'c_ok'); assert.deepEqual(await place(), [51.4, -0.8, 2]);
+assert.equal((await browser().call('GET', '/courses/catalogue')).d.courses[0].latitude, 51.4);
+assert.deepEqual((await boss.call('POST', '/admin-api/courses/positions', { positions: [{ id: 'c_ok', latitude: 1, longitude: 1 }] })).d.added, []); assert.equal((await boss.call('POST', '/admin-api/courses/positions', { positions: [{ id: 'c_ok', latitude: 1 }] })).status, 422);
+assert.equal((await muse.call('POST', '/admin-api/courses/positions', { positions: [] })).status, 403);
+await muse.call('PUT', '/admin-api/courses/c_ok', { ...course('Approved'), tees: (await live()).tees, town: 'Theale' }); assert.deepEqual(await place(), [51.4, -0.8, 3]);
+await boss.call('PUT', '/admin-api/courses/c_ok', { ...await live(), latitude: 51.5, longitude: -0.9 }); assert.deepEqual(await place(), [51.5, -0.9, 3]);
+await boss.call('PUT', '/admin-api/courses/c_ok', { ...await live(), latitude: null, longitude: null }); assert.deepEqual(await place(), [undefined, undefined, 3]);
 // and save or correct a provisional one, which still waits for the admin
 r = await muse.call('POST', `/admin-api/course-requests/${req}/course`, { course: course('Theale') }); assert.ok(r.status < 300); assert.equal(all('SELECT status FROM course_requests')[0].status, 'provisional'); assert.equal(all('SELECT saved_by FROM course_versions WHERE course_id <> \'c_ok\'')[0].saved_by, 'assistant');
 assert.equal((await muse.call('POST', `/admin-api/course-requests/${req}/approve`)).status, 403);
