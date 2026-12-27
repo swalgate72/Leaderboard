@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261226c';
+window.APP_BUILD = '20261227a';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261226c';
+} from '../provider.js?v=20261227a';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261226c';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261226c';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227a';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227a';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,14 +72,14 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261226c';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261226c';
-import { packRound, slimState } from './round-link.js?v=20261226c';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261226c';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261226c';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261226c';
-import { scanQr } from './scan.js?v=20261226c';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261226c';
+} from '../scoring.js?v=20261227a';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227a';
+import { packRound, slimState } from './round-link.js?v=20261227a';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227a';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261227a';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261227a';
+import { scanQr } from './scan.js?v=20261227a';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -88,12 +88,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261226c';
+} from './cloud.js?v=20261227a';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261226c';
+} from './cloud-backup.js?v=20261227a';
 
 
 // ================================================================
@@ -3806,6 +3806,7 @@ async function showHome() {
 
   _renderHomeHead();
   _renderHomeCourse();
+  tourneyFlow.atHome().catch(e => console.warn('[tournament] home', e));
   _checkForUpdateAgain();
 
   try {
@@ -4313,7 +4314,7 @@ const tourneyFlow = createTournaments({
   fmtIndex: _hcpcFmtIndex, parseIndex: _hcpcParseIndex, nameMatches: _friendNameMatches,
   addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
   provisional: c => _isProv(c), badge: badgeHtml, checkFirst: _checkFirst, requestCourse: () => openCourseRequest(),
-  showScreen, goHome: () => showHome(),
+  showScreen, goHome: () => showHome(), homeOn: () => document.getElementById('screen-home').classList.contains('active'),
   showNav: on => { document.getElementById('bottom-nav').style.display = on ? 'flex' : 'none'; if (on) setActiveBottomNav(null); },
   sheet: setupFlow.sheet, closeSheet: setupFlow.closeSheet,
   store: idbTournaments, workerUrl: SYNC_WORKER_URL, siteUrl: 'https://ldrbd.app/',
@@ -14494,7 +14495,8 @@ document.getElementById('btn-confirm-end')?.addEventListener('click', async () =
     clearTimeout(saveTimeout);
     btn.textContent = 'Opening leaderboard…';
     if (tourn) {
-      await tourneyFlow.open(tourn.code);
+      tourneyFlow.open(tourn.code).catch(e => console.warn('[tournament] open', e));
+      await tourneyFlow.tell(tourn);
       backupSoon();
     } else if (_hubCode) {
       // Hub tournament: go to tournament leaderboard instead of home
@@ -17835,7 +17837,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261226c';
+const APP_BUILD = '20261227a';
 
 // An installed app can stay open for days, so it looks again when it comes back to the front or
 // returns to Home. Never while scoring, and not again once the message has been closed.
