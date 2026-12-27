@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261227h';
+window.APP_BUILD = '20261227i';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261227h';
+} from '../provider.js?v=20261227i';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227h';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227h';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227i';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227i';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,14 +72,14 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261227h';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227h';
-import { packRound, slimState } from './round-link.js?v=20261227h';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227h';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261227h';
-import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261227h';
-import { scanQr } from './scan.js?v=20261227h';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227h';
+} from '../scoring.js?v=20261227i';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227i';
+import { packRound, slimState } from './round-link.js?v=20261227i';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227i';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261227i';
+import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261227i';
+import { scanQr } from './scan.js?v=20261227i';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227i';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -88,12 +88,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261227h';
+} from './cloud.js?v=20261227i';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261227h';
+} from './cloud-backup.js?v=20261227i';
 
 
 // ================================================================
@@ -17951,7 +17951,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261227h';
+const APP_BUILD = '20261227i';
 
 // An installed app can stay open for days, so it looks again when it comes back to the front or
 // returns to Home. Never while scoring, and not again once the message has been closed.
