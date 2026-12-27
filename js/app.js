@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261227d';
+window.APP_BUILD = '20261227e';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261227d';
+} from '../provider.js?v=20261227e';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227d';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227d';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227e';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227e';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,14 +72,14 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261227d';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227d';
-import { packRound, slimState } from './round-link.js?v=20261227d';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227d';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261227d';
-import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261227d';
-import { scanQr } from './scan.js?v=20261227d';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227d';
+} from '../scoring.js?v=20261227e';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227e';
+import { packRound, slimState } from './round-link.js?v=20261227e';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227e';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261227e';
+import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261227e';
+import { scanQr } from './scan.js?v=20261227e';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227e';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -88,12 +88,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261227d';
+} from './cloud.js?v=20261227e';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261227d';
+} from './cloud-backup.js?v=20261227e';
 
 
 // ================================================================
@@ -1568,14 +1568,15 @@ function _fiWire(shareText) {
 }
 
 // ── Share a code: a whole page to hold up to the person opposite ──
-let _shareTimer = null;
-function showShareCode() {
+let _shareTimer = null, _shareBack = showHome;
+function showShareCode(back = showHome) {
+  _shareBack = back;
   _fiAt = 'sc';
   const page = document.getElementById('screen-share');
   if (!page._wired) {
     page._wired = true;
     _fiWire(code => `Join me on Leaderboard. Tap the link, or enter code ${code} in the app.`);
-    document.getElementById('sc-back').addEventListener('click', () => showHome());
+    document.getElementById('sc-back').addEventListener('click', () => _shareBack());
     document.getElementById('btn-sc-copy').addEventListener('click', async () => {
       if (!_fiInvite) return;
       try { await navigator.clipboard.writeText(_fiInvite.url); _fiSetStatus('Link copied — paste it into a message.'); }
@@ -1622,7 +1623,7 @@ function openFriendInviteModal() {
     document.getElementById('btn-fi-close')?.addEventListener('click', close);
     modal.addEventListener('click', e => { if (e.target === modal) close(); });
 
-    _fiWire(code => `Connect with me on Leaderboard — tap the link, or enter code ${code} in Friends → Add Friend.`);
+    _fiWire(code => `Connect with me on Leaderboard — tap the link, or enter code ${code} in Friends → Scan a code.`);
     document.getElementById('btn-fi-copy')?.addEventListener('click', async () => {
       if (!_fiInvite) return;
       try { await navigator.clipboard.writeText(_fiInvite.code); _fiSetStatus('Code copied.'); }
@@ -5673,11 +5674,10 @@ document.getElementById('btn-add-guest-friend')?.addEventListener('click', () =>
   document.getElementById('game-manual-first').focus();
 });
 
-// Swap Friend Codes button
-document.getElementById('btn-friend-invite')?.addEventListener('click', () => {
-  openFriendInviteModal();
-});
-document.getElementById('btn-friends-scan')?.addEventListener('click', () => openScanner('friend'));
+// The same two cards as Home, so the scanner takes friend and tournament codes here too
+// Plain clicks, not holdTouch: this page scrolls, and holdTouch would stop a scroll that starts on a card.
+document.getElementById('btn-friends-scan')?.addEventListener('click', () => openScanner('home'));
+document.getElementById('btn-friends-share')?.addEventListener('click', () => showShareCode(showFriends));
 
 // Done button in the Add from Friends picker (players are added one at a time inside the picker)
 document.getElementById('btn-add-selected-friends')?.addEventListener('click', () => {
@@ -17951,7 +17951,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261227d';
+const APP_BUILD = '20261227e';
 
 // An installed app can stay open for days, so it looks again when it comes back to the front or
 // returns to Home. Never while scoring, and not again once the message has been closed.
