@@ -4089,6 +4089,19 @@ button.hb-h:not(:disabled) { cursor: pointer; }
 .home-wide.is-lime { background: var(--lime); color: var(--ink); }
 .home-wide.is-lime b, .home-wide.is-dark b { font-size: 18px; font-weight: 900; }
 .home-wide.is-lime small { font-size: 14px; color: var(--ink); }
+.home-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.home-pair .home-wide { flex-direction: column; align-items: flex-start; gap: 8px; }
+.home-pair svg { width: 26px; height: 26px; fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.home-pair .home-wide > span { flex: none; }
+.share-body { display: grid; gap: 11px; max-width: 480px; margin: 0 auto; }
+.share-card { padding: 16px 14px 14px; text-align: center; }
+.share-card > div { display: grid; place-items: center; width: min(78vw, 42vh, 320px); aspect-ratio: 1; margin: 0 auto; font-size: 15px; color: var(--text-muted); }
+.share-card svg { width: 100%; height: 100%; }
+.share-card b { display: block; margin-top: 4px; font-size: 38px; font-weight: 900; letter-spacing: .16em; text-indent: .16em; line-height: 1.15; }
+.share-card p { min-height: 20px; font-size: 14px; color: var(--text-muted); }
+.share-status { margin: 0 4px; font: 700 15px/1.4 var(--font-ui); text-align: center; color: #075c39; }
+.share-status:empty { display: none; }
+.su-note[hidden] { display: none; }
 .home-continue { display: flex; align-items: center; border-radius: 20px; background: var(--lime); }
 .home-continue[hidden] { display: none; }
 .home-continue .home-wide { flex: 1; min-width: 0; background: none; }

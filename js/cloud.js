@@ -215,21 +215,21 @@ export function inviteFromLocation(loc = window.location) {
 
 export function setPendingInvite(inv) {
   if (!inv?.code) return;
-  try { localStorage.setItem(PENDING_KEY, JSON.stringify({ ...inv, at: Date.now() })); } catch {}
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify({ at: Date.now(), ...inv })); } catch {}
 }
 
-export function takePendingInvite() {
+/** The invite waiting for an answer. It stays until clearPendingInvite(), so closing the app doesn't lose it. */
+export function peekPendingInvite() {
   try {
-    const raw = localStorage.getItem(PENDING_KEY);
-    localStorage.removeItem(PENDING_KEY);
-    const v = raw ? JSON.parse(raw) : null;
-    if (!v?.code || Date.now() - (v.at ?? 0) > PENDING_TTL) return null;
-    return v;
+    const v = JSON.parse(localStorage.getItem(PENDING_KEY) || 'null');
+    return v?.code && Date.now() - (v.at ?? 0) <= PENDING_TTL ? v : null;
   } catch { return null; }
 }
 
-export function peekPendingInvite() {
-  try { return JSON.parse(localStorage.getItem(PENDING_KEY) || 'null'); } catch { return null; }
+/** Answered, or no use any more. With a code, only that invite is cleared. */
+export function clearPendingInvite(code = null) {
+  if (code && peekPendingInvite()?.code !== code) return;
+  try { localStorage.removeItem(PENDING_KEY); } catch {}
 }
 
 // ── Cloud backup (Phase 2) ───────────────────────────────────────

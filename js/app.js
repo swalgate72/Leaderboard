@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261227b';
+window.APP_BUILD = '20261227c';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261227b';
+} from '../provider.js?v=20261227c';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227b';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227b';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227c';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227c';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,28 +72,28 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261227b';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227b';
-import { packRound, slimState } from './round-link.js?v=20261227b';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227b';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261227b';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261227b';
-import { scanQr } from './scan.js?v=20261227b';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227b';
+} from '../scoring.js?v=20261227c';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227c';
+import { packRound, slimState } from './round-link.js?v=20261227c';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227c';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261227c';
+import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261227c';
+import { scanQr } from './scan.js?v=20261227c';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227c';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
-  inviteFromLocation, setPendingInvite, takePendingInvite,
+  inviteFromLocation, setPendingInvite, peekPendingInvite, clearPendingInvite,
   getCloudMe, createRecoveryCode, redeemRecoveryCode,
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261227b';
+} from './cloud.js?v=20261227c';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261227b';
+} from './cloud-backup.js?v=20261227c';
 
 
 // ================================================================
@@ -1439,8 +1439,9 @@ function _cloudStartup() {
       // local data is never touched by a backup.
       startCloudBackup();
       backupSoon();
-      const pending = takePendingInvite();
-      if (pending?.code) await openInviteConfirm(pending.code, { fromLink: true });
+      const pending = peekPendingInvite();
+      if (pending?.auto) await _connectFromSignup(pending.code);
+      else if (pending && !document.getElementById('modal-invite-confirm').classList.contains('open')) await openInviteConfirm(pending.code, { fromLink: true });
     } catch (e) {
       console.warn('[cloud] startup:', e.code ?? e.message);
     }
@@ -1496,10 +1497,12 @@ async function _syncCloudFriends() {
 
 // ── Invite modal: QR + share link + code, and "enter a code" ─────
 let _onFriendAdded = null; // set by setup while it waits for a new connection
-let _fiInvite = null;
+// The same code is shown in the Friends pop-up ('fi') and on the Share a code page ('sc')
+let _fiInvite = null, _fiAt = 'fi';
+const _fiEl = id => document.getElementById(id.replace('fi-', `${_fiAt}-`));
 
 function _fiSetStatus(msg) {
-  const el = document.getElementById('fi-status');
+  const el = _fiEl('fi-status');
   if (el) el.textContent = msg ?? '';
 }
 
@@ -1513,11 +1516,11 @@ function _fiExpiryText(iso) {
 
 async function _fiRender(inv) {
   _fiInvite = inv;
-  const qrEl = document.getElementById('fi-qr');
-  document.getElementById('fi-code').textContent = inv ? inv.code : '······';
-  document.getElementById('fi-expiry').textContent = inv ? _fiExpiryText(inv.expiresAt) : '';
+  const qrEl = _fiEl('fi-qr');
+  _fiEl('fi-code').textContent = inv ? inv.code : '······';
+  _fiEl('fi-expiry').textContent = inv ? _fiExpiryText(inv.expiresAt) : '';
   ['btn-fi-share', 'btn-fi-copy', 'btn-fi-new'].forEach(id => {
-    const b = document.getElementById(id); if (b) b.disabled = !inv;
+    const b = _fiEl(id); if (b) b.disabled = !inv && id !== 'btn-fi-new';
   });
   if (!inv) { if (qrEl) qrEl.textContent = '…'; return; }
   try {
@@ -1549,7 +1552,66 @@ async function _fiLoad({ fresh = false } = {}) {
   }
 }
 
+function _fiWire(shareText) {
+  _fiEl('btn-fi-share')?.addEventListener('click', async () => {
+    if (!_fiInvite) return;
+    const text = shareText(_fiInvite.code);
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Leaderboard', text, url: _fiInvite.url }); return; }
+    } catch (e) { if (e?.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(`${text}\n${_fiInvite.url}`); _fiSetStatus('Link copied — paste it into a message.'); }
+    catch { _showCopy('Copy this link', _fiInvite.url); }
+  });
+  _fiEl('btn-fi-new')?.addEventListener('click', () => _fiLoad({ fresh: true }));
+}
+
+// ── Share a code: a whole page to hold up to the person opposite ──
+let _shareTimer = null;
+function showShareCode() {
+  _fiAt = 'sc';
+  const page = document.getElementById('screen-share');
+  if (!page._wired) {
+    page._wired = true;
+    _fiWire(code => `Join me on Leaderboard. Tap the link, or enter code ${code} in the app.`);
+    document.getElementById('sc-back').addEventListener('click', () => showHome());
+    document.getElementById('btn-sc-copy').addEventListener('click', async () => {
+      if (!_fiInvite) return;
+      try { await navigator.clipboard.writeText(_fiInvite.url); _fiSetStatus('Link copied — paste it into a message.'); }
+      catch { _showCopy('Copy this link', _fiInvite.url); }
+    });
+  }
+  document.getElementById('sc-title').textContent = `${_myDisplayName() || 'Your'}${_myDisplayName() ? '’s' : ''} code`;
+  showScreen('screen-share');
+  _fiRender(null);
+  _fiLoad();
+  clearInterval(_shareTimer);
+  _shareTimer = setInterval(_shareWatch, 5000);
+}
+// A code works once. When somebody uses it, say who and put up the next one, so a whole group can scan in turn.
+let _shareBusy = false;
+async function _shareWatch() {
+  const showing = () => document.getElementById('screen-share').classList.contains('active');
+  if (!showing()) { clearInterval(_shareTimer); return; }
+  if (_shareBusy || document.hidden || !_fiInvite || _fiAt !== 'sc') return;
+  const inv = _fiInvite;
+  _fiEl('fi-expiry').textContent = _fiExpiryText(inv.expiresAt);
+  _shareBusy = true;
+  try {
+    let gone = null;
+    try { await resolveInvite(inv.code); } catch (e) { gone = e.code; }
+    if (!showing() || _fiInvite !== inv || !/^invite_(used|expired|revoked)$/.test(gone ?? '')) return;
+    if (gone !== 'invite_used') { await _fiRender(null); _fiSetStatus('This code has expired. Make a new one.'); return; }
+    const had = new Set(allFriends.map(f => f.cloudPlayerId));
+    await _syncCloudFriends().catch(() => {});
+    if (!showing() || _fiAt !== 'sc') return;
+    const who = allFriends.filter(f => f.cloudPlayerId && !had.has(f.cloudPlayerId)).map(f => f.name);
+    await _fiLoad();
+    if (_fiInvite) _fiSetStatus(`${who.length ? `You’re now connected with ${who.join(' and ')}.` : 'That code has been used.'} This is a new code for the next person.`);
+  } finally { _shareBusy = false; }
+}
+
 function openFriendInviteModal() {
+  _fiAt = 'fi';
   const modal = document.getElementById('modal-friend-invite');
   if (!modal) return;
   if (!modal._wired) {
@@ -1558,21 +1620,12 @@ function openFriendInviteModal() {
     document.getElementById('btn-fi-close')?.addEventListener('click', close);
     modal.addEventListener('click', e => { if (e.target === modal) close(); });
 
-    document.getElementById('btn-fi-share')?.addEventListener('click', async () => {
-      if (!_fiInvite) return;
-      const text = `Connect with me on Leaderboard — tap the link, or enter code ${_fiInvite.code} in Friends → Add Friend.`;
-      try {
-        if (navigator.share) { await navigator.share({ title: 'Leaderboard', text, url: _fiInvite.url }); return; }
-      } catch (e) { if (e?.name === 'AbortError') return; }
-      try { await navigator.clipboard.writeText(`${text}\n${_fiInvite.url}`); _fiSetStatus('Link copied — paste it into a message.'); }
-      catch { _showCopy('Copy this link', _fiInvite.url); }
-    });
+    _fiWire(code => `Connect with me on Leaderboard — tap the link, or enter code ${code} in Friends → Add Friend.`);
     document.getElementById('btn-fi-copy')?.addEventListener('click', async () => {
       if (!_fiInvite) return;
       try { await navigator.clipboard.writeText(_fiInvite.code); _fiSetStatus('Code copied.'); }
       catch { _showCopy('Your code', _fiInvite.code); }
     });
-    document.getElementById('btn-fi-new')?.addEventListener('click', () => _fiLoad({ fresh: true }));
 
     const input = document.getElementById('fi-enter-code');
     const go    = document.getElementById('btn-fi-enter');
@@ -1610,6 +1663,52 @@ function openFriendInviteModal() {
  * Nothing irreversible happens until Accept is tapped.
  * Returns true once the confirm screen is shown. onProblem(error) replaces the usual message.
  */
+// The code itself is no good, rather than the signal
+const _inviteDead = e => /^(invite_|own_invite)/.test(e?.code ?? '');
+
+async function _acceptInvite(code) {
+  if (!cloudIdentity()) {
+    await ensureCloudIdentity({ displayName: _myDisplayName(), handicapIndex: currentProfile?.hcp ?? null, legacyAlias: _cfProfileLoad()?.alias ?? null });
+  }
+  const res = await acceptFriendInvite(code);
+  clearPendingInvite(code);
+  await _upsertCloudFriend(res.friend);
+  allFriends = await friendsLoad(currentUser?.id ?? null);
+  backupSoon();
+  _cloudToast(res.alreadyConnected ? `You're already connected with ${res.friend.displayName}` : `You're now connected with ${res.friend.displayName}`);
+  if (document.getElementById('screen-friends')?.classList.contains('active')) renderFriendsList().catch(() => {});
+}
+
+// Someone new opened a friend's link and has made their player. The page told them they would be connected,
+// so there is nothing more to accept. With no signal it is kept and tried again.
+async function _connectFromSignup(code) {
+  try { await _acceptInvite(code); }
+  catch (e) {
+    if (!_inviteDead(e)) { console.warn('[invite] will try again:', e.code ?? e.message); return; }
+    clearPendingInvite(code);
+    setupFlow.sheet({ title: 'You’re not connected yet', text: `${e.message} Then tap Scan a code on Home.`, buttons: [{ label: 'OK', main: true }] });
+  }
+}
+window.addEventListener('online', () => { if (currentProfile && peekPendingInvite()) _cloudStartup().catch(() => {}); });
+
+// The first-visit page says who the invite is from
+async function _renderSignupInvite() {
+  const pending = peekPendingInvite(), els = document.querySelectorAll('[data-np-invite]');
+  const show = (title, text) => els.forEach(el => { el.hidden = !title; el.innerHTML = title ? `<b>${_esc(title)}</b><span>${_esc(text)}</span>` : ''; });
+  if (!pending) { show(''); return; }
+  document.getElementById('np-sample').style.display = 'none';   // room for the invite above the buttons
+  show('A friend has invited you', 'Create your player and you’ll be connected with them.');
+  try {
+    const who = (await resolveInvite(pending.code))?.inviter?.displayName;
+    if (who && peekPendingInvite()?.code === pending.code) show(`${who} has invited you`, `Create your player and you’ll be connected with ${who}.`);
+  } catch (e) {
+    if (!_inviteDead(e)) return;
+    clearPendingInvite(pending.code);
+    show('That invite can’t be used', `${e.message} You can still create your player.`);
+    _setNoProfileHint();
+  }
+}
+
 async function openInviteConfirm(code, { fromLink = false, statusEl = null, onProblem = null } = {}) {
   const say = msg => { if (statusEl) statusEl.textContent = msg; else _cloudToast(msg, false); };
   if (statusEl) statusEl.textContent = 'Looking up code…';
@@ -1617,7 +1716,7 @@ async function openInviteConfirm(code, { fromLink = false, statusEl = null, onPr
   try {
     info = await resolveInvite(code);
   } catch (e) {
-    if (e.code === 'offline' && fromLink) setPendingInvite({ type: 'friend', code }); // retry next time we're online
+    if (_inviteDead(e)) clearPendingInvite(code);   // otherwise a link's invite is kept and tried again
     if (onProblem) onProblem(e); else say(e.message || "We couldn't find that code.");
     return false;
   }
@@ -1629,7 +1728,8 @@ async function openInviteConfirm(code, { fromLink = false, statusEl = null, onPr
   const accept = document.getElementById('btn-ic-accept');
   const cancel = document.getElementById('btn-ic-cancel');
   const who    = info?.inviter?.displayName ?? 'A golfer';
-  const close  = () => modal.classList.remove('open');
+  let keep = false;   // they said yes but there was no signal
+  const close  = () => { modal.classList.remove('open'); if (!keep) clearPendingInvite(code); };
 
   title.textContent = `${who} wants to connect on Leaderboard`;
   sub.textContent = '';
@@ -1654,20 +1754,13 @@ async function openInviteConfirm(code, { fromLink = false, statusEl = null, onPr
     accept.disabled = true;
     accept.textContent = 'Connecting…';
     try {
-      if (!cloudIdentity()) {
-        await ensureCloudIdentity({ displayName: _myDisplayName(), handicapIndex: currentProfile?.hcp ?? null, legacyAlias: _cfProfileLoad()?.alias ?? null });
-      }
-      const res = await acceptFriendInvite(code);
-      await _upsertCloudFriend(res.friend);
-      allFriends = await friendsLoad(currentUser?.id ?? null);
-      backupSoon();
-      close();
-      _cloudToast(res.alreadyConnected ? `You're already connected with ${res.friend.displayName}` : `You're now connected with ${res.friend.displayName}`);
+      await _acceptInvite(code);
+      keep = false; close();
       document.getElementById('modal-friend-invite')?.classList.remove('open');
-      if (document.getElementById('screen-friends')?.classList.contains('active')) renderFriendsList().catch(() => {});
       if (document.getElementById('screen-setup')?.classList.contains('active')) _onFriendAdded?.();
       _onFriendAdded = null;
     } catch (e) {
+      keep = fromLink && !_inviteDead(e);
       sub.textContent = e.message || "Couldn't connect. Try again.";
       accept.disabled = false;
     } finally {
@@ -3784,6 +3877,7 @@ async function showHome() {
     if (!currentProfile) {
       _setNoProfileHint();
       _setLoggedOutPage();
+      _renderSignupInvite();
       noProfileModal.style.display = '';
     } else {
       noProfileModal.style.display = 'none';
@@ -3834,7 +3928,13 @@ function _setNoProfileHint() {
   const el = document.getElementById('no-profile-hint');
   if (!el) return;
   let html = '';
-  if (_isStandaloneApp()) {
+  const invite = peekPendingInvite();
+  if (invite && _isIOSDevice() && !_isStandaloneApp()) {
+    // The Home Screen app can't see this tab, so the invite has to be used again there
+    html = '<strong>Already have Leaderboard on your Home Screen, or want it there?</strong> Don’t create a player here. '
+      + `Open it from its icon, tap <strong>Scan a code</strong> on Home, then scan again or type <strong>${_esc(invite.code)}</strong>. `
+      + 'To add it, tap Share, then Add to Home Screen.';
+  } else if (_isStandaloneApp()) {
     html = '<strong>Made a profile in Safari or another browser?</strong> It stays there and does not carry over to this app. '
       + 'Open ldrbd.app in that browser, go to Profile, Backup and tap <strong>Create</strong> beside Recovery code. Then tap <strong>Log in</strong> here and enter that code. '
       + 'Or just create a new profile here.';
@@ -3956,6 +4056,7 @@ document.querySelectorAll('[data-holes]').forEach(btn => holdTouch(btn));
 document.querySelectorAll('.home-count').forEach(btn => holdTouch(btn, () => setupFlow.choose(Number(btn.dataset.count))));
 holdTouch(document.getElementById('btn-home-tournament'), () => showTournamentHub());
 holdTouch(document.getElementById('btn-home-scan'), () => openScanner('home'));
+holdTouch(document.getElementById('btn-home-share'), () => showShareCode());
 holdTouch(document.getElementById('btn-home-calc'), () => showHcpCalc());
 document.getElementById('home-avatar')?.addEventListener('click', () => { setActiveBottomNav('nav-profile'); showProfile(); });
 
@@ -15949,6 +16050,8 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
         email:      currentUser?.email ?? null,
       };
       await profileSave(profile);
+      const invite = peekPendingInvite();
+      if (invite) setPendingInvite({ ...invite, auto: true });   // the page said they would be connected
       _setLoggedOut(false);
       currentProfile = { ...(currentProfile ?? {}), ...profile };
       // Dismiss modal and refresh home
@@ -17837,7 +17940,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261227b';
+const APP_BUILD = '20261227c';
 
 // An installed app can stay open for days, so it looks again when it comes back to the front or
 // returns to Home. Never while scoring, and not again once the message has been closed.
