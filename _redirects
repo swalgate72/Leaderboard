@@ -1,1 +1,7 @@
-/ /admin-courses.html 200
+# Read by the Cloudflare Pages copy (leaderboardadmin) only. Signing in needs ldrbd.app, so its admin pages go there.
+/ https://ldrbd.app/admin 302
+/admin https://ldrbd.app/admin 302
+/admin-courses https://ldrbd.app/admin 302
+/admin-courses.html https://ldrbd.app/admin 302
+/admin-codes https://ldrbd.app/admin-codes.html 302
+/admin-codes.html https://ldrbd.app/admin-codes.html 302
