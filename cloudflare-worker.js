@@ -4106,6 +4106,8 @@ async function adminSignOutAll({ env, session }) {
 async function adminCreateToken({ request, env, session }) {
   const { body } = await readJson(request);
   const label = creqText(body?.label, 40) || 'Assistant';
+  // The name is shown on the page and in the audit list, so a token or password must not end up as one
+  if (/lba_|\S{20,}/i.test(label)) return apiErr('invalid_label', 'Use a short name, such as Muse, not a token.', 422);
   const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM assistant_tokens WHERE revoked_at IS NULL').first();
   if (n >= 5) return apiErr('too_many_tokens', 'There are already five. Revoke one first.', 409);
   const token = 'lba_' + newDeviceToken(), id = crypto.randomUUID();
