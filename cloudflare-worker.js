@@ -66,6 +66,8 @@
 //   Optional secret COURSE_KEY (20+ characters, for an assistant that researches courses) and
 //   text variable COURSE_ALERT_EMAIL (who is told about requests and courses to validate).
 //   POST   /api/course-requests             — { courseName, location, tees?, notes?, requesterName?, email? } (public, rate limited)
+//     A course card may carry latitude and longitude (decimal degrees, both or neither): where the course is, for
+//     sorting by nearest on the phone. The player's own position is never sent here.
 //   GET    /api/course-requests?status=new  — the queue                    (X-Course-Key)
 //   GET    /api/course-requests/:id         — one request with its card    (X-Course-Key)
 //   PATCH  /api/course-requests/:id         — { status?, handlerNotes?, duplicateOf? } (X-Course-Key)
@@ -420,6 +422,33 @@ async function handleCourseGet(id, env) {
   return json(publicCourse(course));
 }
 
+/**
+ * Where a course is, from a card: { latitude, longitude } in decimal degrees, or {} when neither is given
+ * (missing or null, so a card without them never blanks the ones we hold). Problems are added to the list.
+ */
+function coursePosition(input, problems) {
+  for (const [k, right] of [['lat', 'latitude'], ['lng', 'longitude'], ['lon', 'longitude'], ['long', 'longitude']]) {
+    if (input?.[k] !== undefined && input[right] === undefined) problems.push(`use ${right}, not ${k}`);
+  }
+  const latitude = input?.latitude ?? null, longitude = input?.longitude ?? null;
+  if (latitude === null && longitude === null) return {};
+  const ok = (v, most) => typeof v === 'number' && Math.abs(v) <= most;
+  if (!ok(latitude, 90)) problems.push('latitude must be a number from -90 to 90, sent together with longitude');
+  if (!ok(longitude, 180)) problems.push('longitude must be a number from -180 to 180, sent together with latitude');
+  return { latitude, longitude };
+}
+const POSITION = c => (c?.latitude != null && c?.longitude != null ? { latitude: c.latitude, longitude: c.longitude } : {});
+
+/** What an admin's change does to a course. Its position isn't part of the card, so moving only that is not a new version. */
+function mergeCourse(existing, updates) {
+  const problems = [], sent = coursePosition(updates, problems);
+  if (problems.length) return { problems };
+  const { latitude, longitude, ...rest } = { ...existing, ...updates };
+  const cleared = updates?.latitude === null && updates?.longitude === null;
+  const card = c => JSON.stringify([c.name, c.location ?? null, c.town ?? null, c.country ?? null, c.tees]);
+  return { course: { ...rest, ...(cleared ? {} : { ...POSITION(existing), ...sent }) }, sameCard: card(existing) === card(rest) };
+}
+
 async function handleCourseSubmit(request, env) {
   if (!env.COURSE_LIBRARY) return err('KV not configured', 503);
 
@@ -431,6 +460,9 @@ async function handleCourseSubmit(request, env) {
   if (!body.name || typeof body.name !== 'string') return err('name required');
   if (!Array.isArray(body.tees) || body.tees.length === 0) return err('tees array required');
 
+  const problems = [], position = coursePosition(body, problems);
+  if (problems.length) return err(problems.join('. '), 422);
+
   const id = genCourseId();
   const record = {
     id,
@@ -438,6 +470,7 @@ async function handleCourseSubmit(request, env) {
     location:     body.location ?? null,
     town:         body.town     ?? null,
     country:      body.country  ?? null,
+    ...position,
     tees:         body.tees,
     status:       'pending',
     submittedAt:  body.submittedAt ?? new Date().toISOString(),
@@ -487,7 +520,7 @@ async function handleAdminApprove(id, request, env) {
   const { editOf, ...course } = { ...pending, ...overrides };
   const ts = new Date().toISOString();
   const approved = old
-    ? { ...old, name: course.name, location: course.location, town: course.town ?? old.town, country: course.country ?? old.country, tees: course.tees, version: (old.version ?? 1) + 1, updatedAt: ts }
+    ? { ...old, name: course.name, location: course.location, town: course.town ?? old.town, country: course.country ?? old.country, ...POSITION(course), tees: course.tees, version: (old.version ?? 1) + 1, updatedAt: ts }
     : { ...course, id, status: 'approved', approvedAt: ts };
   await env.COURSE_LIBRARY.put('course:approved:' + approved.id, JSON.stringify(approved));
   await env.COURSE_LIBRARY.delete('course:pending:' + id);
@@ -507,20 +540,47 @@ async function handleAdminEdit(id, request, env) {
   try { updates = await request.json(); }
   catch { return err('Invalid JSON'); }
 
+  const { course, sameCard, problems } = mergeCourse(existing, updates);
+  if (problems) return apiErr('invalid_course', problems.join('. '), 422, { problems });
+  const moved = sameCard && JSON.stringify(POSITION(existing)) !== JSON.stringify(POSITION(course));
   const updated = {
-    ...existing,
-    ...updates,
+    ...course,
     id,                                   // id is immutable
     status:    'approved',                // status is immutable via this route
-    version:   (existing.version ?? 1) + 1,
+    version:   (existing.version ?? 1) + (moved ? 0 : 1),
     updatedAt: new Date().toISOString(),
   };
 
   await env.COURSE_LIBRARY.put('course:approved:' + id, JSON.stringify(updated));
-  await keepVersions(env, existing, updated);
+  if (!moved) await keepVersions(env, existing, updated);
   await catalogueChanged(env, id, updated);
 
   return json({ id, version: updated.version });
+}
+
+// POST /admin-api/courses/positions — { positions: [{ id, latitude, longitude }] }
+// Fills in approved courses that have no position yet. One that has is left alone, and so is everything else on the card.
+async function handleAdminPositions(request, env) {
+  if (!env.COURSE_LIBRARY) return err('KV not configured', 503);
+  const { body } = await readJson(request, 64 * 1024);
+  const list = Array.isArray(body?.positions) ? body.positions.slice(0, 200) : [], problems = [];
+  for (const p of list) if (!('latitude' in coursePosition(p, problems))) problems.push(`${p?.id}: no position`);
+  if (!list.length || problems.length) return apiErr('invalid_positions', problems.join('. ') || 'Nothing to add.', 422, { problems });
+  const added = [];
+  for (const { id, latitude, longitude } of list) {
+    const c = await env.COURSE_LIBRARY.get('course:approved:' + id, { type: 'json' });
+    if (!c || 'latitude' in POSITION(c)) continue;
+    const next = { ...c, latitude, longitude };
+    await env.COURSE_LIBRARY.put('course:approved:' + id, JSON.stringify(next));
+    added.push(next);
+  }
+  // One write to the catalogue for all of them: KV allows one a second to the same key
+  if (added.length) {
+    const now = await env.COURSE_LIBRARY.get(CATALOGUE, { type: 'json' }), ids = new Set(added.map(c => c.id));
+    const rest = (now?.courses ?? await allCourses(env, 'course:approved:')).filter(c => !ids.has(c.id));
+    await saveCatalogue(env, [...rest, ...added], Date.now() + 120e3);
+  }
+  return apiOk({ added: added.map(c => c.id) });
 }
 
 async function handleAdminEditPending(id, request, env) {
@@ -533,9 +593,10 @@ async function handleAdminEditPending(id, request, env) {
   try { updates = await request.json(); }
   catch { return err('Invalid JSON'); }
 
+  const { course, problems } = mergeCourse(existing, updates);
+  if (problems) return apiErr('invalid_course', problems.join('. '), 422, { problems });
   const updated = {
-    ...existing,
-    ...updates,
+    ...course,
     id,
     editOf:    existing.editOf,           // which library course it changes was settled when it was sent
     status:    'pending',
@@ -3469,6 +3530,7 @@ function checkCourse(input) {
   if (!name) problems.push('name is missing');
   const list = Array.isArray(input?.tees) ? input.tees : [];
   if (!list.length || list.length > 16) problems.push('tees must list 1 to 16 tees');
+  const position = coursePosition(input, problems);
   const seen = new Set();
   const holes = list[0]?.par?.length;
   const tees = list.slice(0, 16).map((t, i) => {
@@ -3501,7 +3563,7 @@ function checkCourse(input) {
     };
   });
   if (problems.length) return { problems };
-  return { course: { name, location: text(input.location, 100) || null, town: text(input.town, 60) || null, country: text(input.country, 60) || null, tees } };
+  return { course: { name, location: text(input.location, 100) || null, town: text(input.town, 60) || null, country: text(input.country, 60) || null, ...position, tees } };
 }
 
 const saveVersion = (env, id, version, by, card, notes = null) => env.DB.prepare(
@@ -3517,7 +3579,10 @@ async function creqSaveCourse(request, env, ctx, row, role) {
   const { course, problems } = checkCourse(body?.course);
   if (problems) return apiErr('invalid_course', 'The course card has mistakes.', 422, { problems });
 
-  const old = await courseOfRequest(env, row.id), ts = nowIso(), card = JSON.stringify(course);
+  const old = await courseOfRequest(env, row.id), ts = nowIso();
+  // A corrected card without a position keeps the one we have. Only an admin can take it off, by clearing both boxes
+  if (old && !('latitude' in course) && !(role === 'admin' && body.course.latitude === null)) Object.assign(course, POSITION(JSON.parse(old.card)));
+  const card = JSON.stringify(course);
   const id = old?.id ?? genCourseId(), version = (old?.version ?? 0) + 1;
   const source = body.sourceNotes === undefined ? old?.source_notes ?? null : creqText(body.sourceNotes, 1000) || null;
   const reported = old && !!(await env.DB.prepare('SELECT 1 FROM course_reports WHERE course_id = ? AND resolved_at IS NULL LIMIT 1').bind(id).first());
@@ -4023,6 +4088,7 @@ const ADMIN_ROUTES = [
   ['GET',    /^\/courses\/pending$/,               'both',  '~Looked at the course lists', c => handleAdminPending(c.env, c.url)],
   ['POST',   /^\/courses\/submit$/,                'both',  'Submitted a pending course', c => handleCourseSubmit(c.request, c.env),
     async (env, m, request) => { try { return String((await request.clone().json()).name ?? ''); } catch { return null; } }],
+  ['POST',   /^\/courses\/positions$/,             'admin', 'Added course positions', c => handleAdminPositions(c.request, c.env)],
   ['PUT',    /^\/courses\/pending\/([\w-]+)$/,     'both',  'Edited a pending course', c => handleAdminEditPending(c.m[0], c.request, c.env), nameInKv('pending')],
   ['POST',   /^\/courses\/approve\/([\w-]+)$/,     'admin', 'Approved a course', c => handleAdminApprove(c.m[0], c.request, c.env), nameInKv('pending')],
   ['DELETE', /^\/courses\/pending\/([\w-]+)$/,     'admin', 'Discarded a pending course', c => handleAdminDeletePending(c.m[0], c.env), nameInKv('pending')],

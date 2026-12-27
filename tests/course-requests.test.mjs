@@ -85,7 +85,7 @@ r = await call('POST', at + '/course', { course: card('Sonning', { si: holes(() 
 r = await call('POST', at + '/course', { course: card('Sonning', { si: holes(() => 1), courseRating: 7 }) }, bot); assert.equal(r.e.problems.length, 2);
 assert.deepEqual(await list(pat), []);
 mail.length = 0;
-r = await call('POST', at + '/course', { course: card('Sonning <img> Golf Club'), sourceNotes: 'Club card, 2026' }, bot); assert.equal(r.status, 201); const cid = r.d.courseId;
+r = await call('POST', at + '/course', { course: { ...card('Sonning <img> Golf Club'), latitude: 51.47, longitude: -0.92 }, sourceNotes: 'Club card, 2026' }, bot); assert.equal(r.status, 201); const cid = r.d.courseId;
 assert.deepEqual(mail.map(m => m.to[0]).sort(), ['owner@example.com', 'pat@example.com', 'sam@example.com']); assert.ok(rows().slice(0, 2).every(x => x.requester_email), 'addresses kept until it is finished');
 
 // Only the people who asked can see it
@@ -107,6 +107,8 @@ r = await call('POST', at + '/course', { course: par5 }, bot); assert.deepEqual(
 assert.equal((await call('POST', `${M}/${cid}/check`, { version: 1 }, pat)).e.code, 'course_changed');
 r = await call('GET', at, null, boss); assert.equal(r.d.request.course.previous.card.tees[0].par[6], 4); assert.equal(r.d.request.course.card.tees[0].par[6], 5); assert.equal(r.d.request.course.reports.length, 0);
 assert.equal(env.DB._db.prepare('SELECT COUNT(photo) AS n FROM course_reports').get().n, 0);
+
+assert.equal(r.d.request.course.card.latitude, 51.47, 'a correction without a position keeps the one we had');
 
 // Looks right, once
 mail.length = 0; await call('POST', `${M}/${cid}/check`, { version: 2 }, pat); await call('POST', `${M}/${cid}/check`, { version: 2 }, sam);

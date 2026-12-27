@@ -10,8 +10,8 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261227i';
-import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261227i';
+} from './formats.js?v=20261227j';
+import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261227j';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -23,6 +23,10 @@ const lineIcon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><polyline poi
 // The Wolf's head: the face takes the text colour, the eyes and nose show what is behind it
 export const WOLF_LOGO = '<svg class="wolf-logo" viewBox="0 0 32 32" role="img" aria-label="Wolf"><path fill="currentColor" fill-rule="evenodd" d="M4 2l7 7 5-1 5 1 7-7v14l-5 7-7 8-7-8-5-7zM8.5 14.5l5 2.2-3.6 1.6zM23.5 14.5l-5 2.2 3.6 1.6zM13.2 23.5h5.6L16 27z"/></svg>';
 export const chevron = '<svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>';
+
+/** One course in a picker. name: its name as HTML, home: the id of the player's home course. */
+export const courseRow = (c, name, home, badge) => `<button type="button" class="su-row" data-course="${esc(c.id)}"><span class="gi-avatar">${esc(initials(c.name))}</span>
+  <span class="su-id"><b>${name}</b><small>${c.id === home ? 'Your home course' : esc(c.location ?? '')}</small>${badge}</span>${chevron}</button>`;
 
 // ── Pure parts, tested in tests/formats.test.mjs ─────────────────
 
@@ -151,7 +155,7 @@ const STEPS = {
 // app: { setup, courses(), friends(), profile(), user(), exactHandicap(p, teeIdx), holeRange(holes),
 //        fmtIndex(n), parseIndex(text), showScreen(id), goHome(), save(), clear(), draft(),
 //        saveGuest(name, index), inviteFriend(onAdded), addCourse(onSaved), nameMatches(name, q),
-//        lastTee(course), start(plan), provisional(course), badge, checkFirst(course, use), requestCourse() }
+//        lastTee(course), start(plan), provisional(course), badge, checkFirst(course, use), requestCourse(), courseList }
 export function createSetup(app) {
   const { setup } = app;
   const $ = id => document.getElementById(id);
@@ -621,13 +625,10 @@ export function createSetup(app) {
   }
   function coursePage() {
     const home = app.profile()?.home_course_id;
-    const courses = [...app.courses()].sort((a, b) => (b.id === home) - (a.id === home) || String(a.name).localeCompare(String(b.name)));
     return {
       title: 'Choose a course',
       back: () => { if (course()) { coursePick = false; render(); } else back(orderStep() ?? 'players')(); },
-      body: `<label class="su-field"><input id="cp-q" type="search" placeholder="Search courses" autocomplete="off" value="${esc(courseQ)}" aria-label="Search courses"></label>
-        <div class="su-card" id="cp-list">${courses.map(c => `<button type="button" class="su-row" data-c="${esc(c.id)}"><span class="gi-avatar">${esc(initials(c.name))}</span>
-          <span class="su-id"><b>${esc(c.name)}</b><small>${c.id === home ? 'Your home course' : esc(c.location ?? '')}</small>${prov(c)}</span>${chevron}</button>`).join('')}</div>
+      body: `<div id="cp-list"></div>
         <button type="button" class="su-add" data-new>Add a course</button>
         <button type="button" class="tn-link" data-ask>Can’t find it? Request a course</button>`,
       wire: el => {
@@ -637,13 +638,12 @@ export function createSetup(app) {
           setup.players.forEach(p => { p.teeIdx = null; });
           render();
         };
-        on(el, '[data-c]', b => app.checkFirst(courses.find(c => c.id === b.dataset.c), () => choose(b.dataset.c)));
+        app.courseList(el.querySelector('#cp-list'), {
+          courses: app.courses, q: courseQ, onQ: q => { courseQ = q; }, row: (c, name) => courseRow(c, name, home, prov(c)),
+          pick: c => app.checkFirst(c, () => choose(c.id)),
+        });
         on(el, '[data-ask]', () => app.requestCourse());
         on(el, '[data-new]', () => app.addCourse(choose));
-        const q = el.querySelector('#cp-q'), rows = el.querySelectorAll('#cp-list .su-row');
-        const filter = () => rows.forEach((r, i) => { r.style.display = `${courses[i].name} ${courses[i].location ?? ''}`.toLowerCase().includes(courseQ.trim().toLowerCase()) ? '' : 'none'; });
-        q.addEventListener('input', () => { courseQ = q.value; filter(); });
-        filter();
       },
     };
   }

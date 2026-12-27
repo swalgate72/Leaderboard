@@ -343,6 +343,8 @@
   "location": "Village",
   "town": "Town",
   "country": "England",
+  "latitude": 51.3712,
+  "longitude": -0.8183,
   "tees": [
     {
       "name": "White (Men)",
@@ -360,6 +362,7 @@
             <tr><th>Key</th><th>Needed?</th><th>Value</th></tr>
             <tr><td>name</td><td>Yes</td><td>The course’s name</td></tr>
             <tr><td>location, town, country</td><td>No</td><td>Text</td></tr>
+            <tr><td>latitude, longitude</td><td>No</td><td>Where the clubhouse is, in decimal degrees, for sorting by nearest. Both or neither. Latitude -90 to 90, longitude -180 to 180 (minus is west)</td></tr>
             <tr><td>tees</td><td>Yes</td><td>1 to 16 tees, longest first. Every tee has the same number of holes</td></tr>
             <tr><td>tees[].name</td><td>Yes</td><td>Each different. Men’s and women’s ratings are two tees: “Red (Men)” and “Red (Women)”</td></tr>
             <tr><td>tees[].par</td><td>Yes</td><td>18 numbers in hole order, or 9. Each 3 to 6</td></tr>
@@ -382,6 +385,8 @@
         </div>
       </div>
     </div>
+
+    <div id="positions" class="admin-only" style="display:none;"></div>
 
     <div id="load-msg" style="text-align:center;padding:2rem;color:var(--muted);">
       <span class="spinner"></span> Loading courses…
@@ -480,6 +485,7 @@
       <button class="btn btn-cancel" onclick="cancelEdits()">Cancel</button>
     </div>
 
+    <div id="detail-position"></div>
     <div class="tees-wrap" id="detail-tees"></div>
     <div class="hole-table-wrap" id="detail-table"></div>
 
@@ -527,10 +533,86 @@ function toggleSubmitPanel() {
 
 // The mistakes that would stop the app playing a card, in words
 const TEE_KEY_SLIPS = { slope: 'slopeRating', sr: 'slopeRating', slope_rating: 'slopeRating', rating: 'courseRating', cr: 'courseRating', course_rating: 'courseRating', strokeIndex: 'si', stroke_index: 'si', yardage: 'yards', yardages: 'yards', colour: 'color' };
+// Where a course is: decimal degrees, both or neither
+function positionProblems(c) {
+  const out = [], a = c?.latitude ?? null, b = c?.longitude ?? null, ok = (v, most) => typeof v === 'number' && Math.abs(v) <= most;
+  for (const [k, right] of [['lat', 'latitude'], ['lng', 'longitude'], ['lon', 'longitude'], ['long', 'longitude']]) if (c?.[k] !== undefined && c[right] === undefined) out.push(`use ${right}, not ${k}`);
+  if (a === null && b === null) return out;
+  if (!ok(a, 90)) out.push('latitude must be a number from -90 to 90, with longitude');
+  if (!ok(b, 180)) out.push('longitude must be a number from -180 to 180, with latitude');
+  return out;
+}
+const hasPosition = c => c?.latitude != null && c?.longitude != null;
+const positionText = c => (hasPosition(c) ? `${c.latitude}, ${c.longitude}` : 'none');
+const mapLink = c => `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.latitude},${c.longitude}`)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue);">See it on the map</a>`;
+
+function renderPosition(c) {
+  const el = document.getElementById('detail-position'), old = _approvedVersion;
+  if (_editMode) {
+    el.innerHTML = `<div class="tee-card" style="margin-bottom:1rem;"><div class="edit-section"><div class="rating-row">
+        <label>Latitude<input type="text" id="pos-lat" value="${esc(c.latitude ?? '')}" placeholder="e.g. 51.3712" autocomplete="off"></label>
+        <label>Longitude<input type="text" id="pos-lng" value="${esc(c.longitude ?? '')}" placeholder="e.g. -0.8183" autocomplete="off"></label></div>
+        <div class="tee-stats">The clubhouse, for sorting by nearest. You can paste both into the first box as copied from a map.</div></div></div>`;
+    const lat = document.getElementById('pos-lat'), lng = document.getElementById('pos-lng');
+    lat.addEventListener('input', () => { const m = lat.value.match(/^\s*\(?(-?[\d.]+)\s*,\s*(-?[\d.]+)\)?\s*$/); if (m) { lat.value = m[1]; lng.value = m[2]; } });
+    return;
+  }
+  const was = _isPending && old && positionText(old) !== positionText(c) ? ` <span class="was">was ${esc(positionText(old))}</span>` : '';
+  el.innerHTML = `<p style="font-size:0.86rem;margin-bottom:1rem;">Position: <strong>${hasPosition(c) ? esc(positionText(c)) : 'not set, so it is listed last under Nearest'}</strong>${was}${hasPosition(c) ? ` · ${mapLink(c)}` : ''}</p>`;
+}
+
+// Checked positions for the courses that were in the library before positions existed (27 December 2026)
+const KNOWN_POSITIONS = {
+  c_c23eahbz: [51.541, -0.921],   // Badgemore Park
+  c_dwvnb6ug: [51.407, -0.8748],   // Bearwood Lakes
+  c_hunh3qve: [51.4437, -0.8124],   // Billingbear Park, Old Course
+  c_xwpvp3gf: [51.4656, -0.7479],   // Bird Hills
+  c_uvpe6z4y: [51.5827, -0.515],   // Denham
+  c_5s6hf9hh: [51.4259, -1.3451],   // Donnington Grove
+  c_xpaqxr5m: [51.3922, -0.7855],   // Downshire
+  c_229n5fdy: [51.3712, -0.8183],   // East Berkshire
+  c_s5xb2xhe: [51.5288, -1.1608],   // Goring & Streatley
+  c_szecsbsj: [51.6773, -0.4365],   // The Grove
+  c_nhubfahx: [51.5212, -0.9045],   // Henley
+  c_ka74mt3d: [37.6048, -0.7981],   // La Manga Club, North
+  c_24h7b8pf: [37.6048, -0.7981],   // La Manga Club, South
+  c_f4kqdtt3: [37.6005, -0.8204],   // La Manga Club, West
+  c_7d3z9ftf: [51.5723, -4.093],   // Pennard
+  c_9a6d99x7: [51.3211, -0.7002],   // Pine Ridge
+  c_9smnhh6x: [51.4917, -3.7263],   // Royal Porthcawl
+  c_tbpddv5d: [51.3858, -0.8496],   // Sand Martins
+  c_hw8dteds: [51.3125, -1.0166],   // Sherfield Oaks, Waterloo
+  c_n32kr87p: [51.3125, -1.0166],   // Sherfield Oaks, Wellington
+  c_p2y67uej: [54.9694, -1.3952],   // South Shields
+  c_693eua7c: [51.3887, -0.6313],   // Sunningdale, Old Course
+  c_2ksxbmbx: [51.4414, -1.0795],   // Theale
+  c_vgwbjb8a: [51.3662, -0.6833],   // Windlesham
+};
+function renderPositions() {
+  const el = document.getElementById('positions'), todo = allApproved.filter(c => !hasPosition(c) && KNOWN_POSITIONS[c.id]);
+  el.style.display = todo.length && !isAssistant() ? '' : 'none';
+  el.innerHTML = `<details class="tee-card" style="margin-bottom:1.25rem;"><summary style="cursor:pointer;font-weight:700;">${todo.length} ${todo.length === 1 ? 'course has' : 'courses have'} no position yet</summary>
+      <p style="font-size:0.86rem;margin:0.6rem 0;">Players can sort courses by nearest once these are added. Nothing else on a course changes.</p>
+      ${todo.map(c => { const [latitude, longitude] = KNOWN_POSITIONS[c.id], p = { latitude, longitude }; return `<div style="font-size:0.86rem;padding:0.25rem 0;">${esc(c.name)}: ${positionText(p)} · ${mapLink(p)}</div>`; }).join('')}</details>
+    <button class="btn btn-primary" id="positions-add" style="margin-bottom:1.25rem;">Add ${todo.length === 1 ? 'this position' : `these ${todo.length} positions`}</button> <span id="positions-msg" role="status"></span>`;
+  document.getElementById('positions-add').onclick = async e => {
+    e.target.disabled = true;
+    try {
+      const { added } = await adminData('/courses/positions', 'POST', { positions: todo.map(c => ({ id: c.id, latitude: KNOWN_POSITIONS[c.id][0], longitude: KNOWN_POSITIONS[c.id][1] })) });
+      for (const c of allApproved) if (added.includes(c.id)) [c.latitude, c.longitude] = KNOWN_POSITIONS[c.id];
+      renderPositions();
+    } catch (err) {
+      e.target.disabled = false;
+      document.getElementById('positions-msg').textContent = err.code === 'not_found' ? 'The server needs its update first.' : err.message;
+    }
+  };
+}
+
 function cardProblems(c) {
   const out = [], tees = Array.isArray(c?.tees) ? c.tees : [], names = new Set();
   if (typeof c?.name !== 'string' || !c.name.trim()) out.push('name is missing');
   if (!tees.length) out.push('tees must be a list with at least one tee');
+  out.push(...positionProblems(c));
   const holes = tees[0]?.par?.length;
   tees.forEach((t, i) => {
     const at = `tee ${i + 1}${t?.name ? ` (${t.name})` : ''}: `, list = (a, ok) => Array.isArray(a) && a.length === holes && a.every(ok);
@@ -993,6 +1075,7 @@ async function loadCourses() {
     allPending  = (pData.courses ?? []).sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
 
     renderList(document.getElementById('search').value);
+    renderPositions();
     $('load-error').style.display = 'none';
     await Promise.all([loadRequests(), isAssistant() ? null : loadTourns()]);
     if (location.hash === '#requests' && !loadCourses.jumped) {
@@ -1136,6 +1219,7 @@ function showDetail() {
   document.getElementById('diff-text').textContent = _request ? `Amber shows what changed from version ${c.previous?.version}.` : 'Cells highlighted in amber have changed from the current approved version.';
   document.getElementById('diff-notice').style.display     = (isPending && _approvedVersion) ? '' : 'none';
 
+  renderPosition(_currentCourse);
   renderTeeCards(_currentCourse.tees ?? []);
   renderHoleTable(_currentCourse, _approvedVersion);
 }
@@ -1443,6 +1527,7 @@ function enterEditMode() {
   document.getElementById('btn-delete').style.display        = 'none';
   document.getElementById('edit-bar').style.display = '';
   document.getElementById('approve-bar').style.display = 'none';
+  renderPosition(_currentCourse);
   renderTeeCards(_currentCourse.tees ?? []);
   renderHoleTable(_currentCourse, null);
 }
@@ -1453,6 +1538,7 @@ function cancelEdits() {
   document.getElementById('approve-bar').style.display       = _isPending ? '' : 'none';
   document.getElementById('btn-edit-approved').style.display = _isPending ? 'none' : '';
   document.getElementById('btn-delete').style.display        = _request ? 'none' : '';
+  renderPosition(_currentCourse);
   renderTeeCards(_currentCourse.tees ?? []);
   renderHoleTable(_currentCourse, _approvedVersion);
 }
@@ -1486,8 +1572,11 @@ async function saveEdits() {
     tees[ti][row][hole] = num;
   });
 
-  // Build updated course
-  const updated = { ..._currentCourse, tees };
+  // Build updated course. Empty boxes take the position off
+  const degrees = id => { const v = document.getElementById(id).value.trim(); return v === '' ? null : Number(v); };
+  const updated = { ..._currentCourse, latitude: degrees('pos-lat'), longitude: degrees('pos-lng'), tees };
+  const wrong = positionProblems(updated);
+  if (wrong.length) { alert('Not saved. ' + wrong.join('. ') + '.'); return; }
 
   const saveBtn = document.querySelector('#edit-bar .btn-save');
   saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
@@ -1495,8 +1584,8 @@ async function saveEdits() {
   // A provisional course: a new version, and the player is asked to check it again
   if (_request) {
     try {
-      const { name, location, town, country } = updated;
-      await requestApi(`/${_request.id}/course`, 'POST', { course: { name, location, town, country, tees } });
+      const { name, location, town, country, latitude, longitude } = updated;
+      await requestApi(`/${_request.id}/course`, 'POST', { course: { name, location, town, country, latitude, longitude, tees } });
       _editMode = false;
       await openProvisional(_request.id);
       loadRequests();
@@ -1526,7 +1615,8 @@ async function saveEdits() {
     document.getElementById('approve-bar').style.display = _isPending ? '' : 'none';
     document.getElementById('btn-edit-approved').style.display = _isPending ? 'none' : '';
     document.getElementById('btn-delete').style.display        = '';
-    renderTeeCards(_currentCourse.tees ?? []);
+    renderPosition(_currentCourse);
+  renderTeeCards(_currentCourse.tees ?? []);
     renderHoleTable(_currentCourse, _approvedVersion);
     saveBtn.disabled = false; saveBtn.textContent = '💾 Save Changes';
   } else {

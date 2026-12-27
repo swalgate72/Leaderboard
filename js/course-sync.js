@@ -17,11 +17,17 @@ const BUILT_IN = {
   'Windlesham Golf Club': 'c_vgwbjb8a', 'Billingbear Park — Old Course': 'c_hunh3qve', 'Downshire Golf Course': 'c_xpaqxr5m',
 };
 const GAME_COPY_DAYS = 30;
-const MINE = ' (my version)';
+export const MINE = ' (my version)';
 
 const same  = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const num   = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+/** A course's { latitude, longitude }, or null when it has none that can be used. */
+export function coordsOf(c) {
+  const latitude = num(c?.latitude), longitude = num(c?.longitude);
+  return latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ? null : { latitude, longitude };
+}
 
 /** A tee as the app stores it, or null when its card can't be played from. */
 export function cleanTee(t) {
@@ -39,7 +45,7 @@ export function cleanCourse(c) {
   const tees = (Array.isArray(c?.tees) ? c.tees : []).map(cleanTee).filter(Boolean);
   if (!c?.id || !c.name || !tees.length) return null;
   const where = [c.location, c.town, c.country].map(v => String(v ?? '').trim()).filter(Boolean);
-  return { sharedId: String(c.id), name: String(c.name).trim(), location: where.filter((v, i) => where.indexOf(v) === i).join(', ') || null, town: null, country: null, tees, version: c.version ?? 1 };
+  return { sharedId: String(c.id), name: String(c.name).trim(), location: where.filter((v, i) => where.indexOf(v) === i).join(', ') || null, town: null, country: null, ...coordsOf(c), tees, version: c.version ?? 1 };
 }
 
 const card = tees => (tees ?? []).map(t => [t.name, t.par, t.si, num(t.courseRating), num(t.slopeRating), (t.yards ?? []).some(y => num(y) != null) ? t.yards.map(num) : 0]);

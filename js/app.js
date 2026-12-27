@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261227i';
+window.APP_BUILD = '20261227j';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,11 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261227i';
+} from '../provider.js?v=20261227j';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227i';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227i';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227j';
+import { courseList } from './course-list.js?v=20261227j';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227j';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,14 +73,14 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261227i';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227i';
-import { packRound, slimState } from './round-link.js?v=20261227i';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227i';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261227i';
-import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261227i';
-import { scanQr } from './scan.js?v=20261227i';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227i';
+} from '../scoring.js?v=20261227j';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227j';
+import { packRound, slimState } from './round-link.js?v=20261227j';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227j';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261227j';
+import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261227j';
+import { scanQr } from './scan.js?v=20261227j';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227j';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -88,12 +89,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261227i';
+} from './cloud.js?v=20261227j';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261227i';
+} from './cloud-backup.js?v=20261227j';
 
 
 // ================================================================
@@ -4270,6 +4271,33 @@ function _hcpcRenderFriends() {
   }).join('');
 }
 
+// ── Choosing a course from a drop-down ───────────────────────────
+// The drop-down still holds the answer. Tapping it opens the same list as setup, with its sort and search.
+// data-none is the row that picks no course, on the drop-downs where that is an answer.
+function _openCoursePick(wrap) {
+  const sel = wrap.querySelector('select'), modal = document.getElementById('modal-course-pick');
+  if (!sel || sel.disabled) return;
+  const none = document.getElementById('course-pick-none');
+  const choose = id => {
+    modal.classList.remove('open');
+    if (sel.value !== id) { sel.value = id; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    wrap.focus();
+  };
+  none.hidden = !wrap.dataset.none;
+  none.textContent = wrap.dataset.none ?? '';
+  none.onclick = () => choose('');
+  courseList(document.getElementById('course-pick-list'), {
+    courses: () => allCourses, pick: c => choose(c.id),
+    row: (c, name) => courseRow(c, name, currentProfile?.home_course_id, _isProv(c) ? badgeHtml : ''),
+  });
+  modal.classList.add('open');
+}
+document.addEventListener('click', e => { const w = e.target.closest?.('.course-pick'); if (w) _openCoursePick(w); });
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('course-pick')) { e.preventDefault(); _openCoursePick(e.target); }
+});
+document.getElementById('course-pick-close')?.addEventListener('click', () => document.getElementById('modal-course-pick').classList.remove('open'));
+
 document.getElementById('hcpc-back')?.addEventListener('click', () => showHome());
 document.getElementById('hcpc-course')?.addEventListener('change', e => _hcpcSelectCourse(e.target.value));
 document.getElementById('hcpc-tee')?.addEventListener('change', e => {
@@ -4404,7 +4432,7 @@ const setupFlow = createSetup({
   inviteFriend: onAdded => { _onFriendAdded = onAdded; openFriendInviteModal(); },
   addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
   start: plan => teeOff(plan),
-  provisional: c => _isProv(c), badge: badgeHtml, checkFirst: _checkFirst, requestCourse: () => openCourseRequest(),
+  provisional: c => _isProv(c), badge: badgeHtml, checkFirst: _checkFirst, requestCourse: () => openCourseRequest(), courseList,
 });
 
 // ================================================================
@@ -4417,7 +4445,7 @@ const tourneyFlow = createTournaments({
   lastTee: _lastTee, saveGuest: _keepGuest,
   fmtIndex: _hcpcFmtIndex, parseIndex: _hcpcParseIndex, nameMatches: _friendNameMatches,
   addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
-  provisional: c => _isProv(c), badge: badgeHtml, checkFirst: _checkFirst, requestCourse: () => openCourseRequest(),
+  provisional: c => _isProv(c), badge: badgeHtml, checkFirst: _checkFirst, requestCourse: () => openCourseRequest(), courseList,
   showScreen, goHome: () => showHome(), homeOn: () => document.getElementById('screen-home').classList.contains('active'),
   showNav: on => { document.getElementById('bottom-nav').style.display = on ? 'flex' : 'none'; if (on) setActiveBottomNav(null); },
   sheet: setupFlow.sheet, closeSheet: setupFlow.closeSheet,
@@ -7543,11 +7571,11 @@ function buildSetupReview() {
   const noCourseHtml = !course ? `
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;">
       <span style="color:var(--muted2);">Course</span>
-      <select id="review-course-picker" style="font-size:0.9rem;padding:0.3rem 0.5rem;border-radius:6px;
+      <div class="course-pick" role="button" tabindex="0" aria-label="Choose a course"><select tabindex="-1" id="review-course-picker" style="font-size:0.9rem;padding:0.3rem 0.5rem;border-radius:6px;
         border:1px solid var(--border);background:var(--surface2);color:var(--text);">
         <option value="">— select course —</option>
         ${(allCourses ?? []).map(c => `<option value="${_esc(c.id)}">${_esc(c.name)}</option>`).join('')}
-      </select>
+      </select></div>
     </div>` : '';
 
   let html = `
@@ -15708,22 +15736,20 @@ document.getElementById('prof-add-tee-btn')?.addEventListener('click', () => {
 // All Courses button
 document.getElementById('prof-all-courses-btn')?.addEventListener('click', () => _openMyCourses());
 function _openMyCourses() {
-  _renderMyCourses();
+  _renderMyCourses({ fresh: true });
   document.getElementById('modal-all-courses')?.classList.add('open');
   _syncCourses({ force: true });   // someone waiting for a requested course looks here
 }
-// Provisional courses first, then the player's own, then the library's
-function _renderMyCourses() {
-  const modal   = document.getElementById('modal-all-courses');
-  const listEl  = document.getElementById('all-courses-list');
-  if (!modal || !listEl) return;
-  const rank = c => (c.provisional ? 0 : c.catalogue ? 2 : 1);
-  const rows = [...allCourses].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
-  const btn  = (cls, c, label, extra = '') => `<button type="button" class="btn btn-ghost ${cls}" data-id="${_esc(c.id)}" style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;${extra}">${label}</button>`;
-  listEl.innerHTML = !rows.length ? `<div style="padding:1.5rem;text-align:center;color:var(--muted);">No saved courses yet.</div>` : rows.map(c => `
+let _myCourses = null;
+function _renderMyCourses({ fresh = false } = {}) {
+  const el = document.getElementById('all-courses-list');
+  if (!el) return;
+  if (_myCourses && !fresh) return _myCourses.draw();
+  const btn = (cls, c, label, extra = '') => `<button type="button" class="btn btn-ghost ${cls}" data-id="${_esc(c.id)}" style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;${extra}">${label}</button>`;
+  _myCourses = courseList(el, { courses: () => allCourses, card: 'cl-cards', wire: _wireMyCourses, row: (c, name) => `
       <div style="padding:0.65rem 0.75rem;background:var(--surface);
                   border:1px solid var(--border);border-radius:10px;">
-        <div style="font-family:var(--font-ui);font-weight:700;font-size:1rem;overflow-wrap:anywhere;">${_esc(c.name)}</div>
+        <div style="font-family:var(--font-ui);font-weight:700;font-size:1rem;overflow-wrap:anywhere;">${name}</div>
         ${c.provisional ? badgeHtml : ''}
         <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${_esc(c.tees?.map(t => t.name).join(' · ') ?? '')}</div>
         <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.5rem;">
@@ -15731,8 +15757,10 @@ function _renderMyCourses() {
           ${btn('ac-edit', c, c.catalogue || c.provisional ? 'Make my own version' : 'Edit')}
           ${c.catalogue || (c.provisional && c.mine) ? '' : btn('ac-delete', c, 'Delete', 'color:var(--red);')}
         </div>
-      </div>`).join('');
-
+      </div>` });
+}
+function _wireMyCourses(listEl) {
+  const modal = document.getElementById('modal-all-courses');
   listEl.querySelectorAll('.ac-check').forEach(btn => btn.addEventListener('click', () => openCourseCheck(allCourses.find(c => c.id === btn.dataset.id))));
 
   listEl.querySelectorAll('.ac-edit').forEach(btn => {
@@ -17516,7 +17544,8 @@ function _promptShareToLibrary(courseId) {
 }
 
 // ── Courses in step with the course library (Course Admin) ───────
-const COURSE_REV_KEY = 'lb-course-rev';
+const COURSE_REV_KEY = 'lb-course-rev-2';   // renamed when positions were added, so every phone fetches the library once more
+try { localStorage.removeItem('lb-course-rev'); } catch {}
 const _catalogueMark = () => allCourses.filter(c => c.catalogue).map(c => `${c.sharedId}.${c.version}`).sort().join();
 let _coursesAt = 0, _coursesBusy = null;
 // While a requested course is on its way (three hours at most), look for it every minute instead of every ten
@@ -17739,18 +17768,15 @@ async function _searchLibrary(q) {
 function _renderExploreResults(courses) {
   const list = document.getElementById('explore-results-list');
   if (!list) return;
-  if (!courses.length) { list.innerHTML = ''; return; }
 
-  const localSharedIds = new Set(allCourses.map(c => c.sharedId).filter(Boolean));
-
-  list.innerHTML = courses.map(c => {
-    const added    = localSharedIds.has(c.id);
+  courseList(list, { courses: () => courses, search: false, none: '', card: 'cl-cards', wire: el => _wireExplore(el, courses), row: (c, name) => {
+    const added    = allCourses.some(x => x.sharedId === c.id);
     const teeNames = (c.tees ?? []).map(t => t.name).join(' · ');
     const location = [c.location, c.town, c.country].filter(Boolean).join(', ');
     return `<div style="padding:0.65rem 0.75rem;background:var(--surface);
                         border:1px solid var(--border);border-radius:10px;">
       <div style="font-family:var(--font-ui);font-weight:700;font-size:1rem;
-                  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(c.name)}</div>
+                  overflow-wrap:anywhere;">${name}</div>
       ${location ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${_esc(location)}</div>` : ''}
       ${teeNames ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:1px;">${_esc(teeNames)}</div>` : ''}
       <div style="display:flex;gap:0.5rem;margin-top:0.5rem;">
@@ -17766,8 +17792,10 @@ function _renderExploreResults(courses) {
         </button>
       </div>
     </div>`;
-  }).join('');
+  } });
+}
 
+function _wireExplore(list, courses) {
   list.querySelectorAll('.explore-add-btn:not([disabled])').forEach(btn => {
     btn.addEventListener('click', async () => {
       const sid    = btn.dataset.sid;
@@ -17778,6 +17806,7 @@ function _renderExploreResults(courses) {
         await courseSave({
           name: course.name, location: course.location,
           town: course.town ?? null, country: course.country ?? null,
+          latitude: course.latitude, longitude: course.longitude,
           tees: course.tees, isDefault: false,
           createdBy: currentUser?.id,
           sharedId: course.id, version: course.version ?? 1,
@@ -17951,7 +17980,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261227i';
+const APP_BUILD = '20261227j';
 
 // An installed app can stay open for days, so it looks again when it comes back to the front or
 // returns to Home. Never while scoring, and not again once the message has been closed.
@@ -19004,9 +19033,9 @@ function _wizBuildCourseStep() {
     listEl.innerHTML = `
       <div style="display:flex;align-items:center;gap:0.75rem;">
         <div style="font-size:0.85rem;font-weight:700;white-space:nowrap;">Round 1</div>
-        <select id="tourn-course-r1" style="flex:1;font-size:0.95rem;">
+        <div class="course-pick" role="button" tabindex="0" aria-label="Choose a course" style="flex:1;"><select tabindex="-1" id="tourn-course-r1" style="font-size:0.95rem;">
           ${(allCourses ?? []).map(c => `<option value="${_esc(c.id)}">${_esc(c.name)}</option>`).join('')}
-        </select>
+        </select></div>
       </div>
       <div style="display:flex;align-items:center;gap:0.75rem;">
         <div style="font-size:0.85rem;font-weight:700;white-space:nowrap;">Tees</div>
