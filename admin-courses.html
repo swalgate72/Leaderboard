@@ -1482,7 +1482,7 @@ async function saveEdits() {
     const hole = parseInt(inp.dataset.hole);
     const raw  = inp.value.trim();
     const num  = raw === '' ? null : Number(raw);
-    if (!tees[ti][row]) tees[ti][row] = Array(18).fill(null);
+    if (!Array.isArray(tees[ti][row])) tees[ti][row] = Array(holeCountFor(_currentCourse)).fill(null);   // an old card may hold one total
     tees[ti][row][hole] = num;
   });
 
