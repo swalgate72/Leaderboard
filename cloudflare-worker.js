@@ -1212,6 +1212,9 @@ async function handleRosterAddPlayer(code, request, env) {
 //   t2:<CODE>:claim:<round>:<group>  which phone is scoring a group
 //   t2:<CODE>:card:<round>:<group>   that group's scores
 //   t2:<CODE>:closed:<round>       every card, frozen when the round was closed
+//   t2:<CODE>:pick:<round>:<team>:<turn>   Ryder Cup: a captain's pairings, in order of play. Never sent to
+//                                  anyone but that captain. Once both teams are in, the round's groups are made
+//                                  from them. Unlocking raises the turn, so an old pick can't come back.
 // The order, countback and handicap changes are worked out in the app (js/standings.js).
 // The organiser's secret and each scorer's id are stored only as SHA-256.
 
@@ -1249,6 +1252,50 @@ function t2players(list) {
   return out;
 }
 
+// ── Ryder Cup ─────────────────────────────────────────────────────
+// t.cup = { teams: { blue, red }, out: [ids withdrawn], hashes: { blue, red } }. A match is a group whose
+// players are Blue's first, then Red's. js/cup.js has the same sums for the app.
+const T2_CUP_GAMES = { singles: 1, betterball: 2, foursomes: 2, greensomes: 2, scramble: 2, shamble: 2 };
+const T2_TEAMS = ['blue', 'red'];
+
+function t2cup(c) {
+  const seen = new Set(), teams = {};
+  for (const k of T2_TEAMS) {
+    const x = c?.teams?.[k], players = x?.players;
+    if (!x || !Array.isArray(players) || players.length > T2_MAX_PEOPLE) return null;
+    for (const id of players) { if (!T2_ID.test(id) || seen.has(id)) return null; seen.add(id); }
+    const name = t2text(x.name, 24);
+    if (!name || !/^[0-9a-f]{64}$/.test(c.hashes?.[k] ?? '')) return null;
+    const cap = x.captain ? { id: T2_ID.test(x.captain.id ?? '') ? x.captain.id : null, name: t2text(x.captain.name, 40) } : null;
+    teams[k] = { name, short: t2text(x.short, 4).toUpperCase() || name.slice(0, 3).toUpperCase(), players, captain: cap?.name ? cap : null, turn: Math.max(0, parseInt(x.turn, 10) || 0) };
+  }
+  return { teams, out: (Array.isArray(c.out) ? c.out : []).filter(id => T2_ID.test(id)).slice(0, T2_MAX_PEOPLE), hashes: { blue: c.hashes.blue, red: c.hashes.red } };
+}
+const t2team = (t, k) => t.cup.teams[k].players.filter(id => !t.cup.out.includes(id));
+const t2need = (t, r) => { const size = T2_CUP_GAMES[r.game]; return size * Math.floor(Math.min(...T2_TEAMS.map(k => t2team(t, k).length)) / size); };
+const t2pickKey = (code, r, team, turn = r.turns?.[team] ?? 0) => `${code}:pick:${r.n}:${team}:${turn}`;
+// Whether these players can be this team's pairings: the right number, all in the team, nobody twice
+const t2pickOk = (t, r, team, ids) => { const own = new Set(t2team(t, team)); return Array.isArray(ids) && ids.length > 0 && ids.length === t2need(t, r) && new Set(ids).size === ids.length && ids.every(id => own.has(id)); };
+
+// Picks that still count: the team or the format may have changed since they were sent
+const t2held = (t, r, team, p) => !!p && p.game === r.game && t2pickOk(t, r, team, p.ids);
+
+// Fill in the matches of any round both captains have picked, and note who is in for the rest
+async function t2reveal(env, code, t) {
+  if (!t?.cup) return t;
+  const picks = {};
+  const rounds = await Promise.all(t.rounds.map(async r => {
+    if (r.status === 'closed' || r.groups.length) return r;
+    const [blue, red] = (await Promise.all(T2_TEAMS.map(k => t2get(env, t2pickKey(code, r, k))))).map((p, i) => (t2held(t, r, T2_TEAMS[i], p) ? p.ids : null));
+    if (!blue || !red) { picks[r.n] = { blue: !!blue, red: !!red }; return r; }
+    const size = T2_CUP_GAMES[r.game], groups = [];
+    for (let i = 0; i < blue.length; i += size) groups.push({ id: `g${i / size + 1}`, time: '', players: [...blue.slice(i, i + size), ...red.slice(i, i + size)] });
+    return { ...r, groups };
+  }));
+  return { ...t, rounds, picks };
+}
+const t2captain = async (t, key) => { const h = key && t.cup ? await sha256Hex(t2text(key, 80)) : null; return h ? T2_TEAMS.find(k => t.cup.hashes[k] === h) ?? null : null; };
+
 function t2rounds(list) {
   if (!Array.isArray(list) || !list.length || list.length > T2_MAX_ROUNDS) return null;
   const out = [];
@@ -1267,7 +1314,9 @@ function t2rounds(list) {
       holes: ['front9', 'back9'].includes(r.holes) ? r.holes : 18, date: /^\d{4}-\d\d-\d\d$/.test(r.date ?? '') ? r.date : null,
       course: c && tee ? { id: t2text(c.id, 80), name: t2text(c.name, 80), ...(c.sharedId ? { sharedId: t2text(c.sharedId, 40) } : {}), ...(c.version ? { version: parseInt(c.version, 10) || 1 } : {}), ...(c.provisional ? { provisional: true } : {}),
         tee: { name: t2text(tee.name, 40), par: nums(tee.par), si: nums(tee.si), ...(Array.isArray(tee.yards) ? { yards: nums(tee.yards) } : {}), courseRating: Number(tee.courseRating) || null, slopeRating: Number(tee.slopeRating) || null } } : null,
-      groups: groups.map(g => ({ id: g.id, time: /^\d\d:\d\d$/.test(g.time ?? '') ? g.time : '', players: g.players })),
+      groups: groups.map(g => ({ id: g.id, time: /^\d\d:\d\d$/.test(g.time ?? '') ? g.time : '', players: g.players,
+        ...(['blue', 'red', 'half'].includes(g.award?.to) ? { award: { to: g.award.to, note: t2text(g.award.note, 80) } } : {}) })),
+      ...(T2_CUP_GAMES[r.game] ? { game: r.game, turns: Object.fromEntries(T2_TEAMS.map(k => [k, Math.max(0, parseInt(r.turns?.[k], 10) || 0)])) } : {}),
       ...(r.closedAt ? { closedAt: Number(r.closedAt) || 0 } : {}),
     });
   }
@@ -1298,6 +1347,7 @@ function t2fields(b) {
   if ('organiser' in b) out.organiser = t2text(b.organiser, 40);
   if ('settings' in b) { out.settings = t2settings(b.settings); if (!out.settings) return null; }
   if ('rounds' in b) { out.rounds = t2rounds(b.rounds); if (!out.rounds) return null; }
+  if ('cup' in b) { out.cup = t2cup(b.cup); if (!out.cup) return null; }
   if ('status' in b) out.status = b.status === 'finished' ? 'finished' : 'open';
   return out;
 }
@@ -1316,7 +1366,8 @@ const t2frozen = (t, r) => r.status === 'closed' && (t.settings.lock === 'closed
 
 // Everything a phone needs to draw the tournament, in one answer
 async function t2live(env, code, t) {
-  const { organiserHash: _o, ...safe } = t;
+  const { organiserHash: _o, picks, ...safe } = t;
+  if (safe.cup) { const { hashes: _c, ...cup } = safe.cup; safe.cup = cup; }
   const [saved, joined] = await Promise.all([t2get(env, code + ':players'), t2get(env, code + ':joined')]);
   const players = saved ?? [], known = new Set(players.map(p => p.id)), scores = {}, claims = {};
   const added = Object.entries(joined ?? {}).filter(([id, j]) => j.name && !known.has(id)).map(([id, j]) => ({ id, name: j.name, hcp: j.hcp, adj: j.hcp, from: j.from ?? 1, added: true }));
@@ -1330,7 +1381,7 @@ async function t2live(env, code, t) {
       if (c) claims[r.n][g.id] = { name: c.name, at: c.at };
     }));
   }));
-  return { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, at: Date.now() };
+  return { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now() };
 }
 
 async function handleT2(request, env, method, path) {
@@ -1338,10 +1389,13 @@ async function handleT2(request, env, method, path) {
   const [, , rawCode, what, a, b, extra] = path.split('/');
   if (extra != null) return err('Not found', 404);
 
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true });   // this server knows the Ryder Cup
+
   if (!rawCode) {
     if (method !== 'POST') return err('Not found', 404);
     const body = await t2body(request, T2_MAX_BODY);
     const f = body && t2fields(body), players = body && t2players(body.players ?? []);
+    if (f?.cup && !f.rounds?.every(r => r.game)) return t2fail('invalid', 'Every round needs a format');
     if (!f?.name || !f.settings || !f.rounds || !players) return t2fail('invalid', 'Some tournament details are missing or not valid');
     if (!/^[0-9a-f]{64}$/.test(body.organiserHash ?? '')) return t2fail('invalid', 'organiserHash required');
     let code = null;
@@ -1358,7 +1412,7 @@ async function handleT2(request, env, method, path) {
 
   const code = decodeURIComponent(rawCode).toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code)) return t2fail('not_found', 'That code did not work', 404);
-  const t = await t2get(env, code);
+  const t = await t2reveal(env, code, await t2get(env, code));
   if (!t) return t2fail('not_found', 'That code did not work', 404);
 
   if (!what && method === 'GET') return json(await t2live(env, code, t));
@@ -1367,9 +1421,13 @@ async function handleT2(request, env, method, path) {
   if (what === 'organiser' && method === 'GET') return await isOrganiser(request, t) ? json({ ok: true }) : t2fail('not_organiser', 'This link is not for an organiser of this tournament', 401);
   if (!what && method === 'PUT') {
     if (!await isOrganiser(request, t)) return t2fail('not_organiser', 'Only an organiser can change this', 401);
-    const body = await t2body(request, T2_MAX_BODY), f = body && t2fields(body), players = body?.players ? t2players(body.players) : null;
-    if (!f || (body.players && !players)) return t2fail('invalid', 'Those changes are not valid');
-    const next = { ...t, ...f, updatedAt: Date.now() }, closing = next.rounds.filter(r => r.status === 'closed');
+    const body = await t2body(request, T2_MAX_BODY), players = body?.players ? t2players(body.players) : null;
+    if (t.cup && body?.cup) body.cup.hashes = { ...t.cup.hashes, ...body.cup.hashes };   // never sent out, so not sent back
+    const f = body && t2fields(body);
+    if (!f || (body.players && !players) || (t.cup && f.rounds && !f.rounds.every(r => r.game)) || (!t.cup && f.cup)) return t2fail('invalid', 'Those changes are not valid');
+    // An unlock is never undone by a change made from an older copy
+    if (t.cup && f.rounds) f.rounds.forEach(r => T2_TEAMS.forEach(k => { r.turns[k] = Math.max(r.turns[k], t.rounds[r.n - 1]?.turns?.[k] ?? 0); }));
+    const { picks: _p, ...held } = t, next = { ...held, ...f, updatedAt: Date.now() }, closing = next.rounds.filter(r => r.status === 'closed');
     // Freeze the cards of a round as it closes, and of every closed round when the tournament finishes
     await Promise.all(closing.filter(r => t2frozen(next, r) && !(t.rounds[r.n - 1] && t2frozen(t, t.rounds[r.n - 1])))
       .map(async r => t2put(env, `${code}:closed:${r.n}`, await t2cards(env, code, next, r.n))));
@@ -1385,7 +1443,7 @@ async function handleT2(request, env, method, path) {
     }
     await t2put(env, code, next);
     // Answered from what was just saved: a fresh read could still be the old copy
-    const live = await t2live(env, code, next);
+    const live = await t2live(env, code, await t2reveal(env, code, next));
     if (players) live.players = [...players, ...live.players.filter(p => p.added && !players.some(x => x.id === p.id) && !(body.removed ?? []).includes(p.id))];
     return json(live);
   }
@@ -1413,8 +1471,49 @@ async function handleT2(request, env, method, path) {
     return json({ id });
   }
 
+  // ── Ryder Cup captains ────────────────────────────────────────
+  // The key from a captain's private link: which team it is for, and that team's own picks only
+  if (what === 'captain' && method === 'POST' && t.cup) {
+    const body = await t2body(request, 2000), team = await t2captain(t, body?.key);
+    if (!team) return t2fail('not_captain', 'This captain link no longer works. Ask the organiser for a new one.', 401);
+    const picks = {};
+    await Promise.all(t.rounds.filter(r => r.status !== 'closed').map(async r => { const p = await t2get(env, t2pickKey(code, r, team)); if (t2held(t, r, team, p)) picks[r.n] = { ids: p.ids, turn: r.turns?.[team] ?? 0 }; }));
+    return json({ team, picks });
+  }
+  if (what === 'pick' && t.cup) {
+    const r = t.rounds.find(x => x.n === parseInt(a, 10));
+    if (!r || ![...T2_TEAMS, 'all'].includes(b)) return err('Not found', 404);
+    if (method === 'PUT' && b !== 'all') {
+      const body = await t2body(request, 20000), org = await isOrganiser(request, t);
+      if (!org && await t2captain(t, body?.key) !== b) return t2fail('not_captain', 'Only this team’s captain can pick', 401);
+      if (r.status === 'closed' || t.status === 'finished') return t2fail('closed', `Round ${r.n} is closed`, 409);
+      // A phone that has seen a later unlock than this copy of the tournament knows the right turn
+      const turn = Math.min((r.turns?.[b] ?? 0) + 5, Math.max(r.turns?.[b] ?? 0, parseInt(body?.turn, 10) || 0)), key = t2pickKey(code, r, b, turn), held = await t2get(env, key);
+      if (held?.game === r.game && JSON.stringify(held.ids) === JSON.stringify(body.ids)) return json({ ok: true, turn });
+      if (r.groups.length) return t2fail('revealed', 'The pairings are already out', 409);
+      if (!t2pickOk(t, r, b, body?.ids)) return t2fail('bad_pick', 'The team or the format has changed. Check your picks and send them again.', 409);
+      if (t2held(t, r, b, held)) return t2fail('locked', 'These pairings are already in. The organiser can unlock them.', 409);
+      await t2put(env, key, { ids: body.ids, game: r.game, at: Date.now(), by: org ? 'organiser' : 'captain' });
+      return json({ ok: true, turn });
+    }
+    // Unlock one captain's picks before the reveal, or have both pick again after it
+    if (method === 'DELETE') {
+      if (!await isOrganiser(request, t)) return t2fail('not_organiser', 'Only an organiser can change this', 401);
+      if (r.status === 'closed') return t2fail('closed', `Round ${r.n} is closed`, 409);
+      if (r.groups.length && b !== 'all') return t2fail('revealed', 'The pairings are already out', 409);
+      const begun = await Promise.all(r.groups.flatMap(g => [t2get(env, `${code}:claim:${r.n}:${g.id}`), t2get(env, `${code}:card:${r.n}:${g.id}`)]));
+      if (begun.some(Boolean)) return t2fail('started', 'A match in this round has started, so the pairings can’t change', 409);
+      const { picks: _p, ...kept } = t, up = b === 'all' ? T2_TEAMS : [b];
+      const next = { ...kept, updatedAt: Date.now(), rounds: t.rounds.map(x => (x.n !== r.n ? x : { ...x, groups: [], turns: Object.fromEntries(T2_TEAMS.map(k => [k, (x.turns?.[k] ?? 0) + (up.includes(k) ? 1 : 0)])) })) };
+      await t2put(env, code, next);
+      return json(await t2live(env, code, await t2reveal(env, code, next)));
+    }
+  }
+
   // ── Scoring ───────────────────────────────────────────────────
   const n = parseInt(a, 10), round = t.rounds.find(r => r.n === n), group = round?.groups.find(g => g.id === b);
+  // Storage can take a minute to show both captains' picks everywhere: the phone keeps its scores and tries again
+  if (['claim', 'card'].includes(what) && !group && t.cup && round && !round.groups.length) return t2fail('not_ready', 'The pairings are still arriving. Try again in a minute.', 503);
   if (['claim', 'card'].includes(what) && !group) return t2fail('no_group', 'That group is not in this round any more', 404);
   const claimKey = `${code}:claim:${a}:${b}`, cardKey = `${code}:card:${a}:${b}`;
 

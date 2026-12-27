@@ -9,26 +9,29 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261227c';
-import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261227c';
-import { boardHtml, signed } from './board.js?v=20261227c';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261227d';
+import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261227d';
+import { boardHtml, signed } from './board.js?v=20261227d';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
-  makeGroups, addGroup, roomiest, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261227c';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261227c';
+  makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
+} from './standings.js?v=20261227d';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261227d';
+import { createCup } from './ryder.js?v=20261227d';
+import { RYDER_RULES } from './ryder-setup.js?v=20261227d';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261227d';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
 const read = (k, other) => { try { return JSON.parse(localStorage.getItem(k)) ?? other; } catch { return other; } };
 const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
-// /t/CODE or ?t=CODE, with #org=SECRET on a second organiser's link
+// /t/CODE or ?t=CODE, with #org=SECRET on a second organiser's link, or #cap=KEY on a Ryder Cup captain's
 export function tournamentFromLocation(loc = window.location) {
   const raw = loc.pathname.match(/^\/t\/([A-Za-z0-9]{6})\/?$/)?.[1] ?? new URLSearchParams(loc.search).get('t');
   const code = String(raw ?? '').toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code)) return null;
-  return { code, secret: loc.hash.match(/org=([A-Za-z0-9]{8,64})/)?.[1] ?? null };
+  return { code, secret: loc.hash.match(/org=([A-Za-z0-9]{8,64})/)?.[1] ?? null, captain: loc.hash.match(/cap=([a-f0-9]{40})/)?.[1] ?? null };
 }
 export const keepPending = link => write(PENDING, { ...link, at: Date.now() });
 
@@ -70,6 +73,7 @@ export function createTournaments(app) {
   async function keep(rec) { rec.updatedAt = Date.now(); all.set(rec.code, rec); await app.store.put(JSON.parse(JSON.stringify(rec))).catch(e => console.warn('[tournament] not kept', e)); return rec; }
   const blank = code => ({ code, v: 2, me: null, secret: null, live: null, rounds: {}, seenAt: 0 });
   const isOrg = rec => !!rec.secret;
+  const inIt = rec => !!(rec.me || rec.secret || rec.cap);   // playing, organising or a Ryder Cup captain
   // Can this round's scores still be changed?
   const editable = (t, r) => !!r && t.status !== 'finished' && (!roundClosed(r) || t.settings.lock === 'finished');
 
@@ -87,7 +91,7 @@ export function createTournaments(app) {
     Object.entries(rec.rounds).forEach(([n, r]) => { const c = live.scores?.[n]?.[r.group]; if (r.card && editable(live.t, live.t.rounds[n - 1]) && !r.lost && (!c || (c.at ?? 0) < (r.sentAt ?? 0))) { (live.scores[n] ??= {})[r.group] = r.card; } });
     // A round that was closed before this phone finished it is over here too
     Object.entries(rec.rounds).forEach(([n, r]) => { if (r.roundId && !r.done && !editable(live.t, live.t.rounds[n - 1]) && app.endRound(r.roundId)) r.done = true; });
-    if (rec.me || rec.secret || rec.watch) keep(rec);
+    if (inIt(rec) || rec.watch) keep(rec);
     const r = currentRound(live.t);
     if (r && isOrg(rec) && !hiddenNow() && !allIn(rec, r.n)) sawOut.add(`${rec.code}:${r.n}`);
     setTimeout(() => notice(rec), 0);
@@ -125,6 +129,7 @@ export function createTournaments(app) {
 
   const ctx = {
     app, sheet, closeSheet, page, hub: () => hub(), pickCourse,
+    startCup: draft => cup.wizard(draft), startPlain: seed => startWizard(ctx, { seed }),
     askIndex(name, now, done) {
       sheet({
         title: name, html: `<label class="su-field"><span>Handicap index</span><input id="ti-index" type="text" inputmode="decimal" autocomplete="off" value="${esc(now)}"></label><p class="su-err" id="ti-err"></p>`,
@@ -136,10 +141,17 @@ export function createTournaments(app) {
     },
     async create(t, me, second) {
       const secret = randomKey(), who = app.me();
+      if (t.cup) {
+        // A server that has not been updated would save this as an ordinary tournament
+        try { await api('/cup'); } catch (e) { throw e.code === 'offline' ? e : new Error('The Ryder Cup is not ready on the server yet. Your setup is saved, so try again later.'); }
+        t = { ...t, cup: { ...t.cup, hashes: await cup.hashes(secret, t.cup) } };
+      }
       const { code } = await api('', 'POST', { ...t, organiser: who?.name ?? t.players.find(p => p.id === me)?.name ?? '', organiserHash: await sha256(secret) });
       const rec = { ...blank(code), me, secret, name: t.name, status: 'open' };
       // Until the server has answered, show what was just sent
-      take(rec, { t: { ...t, code, v: 2, status: 'open', organiser: who?.name ?? '' }, players: t.players.map(p => ({ from: 1, adj: p.hcp, ...p })), joined: me ? [me] : [], scores: {}, claims: {} });
+      take(rec, { t: { ...t, code, v: 2, status: 'open', organiser: who?.name ?? '' }, players: t.players.map(p => ({ from: 1, adj: p.hcp, ...p })), joined: me ? [me] : [], scores: {}, claims: {}, picks: {} });
+      const captain = me && t.cup && ['blue', 'red'].find(k => t.cup.teams[k].captain?.id === me);
+      if (captain) await cup.beCaptain(rec, captain);
       if (me) api(`/${code}/join`, 'POST', { id: me }).catch(() => {});
       published(code, { fresh: true });
       if (second) secondOrganiser(rec);
@@ -171,7 +183,7 @@ export function createTournaments(app) {
   async function hub() {
     view = null; backTo = null;
     const rows = await loadAll(), older = rows.filter(r => r.v !== 2), draft = readDraft();
-    const mine = () => [...all.values()].filter(r => r.live && (r.me || r.secret || r.watch)).sort((a, b) => (b.live.t.createdAt ?? b.seenAt) - (a.live.t.createdAt ?? a.seenAt));
+    const mine = () => [...all.values()].filter(r => r.live && (inIt(r) || r.watch)).sort((a, b) => (b.live.t.createdAt ?? b.seenAt) - (a.live.t.createdAt ?? a.seenAt));
     const draw = () => {
       const on = mine().filter(r => r.status !== 'finished'), over = mine().filter(r => r.status === 'finished');
       page({
@@ -182,9 +194,9 @@ export function createTournaments(app) {
           ${on.length ? `${label('On now')}<div class="su-card">${on.map(r => {
             const t = r.live.t, n = currentRound(t)?.n ?? t.rounds.length;
             const live = Object.values(r.live.scores?.[n] ?? {}).some(c => c.thru > 0);
-            return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="su-id"><b>${esc(t.name)}</b><small>Round ${n} of ${t.rounds.length}, ${plural(r.live.players.length, 'player')}${isOrg(r) ? '<br>You are the organiser' : r.me ? '' : '<br>Watching'}</small></span>${isOrg(r) && allIn(r, n) ? tag('Ready to approve', 'lime') : live ? tag('LIVE', 'lime') : chevron}</button>`;
+            return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="su-id"><b>${esc(t.name)}</b><small>Round ${n} of ${t.rounds.length}, ${plural(r.live.players.length, 'player')}${isOrg(r) ? '<br>You are the organiser' : r.cap ? '<br>You are a captain' : r.me ? '' : '<br>Watching'}</small></span>${isOrg(r) && allIn(r, n) ? tag('Ready to approve', 'lime') : live ? tag('LIVE', 'lime') : chevron}</button>`;
           }).join('')}</div>` : ''}
-          ${over.length ? `${label('Finished')}<div class="su-card">${over.map(r => { const w = winners(r); return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="gi-avatar">${esc(initials(r.name))}</span><span class="su-id"><b>${esc(r.name)}</b><small>${esc(gameName(r.live.t.settings))}, ${plural(r.live.t.rounds.length, 'round')}</small></span>${w ? tag(`Won by ${esc(w)}`) : ''}</button>`; }).join('')}</div>` : ''}
+          ${over.length ? `${label('Finished')}<div class="su-card">${over.map(r => { const w = winners(r); return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="gi-avatar">${esc(initials(r.name))}</span><span class="su-id"><b>${esc(r.name)}</b><small>${esc(gameName(r.live.t.settings))}, ${plural(r.live.t.rounds.length, 'round')}</small></span>${w === 'draw' && isCup(r.live.t) ? tag('Drawn') : w ? tag(`Won by ${esc(w)}`) : ''}</button>`; }).join('')}</div>` : ''}
           ${older.length ? `${label('From before this version')}<div class="su-card">${older.map(r => `<button type="button" class="su-row" data-a="older" data-v="${esc(r.code)}"><span class="su-id"><b>${esc(r.name ?? r.code)}</b><small>Opens the way it used to</small></span>${chevron}</button>`).join('')}</div>` : ''}
           <button type="button" class="tn-link" data-a="rules">How tournaments work</button>`,
         on: {
@@ -199,7 +211,7 @@ export function createTournaments(app) {
     if (live.length) { await Promise.allSettled(live.map(r => refresh(r.code))); if (shown === 'hub' && isShown()) draw(); }
   }
   const isShown = () => $('screen-tourn').classList.contains('active') && !$('setup-sheet').classList.contains('open');
-  const winners = rec => { const top = standings(rec.live).rows.filter(r => r.pos === 1); return top.length ? list(top.map(r => (top.length > 1 ? rowName(rec.live.players)(r) : r.name))) : ''; };
+  const winners = rec => { if (isCup(rec.live.t)) return cup.winner(rec); const top = standings(rec.live).rows.filter(r => r.pos === 1); return top.length ? list(top.map(r => (top.length > 1 ? rowName(rec.live.players)(r) : r.name))) : ''; };
 
   // ================================================================
   // JOINING
@@ -240,7 +252,19 @@ export function createTournaments(app) {
   // Is there a tournament with this code? When the server can't say, find() explains why.
   const exists = code => refresh(code).then(() => true, e => (e.code === 'not_found' ? app.older.find(code) : true));
   // A link was opened. A second organiser's link also carries the organiser key.
-  async function arrive({ code, secret }) {
+  async function arrive({ code, secret, captain }) {
+    if (captain) {
+      try {
+        const { team } = await api(`/${code}/captain`, 'POST', { key: captain }), rec = (await get(code)) ?? blank(code);
+        rec.cap = { team, key: captain }; all.set(code, rec);
+        await refresh(code);
+        say(`You are captain of ${rec.live.t.cup.teams[team].name}`);
+        // A playing captain is matched to their own name; the rest just see the tournament
+        const who = rec.live.t.cup.teams[team].captain?.id, mine = app.me();
+        if (!rec.me && who && mine && same(rec.live.players.find(p => p.id === who)?.name) === same(mine.name)) { rec.me = who; api(`/${code}/join`, 'POST', { id: who }).catch(() => {}); await keep(rec); }
+        open(code, { quiet: true }); return;
+      } catch (e) { if (e.code === 'not_captain') { sheet({ title: 'This captain link has stopped working', text: e.message, buttons: [{ label: 'OK', main: true }] }); find(code); return; } join(code, e.code === 'not_found' ? 'bad' : e.message); return; }
+    }
     if (secret) {
       try {
         await api(`/${code}/organiser`, 'GET', null, secret);
@@ -263,11 +287,11 @@ export function createTournaments(app) {
     page({
       key: 'check', title: 'Join a tournament', meta: 'Check the details', back: () => join(rec.code),
       body: `<h2 class="tn-name">${esc(t.name)}</h2>${t.desc ? `<p class="su-lead">${esc(t.desc)}</p>` : ''}
-        <dl class="su-card tn-facts">${t.organiser ? fact('Organiser', esc(t.organiser)) : ''}${fact('Format', `${esc(gameName(t.settings))}, ${t.settings.pct}%`)}
-          ${t.rounds.map(x => fact(`Round ${x.n}`, `${esc(x.course?.name ?? 'Course to be picked')}${x.date ? `, ${dayText(x.date)}` : ''}${prov(x.course) && `<br>${prov(x.course)}`}`)).join('')}</dl>
+        <dl class="su-card tn-facts">${t.organiser ? fact('Organiser', esc(t.organiser)) : ''}${fact('Format', `${esc(gameName(t.settings))}, ${t.settings.pct ? `${t.settings.pct}%` : 'scratch'}`)}
+          ${t.rounds.map(x => fact(`Round ${x.n}`, `${isCup(t) ? `${cupGame(x.game).title}<br>` : ''}${esc(x.course?.name ?? 'Course to be picked')}${x.date ? `, ${dayText(x.date)}` : ''}${prov(x.course) && `<br>${prov(x.course)}`}`)).join('')}</dl>
         ${t.status === 'finished' ? '<div class="su-note is-amber"><b>This tournament has finished</b><span>You can still see the result.</span></div>' : `
         ${label('Joining as')}<div class="su-card"><div class="su-row">${who ? `<span class="gi-avatar">${esc(initials(who.name))}</span><span class="su-id"><b>${esc(who.name)}</b><small>Handicap ${app.fmtIndex(who.adj ?? who.hcp)}</small></span>` : '<span class="su-id"><b>Who are you?</b></span>'}<button type="button" class="su-pill" data-a="other">${who ? 'Not me' : 'Choose'}</button></div></div>
-        ${who ? `${label('Your group')}<div class="su-card"><div class="su-row">${g ? `${badge(g.id.slice(1), true)}<span class="su-id"><b>Group ${g.id.slice(1)}${g.time ? `, tee time ${esc(g.time)}` : ''}</b><small>${g.players.length > 1 ? `With ${esc(list(g.players.filter(i => i !== who.id).map(name)))}` : 'Just you so far'}</small></span>` : '<span class="su-id"><b>Group to be assigned</b><small>The organiser will put you in a group</small></span>'}</div></div>
+        ${who && isCup(t) ? `${label('Your team')}<div class="su-card"><div class="su-row"><span class="su-id"><b>${known && teamOf(t, who.id) ? esc(t.cup.teams[teamOf(t, who.id)].name) : 'To be decided'}</b><small>${known && teamOf(t, who.id) ? 'Your captain picks the pairings' : 'The organiser will put you in a team'}</small></span></div></div>` : who ? `${label('Your group')}<div class="su-card"><div class="su-row">${g ? `${badge(g.id.slice(1), true)}<span class="su-id"><b>Group ${g.id.slice(1)}${g.time ? `, tee time ${esc(g.time)}` : ''}</b><small>${g.players.length > 1 ? `With ${esc(list(g.players.filter(i => i !== who.id).map(name)))}` : 'Just you so far'}</small></span>` : '<span class="su-id"><b>Group to be assigned</b><small>The organiser will put you in a group</small></span>'}</div></div>
         ${known ? '<p class="su-lead su-gap">The organiser already added you, so you won’t appear twice.</p>' : ''}` : ''}`}
         <p class="su-err" id="tk-err"></p>
         <button type="button" class="tn-link" data-a="watch">Just see the leaderboard</button>`,
@@ -326,6 +350,7 @@ export function createTournaments(app) {
   const seenText = rec => (rec.stale ? `Offline. Last seen ${new Date(rec.seenAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : '');
 
   function home(rec) {
+    if (isCup(rec.live.t)) { cup.home(rec); return; }
     view = { code: rec.code, draw: () => home(all.get(rec.code)) };
     const { t, players } = rec.live, r = currentRound(t), org = isOrg(rec);
     if (t.status === 'finished') { finalPage(rec); return; }
@@ -389,11 +414,12 @@ export function createTournaments(app) {
         key: `code-${code}`, title: t.name, meta: fresh ? 'Published, ready for players' : 'Code and invite link', back: () => home(rec),
         body: `<div class="su-card tn-qr"><div id="tn-qr" aria-hidden="true"></div><b>${code}</b><p>Scan the QR or enter this code to join</p><p>Players with the app should scan this from inside Leaderboard (Home → Scan a code) so it opens in their profile.</p></div>
           <div class="su-two"><button type="button" class="su-pill is-dark" data-a="share">Share link</button><button type="button" class="su-pill" data-a="copy">Copy link</button></div>
-          ${label('Who has joined')}<div class="su-card">${players.map(p => { const g = r ? groupOf(r, p.id) : null; return `<div class="su-row"><span class="gi-avatar">${esc(initials(p.name))}</span><span class="su-id"><b>${esc(p.name)}</b><small>${p.id === rec.me && isOrg(rec) ? 'Organiser, ' : ''}${g ? `group ${g.id.slice(1)}` : 'no group yet'}</small></span>${joined.includes(p.id) ? tag('Joined') : tag('Waiting', 'amber')}</div>`; }).join('') || '<p class="su-lead">Nobody yet.</p>'}</div>
+          ${isCup(t) && isOrg(rec) ? '<button type="button" class="su-second tn-wide" data-a="captains">Send the captains their links</button>' : ''}
+          ${label('Who has joined')}<div class="su-card">${players.map(p => { const g = r ? groupOf(r, p.id) : null; return `<div class="su-row"><span class="gi-avatar">${esc(initials(p.name))}</span><span class="su-id"><b>${esc(p.name)}</b><small>${p.id === rec.me && isOrg(rec) ? 'Organiser, ' : ''}${isCup(t) ? esc(t.cup.teams[teamOf(t, p.id)]?.name ?? 'no team yet') : g ? `group ${g.id.slice(1)}` : 'no group yet'}</small></span>${joined.includes(p.id) ? tag('Joined') : tag('Waiting', 'amber')}</div>`; }).join('') || '<p class="su-lead">Nobody yet.</p>'}</div>
           <p class="su-lead su-gap">Players don’t have to join for you to score them.</p>`,
         foot: footer('Go to tournament', { note: `${who} of ${plural(players.length, 'player')} ${players.length === 1 ? 'has' : 'have'} joined` }),
         on: {
-          next: () => open(code),
+          next: () => open(code), captains: () => cup.captains(rec),
           share: () => share({ title: t.name, text: `Join ${t.name} on Leaderboard. Tap the link, or enter code ${code}.`, url }),
           copy: async (_, b) => { try { await navigator.clipboard.writeText(url); b.textContent = 'Copied'; } catch { app.showCopy('Copy this link', url); } },
         },
@@ -414,39 +440,40 @@ export function createTournaments(app) {
   // STARTING A GROUP
   // ================================================================
   function startPage(rec, gid) {
-    const { t, players } = rec.live, s = t.settings, r = currentRound(t), game = gameById(s.game), solo = !isPairsGame(game) && !isTeamGame(game);
+    const { t, players } = rec.live, r = currentRound(t), cupT = isCup(t), s = cupT ? cupSettings(t, r) : t.settings, game = gameById(s.game), solo = !cupT && !isPairsGame(game) && !isTeamGame(game), word = cupT ? 'Match' : 'Group';
     const group = r.groups.find(g => g.id === gid), byId = new Map(players.map(p => [p.id, p])), { offset, count } = holesOf(r);
     const st = { list: [...group.players], on: new Set(group.players), hole: offset + 1 };
     const name = firstNames(players);
     const back = () => home(rec);
     const draw = () => {
       view = { code: rec.code, draw: () => {} };   // choices on this page are not wiped by new scores
-      const ids = st.list.filter(id => st.on.has(id) && byId.has(id)), who = ids.map(id => byId.get(id)), min = minInGroup(game), wrong = courseProblem(r);
+      const ids = st.list.filter(id => st.on.has(id) && byId.has(id)), who = ids.map(id => byId.get(id)), min = cupT ? group.players.length : minInGroup(game), wrong = courseProblem(r);
       const others = groupStates(rec.live, r.n).filter(g => g.id !== gid && g.scorer), me = groupStates(rec.live, r.n).find(g => g.id === gid);
       const short = ids.length < min || ids.length > MAX_ON_PHONE;
-      const hcps = who.map(p => handicapFor(p, s, r)), h = short ? null : flowHandicaps({ ...s, size: ids.length }, hcps);
+      const hcps = who.map(p => handicapFor(p, s, r)), h = short ? null : flowHandicaps({ ...s, size: ids.length }, hcps, cupT ? count : 18);
       const here = h ? shotsByHole({ ...s, size: ids.length }, hcps, r.course.tee.si.slice(offset, offset + count), offset) : [];
       const elsewhere = id => Object.entries(rec.live.scores?.[r.n] ?? {}).find(([k, c]) => k !== gid && c.players?.some(p => p.id === id))?.[0];
       const other = ![offset + 1, 10].includes(st.hole);
       page({
-        key: 'start', title: `Start round ${r.n}`, meta: `${r.course.name}, ${r.course.tee.name} tees`, back,
-        body: `${me?.scorer ? `<div class="su-note is-amber tn-first"><b>${esc(me.scorer)} is already scoring this group</b><span>${me.thru ? `Through ${me.thru}. If you take over, you carry on from there.` : 'If you take over, their phone stops sending scores.'}</span></div>` : ''}
+        key: 'start', title: cupT ? `Match ${gid.slice(1)}, ${cupGame(r.game).title}` : `Start round ${r.n}`, meta: `${r.course.name}, ${r.course.tee.name} tees`, back,
+        body: `${me?.scorer ? `<div class="su-note is-amber tn-first"><b>${esc(me.scorer)} is already scoring this ${word.toLowerCase()}</b><span>${me.thru ? `Through ${me.thru}. If you take over, you carry on from there.` : 'If you take over, their phone stops sending scores.'}</span></div>` : ''}
           ${prov(r.course) ? `<div class="su-note is-amber"><b>Provisional — awaiting validation</b><span>This course’s card has not been validated yet. The round keeps the card it starts with.</span></div>` : ''}
-          ${label('Who is this phone scoring?', `${ids.length} of ${MAX_ON_PHONE}`)}
-          <div class="su-card">${st.list.map(id => {
+          ${label(cupT ? 'The match' : 'Who is this phone scoring?', `${ids.length} of ${MAX_ON_PHONE}`)}
+          <div class="su-card">${st.list.map((id, at0) => {
             const p = byId.get(id), k = ids.indexOf(id), u = h?.units.find(x => x.players.includes(k)), at = elsewhere(id);
             const line = k < 0 ? 'Not playing' : !u ? `Handicap ${app.fmtIndex(p?.adj ?? p?.hcp)}` : h.team ? `${u.players.length > 2 ? 'Team' : 'Pair'} handicap ${u.hcp}` : `Playing handicap ${h.playing[k]}${count < 18 ? ' over 18 holes' : ''}`;
+            if (cupT) { const side = at0 < st.list.length / 2 ? 'blue' : 'red'; return `<div class="su-row cup-player is-${side}"><span class="su-id"><b>${esc(p?.name ?? 'Player')}</b><small>${esc(t.cup.teams[side].name)}. ${line}</small></span>${u && (!h.team || u.players[0] === k) ? tag(`${plural(here.find(x => x.players.includes(k)).total, 'shot')}`) : ''}</div>`; }
             return `<button type="button" class="su-row tn-tick" role="checkbox" aria-checked="${k >= 0}" data-a="tick" data-v="${id}"><i></i><span class="su-id"><b>${esc(p?.name ?? 'Player')}</b><small>${line}${at ? `. Also on group ${at.slice(1)}’s card` : ''}</small></span>${u && !h.team ? tag(`${plural(here.find(x => x.players.includes(k)).total, 'shot')}${count < 18 ? ` on these ${count}` : ''}`) : ''}</button>`;
           }).join('')}</div>
           ${solo ? (ids.length >= MAX_ON_PHONE ? '<div class="tint-card"><b>This group is full</b><p>Four is the most one phone can score. Take someone out to swap a player in.</p></div>' : '<button type="button" class="su-add" data-a="swap">Add a player from another group</button>') : ''}
-          ${label('Starting hole')}${seg('hole', [[offset + 1, offset + 1], ...(count === 18 ? [[10, 10]] : []), ['other', other ? `Hole ${st.hole}` : 'Other']], other ? 'other' : st.hole)}
+          ${cupT ? '' : `${label('Starting hole')}${seg('hole', [[offset + 1, offset + 1], ...(count === 18 ? [[10, 10]] : []), ['other', other ? `Hole ${st.hole}` : 'Other']], other ? 'other' : st.hole)}`}
           ${wrong ? `<div class="su-note is-amber"><b>Check this course</b><span>${esc(wrong.text)}</span></div>` : ''}
-          ${others.length ? `${label('Already being scored')}<div class="su-card">${others.map(g => `<div class="su-row">${badge(g.id.slice(1))}<span class="su-id"><b>Group ${g.id.slice(1)}</b><small>${esc(g.scorer)} is scoring for ${esc(list(g.players.map(name)))}</small></span></div>`).join('')}</div>` : ''}
+          ${others.length ? `${label('Already being scored')}<div class="su-card">${others.map(g => `<div class="su-row">${badge(g.id.slice(1))}<span class="su-id"><b>${word} ${g.id.slice(1)}</b><small>${esc(g.scorer)} is scoring for ${esc(list(g.players.map(name)))}</small></span></div>`).join('')}</div>` : ''}
           <p class="su-err" id="ts-err"></p>`,
-        foot: footer(me?.scorer ? 'Take over scoring' : 'Start round', { why: wrong?.blocked ? 'This course can’t be scored yet' : short ? (isPairsGame(game) ? 'A pairs game needs four players' : ids.length ? `This game needs at least ${min} players` : 'Tick at least one player') : '', note: `${s.pct}% allowance, set by the organiser` }),
+        foot: footer(me?.scorer ? 'Take over scoring' : cupT ? 'Start match' : 'Start round', { why: wrong?.blocked ? 'This course can’t be scored yet' : short ? (isPairsGame(game) ? 'A pairs game needs four players' : ids.length ? `This game needs at least ${min} players` : 'Tick at least one player') : '', note: s.pct ? `${s.pct}% allowance, set by the organiser` : 'Scratch, no shots' }),
         segs: { hole: v => { if (v !== 'other') { st.hole = Number(v); draw(); return; } pickHole(); } },
         on: {
-          tick: v => { if (isPairsGame(game)) return; if (st.on.has(v)) st.on.delete(v); else if (ids.length < MAX_ON_PHONE) st.on.add(v); draw(); },
+          tick: v => { if (cupT || isPairsGame(game)) return; if (st.on.has(v)) st.on.delete(v); else if (ids.length < MAX_ON_PHONE) st.on.add(v); draw(); },
           swap: () => {
             const free = players.filter(p => !st.list.includes(p.id) && !elsewhere(p.id));
             sheet({ title: 'Add a player', text: free.length ? '' : 'Everyone else is already being scored.', html: free.length ? `<div class="su-card tn-scroll">${free.map((p, i) => `<button type="button" class="su-row" data-i="${i}"><span class="su-id"><b>${esc(p.name)}</b><small>Handicap ${app.fmtIndex(p.adj ?? p.hcp)}${groupOf(r, p.id) ? `, group ${groupOf(r, p.id).id.slice(1)}` : ''}</small></span></button>`).join('')}</div>` : '', buttons: [{ label: 'Cancel', quiet: true }],
@@ -471,7 +498,7 @@ export function createTournaments(app) {
           const old = await api(`/${rec.code}/card/${r.n}/${gid}`).catch(e => { if (e.code === 'no_card') return null; throw e; });
           if (old?.state?.log?.length) { state = cleanState(old.state, old, count); order = old.players.map(p => p.id).filter(id => byId.has(id)); hole = state.start; if (order.length !== old.players.length) { state = null; order = ids; } }
         } catch (e) {
-          if (e.code === 'taken') { sheet({ title: `${e.data?.name || 'Someone'} is already scoring this group`, text: 'If you take over, their phone stops sending scores and you carry on from the last hole they sent.', buttons: [{ label: 'Take over scoring', main: true, run: () => begin(btn, ids, true) }, { label: 'Leave it with them', quiet: true }] }); btn.disabled = false; btn.textContent = 'Start round'; return; }
+          if (e.code === 'taken') { sheet({ title: `${e.data?.name || 'Someone'} is already scoring this ${word.toLowerCase()}`, text: 'If you take over, their phone stops sending scores and you carry on from the last hole they sent.', buttons: [{ label: 'Take over scoring', main: true, run: () => begin(btn, ids, true) }, { label: 'Leave it with them', quiet: true }] }); btn.disabled = false; btn.textContent = `Start ${cupT ? 'match' : 'round'}`; return; }
           if (e.code === 'closed') { await open(rec.code); return; }
           // No signal at the course must not stop a round. Scores go when it is back.
           if (e.code !== 'offline' || force) throw e;
@@ -479,13 +506,13 @@ export function createTournaments(app) {
         const who = order.map(id => byId.get(id)), from = who.map(p => handicapFor(p, s, r)), flow = { ...s, size: who.length }, most = mostDrives(count, isPairsGame(game) ? 2 : who.length);
         ['drives', 'minDrives'].forEach(k => { if (flow[k] > most) flow[k] = most; });   // set for a smaller team
         const roundId = await app.startRound({
-          flow, plan: roundPlan(flow, from), from, players: who, meId: rec.me, course: r.course, holes: r.holes, shift: hole - offset - 1, date: r.date, state,
-          tourn: { code: rec.code, name: t.name, round: r.n, rounds: t.rounds.length, group: gid, ids: order, settings: s },
+          flow, plan: roundPlan(flow, from, cupT ? count : 18), from, players: who, meId: rec.me, course: r.course, holes: r.holes, shift: hole - offset - 1, date: r.date, state,
+          tourn: { code: rec.code, name: t.name, round: r.n, rounds: t.rounds.length, group: gid, ids: order, settings: s, ...(cupT ? { cup: { game: cupGame(r.game).title, blue: t.cup.teams.blue.name, red: t.cup.teams.red.name } } : {}) },
         });
         rec.rounds[r.n] = { group: gid, roundId, done: false };
         await keep(rec);
       } catch (e) {
-        if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Start round'; $('ts-err').textContent = e.message; }
+        if (btn.isConnected) { btn.disabled = false; btn.textContent = `Start ${cupT ? 'match' : 'round'}`; $('ts-err').textContent = e.message; }
       }
     }
     draw();
@@ -495,7 +522,8 @@ export function createTournaments(app) {
   function cleanState(s, card, count) {
     const int = v => (Number.isInteger(v) && v >= -1 && v <= 20 ? v : null), flags = a => (Array.isArray(a) ? a.slice(0, 4).map(Boolean) : null);
     const log = s.log.slice(0, count).map(e => ({ g: (Array.isArray(e?.g) ? e.g.slice(0, 6) : []).map(int), p: flags(e?.p), pp: flags(e?.pp) }));
-    if (log.some(e => !e.g.length || e.g.includes(null))) throw new Error('That card could not be read. Try again.');
+    // A hole conceded in a Scramble match has no scores, and says which pair conceded
+    if (log.some(e => !e.g.length || (e.g.includes(null) && !(e.g.length === 5 && [0, 1].includes(e.g[4]) && !e.g.slice(2).includes(null))))) throw new Error('That card could not be read. Try again.');
     return { start: Number.isInteger(s.start) && s.start >= 1 && s.start <= 18 ? s.start : 1, log, ld: card.ld ?? {}, ntp: card.ntp ?? {} };
   }
 
@@ -506,13 +534,15 @@ export function createTournaments(app) {
   const pendingFor = (code, n) => Object.values(outbox()).find(o => o.code === code && o.round === n) ?? null;
   let sending = null, retry = null;
 
+  // A match that has been won needs no more holes
+  const over1 = gs => matchRun(gs.log.map(e => e.result ?? 0), gs.numHoles ?? 18).over;
   // Called by app.js every time a tournament round is saved
   async function saved(gs, { sent = null } = {}) {
     const T = gs.tourn, rec = T && await get(T.code);
     if (!rec) return;
     const mine = rec.rounds[T.round] ??= { group: T.group, roundId: null, done: false };
     if (mine.lost) return;
-    const card = { ...groupCard(gs, { settings: T.settings, ids: T.ids, group: T.group }), sent: sent ?? (mine.done && gs.log.length >= (gs.numHoles ?? 18)) };
+    const card = { ...groupCard(gs, { settings: T.settings, ids: T.ids, group: T.group }), sent: sent ?? (mine.done && (gs.log.length >= (gs.numHoles ?? 18) || (!!T.settings.cup && over1(gs)))) };
     const same = JSON.stringify(card);
     if (mine.last === same) { flush(); return; }
     mine.last = same; mine.card = card;
@@ -571,6 +601,10 @@ export function createTournaments(app) {
   // The state of play for the scoring screen: { title, sub, sent, bad, place(i) }
   function forRound(gs) {
     const T = gs?.tourn, rec = T && all.get(T.code);
+    if (rec?.live && isCup(rec.live.t)) {
+      const mine = rec.rounds[T.round] ?? {}, box = pendingFor(T.code, T.round);
+      return { ...cup.forRound(rec, T), sent: mine.lost ? mine.err : sending ? 'Sending…' : box ? 'No signal. Not sent yet' : gs.log?.length ? 'Scores sent' : '', bad: !!mine.lost, wait: !!box && !sending, place: () => '' };
+    }
     if (!rec?.live) return T ? { title: 'Tournament leaderboard', sub: 'Tap to open it', sent: '', place: () => '' } : null;
     const { rows, low } = standings(rec.live), mine = rec.rounds[T.round] ?? {}, box = pendingFor(T.code, T.round);
     const row = i => rows.find(r => r.ids.includes(T.ids[i])), keys = [...new Set(T.ids.map((_, i) => row(i)).filter(r => r?.pos))].sort((a, b) => a.pos - b.pos);
@@ -626,13 +660,14 @@ export function createTournaments(app) {
 
   function popText(rec, n, { kind, left }) {
     const { t } = rec.live, name = t.name, final = n === t.rounds.length, plain = final ? 'the final round' : `round ${n}`;
-    const watch = main => ({ label: 'View live leaderboard', main, run: () => board(rec, { from: null }) }), out = main => ({ label: 'Back to Home', main, run: goHome });
+    const watch = main => ({ label: isCup(t) ? 'View the board' : 'View live leaderboard', main, run: () => board(rec, { from: null }) }), out = main => ({ label: 'Back to Home', main, run: goHome });
+    const cupT = isCup(t), mine_ = cupT ? 'Your match result is in' : 'Your group’s scores are in', of = k => (cupT ? matches(k) : plural(k, 'group'));
     return {
       ready: { title: final ? 'All scores are in — tournament complete' : 'All scores are in', text: final ? `The final round of ${name} is complete. Review the final results and approve them when you’re ready.` : `Round ${n} of ${name} is complete. Review the results and approve them when you’re ready.`,
         buttons: [{ label: 'Review & approve results', main: true, run: () => closePage(rec) }, { label: 'Later', run: goHome }] },
-      waiting: { title: 'Scores sent', text: `Your group’s scores are in. Waiting for ${plural(left, 'group')} to finish${final ? ' the final round' : ''}. We’ll let you know here when all scores are in.`, buttons: [watch(true), out()] },
-      player: { title: 'Scores sent', text: `Thanks — your group’s scores are in. The organiser will approve the ${final ? 'final ' : ''}results. You can view the tournament any time from Home.${final ? '' : ` Round ${n + 1} will appear on Home once the organiser has approved round ${n}.`}`, buttons: [out(true), watch()] },
-      saved: { title: 'Scores saved on this phone', text: `Your group’s scores for ${plain} have not been sent yet. They’ll send when you’re back online, so there is no need to enter them again.`, buttons: [out(true)] },
+      waiting: { title: 'Scores sent', text: `${mine_}. Waiting for ${of(left)} to finish${final ? ' the final round' : ''}. We’ll let you know here when all scores are in.`, buttons: [watch(true), out()] },
+      player: { title: 'Scores sent', text: `Thanks — ${mine_[0].toLowerCase()}${mine_.slice(1)}. The organiser will approve the ${final ? 'final ' : ''}results. You can view the tournament any time from Home.${final ? '' : ` Round ${n + 1} will appear on Home once the organiser has approved round ${n}.`}`, buttons: [out(true), watch()] },
+      saved: { title: 'Scores saved on this phone', text: `Your ${cupT ? 'match' : 'group’s'} scores for ${plain} have not been sent yet. They’ll send when you’re back online, so there is no need to enter them again.`, buttons: [out(true)] },
       lost: { title: 'Scores not sent', text: `${rec.rounds[n]?.err ?? 'These scores could not be sent.'}. Your card is kept in History on this phone. Speak to the organiser if it should count.`.replace(/([.!?])\./, '$1'), buttons: [out(true), watch()] },
     }[kind];
   }
@@ -646,7 +681,7 @@ export function createTournaments(app) {
     pop = { code: rec.code, n, kind, left, mine, el };
     const { title, text, buttons } = popText(rec, n, pop);
     el.innerHTML = `<div class="sheet su-sheet" role="alertdialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1"><small class="tn-pop-in">${esc(rec.live.t.name)}, round ${n} of ${rec.live.t.rounds.length}</small><h2>${esc(title)}</h2>
-      ${kind === 'ready' && mine ? '<p class="tn-pop-ok">✓ Your group’s scores were sent</p>' : ''}<p>${esc(text)}</p>
+      ${kind === 'ready' && mine ? `<p class="tn-pop-ok">✓ Your ${isCup(rec.live.t) ? 'match result was' : 'group’s scores were'} sent</p>` : ''}<p>${esc(text)}</p>
       ${buttons.map((b, i) => `<button type="button" data-i="${i}" class="${b.main ? 'su-next' : 'su-second'}">${esc(b.label)}</button>`).join('')}</div>`;
     el.onclick = async e => {
       const b = e.target.closest('[data-i]');
@@ -668,7 +703,7 @@ export function createTournaments(app) {
   // Called whenever there is something new about a tournament. Shows, updates or clears the pop-up and the Home card.
   let again = null;
   function notice(rec) {
-    if (!rec?.live || !(rec.me || rec.secret)) return;
+    if (!rec?.live || !inIt(rec)) return;
     if (app.homeOn()) paintHome();
     if (pop) {
       if (pop.code !== rec.code) return;
@@ -681,7 +716,7 @@ export function createTournaments(app) {
       } else if (pop.kind === 'saved') showPop(rec, pop.n, 'player');
       return;
     }
-    if (hiddenNow() || Date.now() < hold) return;
+    if (hiddenNow() || Date.now() < hold || cup.popOpen()) return;
     const wait = () => { clearTimeout(again); again = setTimeout(() => all.forEach(notice), 1500); };
     const busy = () => !!document.querySelector('.su-shade.open, .modal-overlay.open, #hcp-check-overlay') || (isShown() && shown === 'start');
     for (const [n, r] of Object.entries(rec.rounds)) {
@@ -693,6 +728,8 @@ export function createTournaments(app) {
       return;
     }
     const n = currentRound(rec.live.t)?.n;
+    // Ryder Cup pairings have just come out: tell everyone who is not in the middle of scoring
+    if (isCup(rec.live.t) && cup.wantsPop(rec) && !$('screen-game').classList.contains('active')) { if (busy()) wait(); else if (cup.notice(rec)) return; }
     if (!n || !isOrg(rec) || rec.asked?.[n] || !allIn(rec, n)) return;
     // Already looking at the approve page, or just back on Home, where the card says it
     if ((isShown() && shown === `close-${rec.code}`) || (app.homeOn() && !sawOut.has(`${rec.code}:${n}`))) { (rec.asked ??= {})[n] = true; keep(rec); return; }
@@ -706,18 +743,19 @@ export function createTournaments(app) {
   }
 
   // ── Home: what each tournament is waiting for ──────────────────
-  const following = () => [...all.values()].filter(r => r.live && (r.me || r.secret)).sort((a, b) => (b.live.t.createdAt ?? b.seenAt) - (a.live.t.createdAt ?? a.seenAt));
+  const following = () => [...all.values()].filter(r => r.live && inIt(r)).sort((a, b) => (b.live.t.createdAt ?? b.seenAt) - (a.live.t.createdAt ?? a.seenAt));
   function homeItem(rec) {
     const { t } = rec.live, r = currentRound(t), org = isOrg(rec);
     if (t.status === 'finished') return rec.follow && !rec.seenFinal ? { a: 'open', sub: 'The final results are in', tag: 'Results' } : null;
     if (!r) return null;
     const last = t.rounds.filter(roundClosed).pop(), begun = roundStarted(rec.live, r), here = rec.rounds[r.n];
-    if (!begun && !last) return null;
+    if (!begun && !last && !isCup(t)) return null;
     if (!rec.follow) { rec.follow = true; keep(rec); }
     if (allIn(rec, r.n) && org) return { a: 'approve', n: r.n, ready: true, sub: `Round ${r.n}: all scores are in`, tag: 'Ready to approve' };
     if (here?.lost) return { a: 'open', sub: `Round ${r.n}: this phone’s scores were not sent` };
     if (pendingFor(rec.code, r.n) && here?.done) return { a: 'open', sub: `Round ${r.n}: scores saved here, not sent yet`, tag: 'Not sent', kind: 'amber' };
     if (here?.roundId && !here.done) return null;   // the Continue card at the top is this round
+    if (isCup(t)) return cup.homeItem(rec);
     if (!begun) return { a: 'open', sub: `Round ${last.n} results are in. Round ${r.n} is open`, tag: 'Results' };
     if (org) return { a: 'open', sub: `Round ${r.n}: waiting for ${plural(outOf(rec, r.n).length, 'group')} to finish`, tag: 'LIVE' };
     return { a: 'board', sub: here?.done ? `Round ${r.n}: your scores are in. Live leaderboard` : `Round ${r.n}: live leaderboard`, tag: 'LIVE' };
@@ -725,9 +763,9 @@ export function createTournaments(app) {
   function paintHome() {
     const el = $('home-tourn'), items = following().map(rec => ({ rec, it: homeItem(rec) })).filter(x => x.it);
     const isCard = x => x.it.ready && !putOff.has(`${x.rec.code}:${x.it.n}`);
-    const cards = items.filter(isCard), rows = items.filter(x => !isCard(x)).sort((a, b) => !!b.it.ready - !!a.it.ready).slice(0, 3);
+    const cards = items.filter(isCard), rows = items.filter(x => !isCard(x)).sort((a, b) => !!(b.it.ready || b.it.first) - !!(a.it.ready || a.it.first)).slice(0, 3);
     const html = cards.map(({ rec, it }) => `<div class="tn-hero on-dark"><small>${esc(rec.live.t.name)}, round ${it.n}</small><h2>All scores are in${it.n === rec.live.t.rounds.length ? ' — tournament complete' : ''}</h2><button type="button" class="su-next" data-a="approve" data-v="${rec.code}">Review &amp; approve results</button><button type="button" class="tn-later" data-a="later" data-v="${rec.code}:${it.n}">Later</button></div>`).join('')
-      + rows.map(({ rec, it }) => `<button type="button" class="home-wide" data-a="${it.a}" data-v="${rec.code}"><span><b>${esc(rec.live.t.name)}</b><small>${esc(it.sub)}</small></span>${it.tag ? tag(it.tag, it.kind ?? 'lime') : chevron}</button>`).join('');
+      + rows.map(({ rec, it }) => `<button type="button" class="home-wide" data-a="${it.a}" data-v="${rec.code}"><span><b>${esc(rec.live.t.name)}</b><small>${it.raw ? it.sub : esc(it.sub)}</small></span>${it.tag ? tag(it.tag, it.kind ?? 'lime') : chevron}</button>`).join('');
     if (el.dataset.html === html) return;
     el.dataset.html = html; el.innerHTML = html; el.hidden = !html;
     el.onclick = e => {
@@ -735,7 +773,8 @@ export function createTournaments(app) {
       if (!b) return;
       if (b.dataset.a === 'later') { putOff.add(b.dataset.v); paintHome(); }
       else if (b.dataset.a === 'approve') closePage(rec);
-      else if (b.dataset.a === 'board') board(rec, { from: null });
+      else if (b.dataset.a === 'board' || b.dataset.a === 'pairs') board(rec, { from: null });
+      else if (b.dataset.a === 'pick') cup.pick(rec, rec.cap.team, 'captain');
       else open(rec.code);
     };
   }
@@ -749,7 +788,9 @@ export function createTournaments(app) {
     if (app.homeOn()) paintHome();
   }
   // An organiser whose own card is in is told about the last group wherever they are in the app
+  // Everyone in a Ryder Cup is told when the pairings come out
   const waitingFor = () => following().filter(r => {
+    if (r.status !== 'finished' && isCup(r.live.t) && cup.waiting(r)) return true;
     const now = isOrg(r) && r.status !== 'finished' ? currentRound(r.live.t) : null, here = now && r.rounds[now.n];
     return now && roundStarted(r.live, now) && (pop?.code === r.code || !allIn(r, now.n)) && !(here?.roundId && !here.done);
   }).slice(0, 3);
@@ -758,7 +799,7 @@ export function createTournaments(app) {
     waitingFor().filter(r => Date.now() - r.seenAt > 15000).forEach(r => refresh(r.code).catch(() => {}));
   }, 20000);
   document.addEventListener('visibilitychange', () => {
-    if (hiddenNow()) { sawOut.clear(); putOff.clear(); return; }
+    if (hiddenNow()) { sawOut.clear(); putOff.clear(); cup.clearLater(); return; }
     if (app.homeOn()) atHome(); else waitingFor().forEach(r => refresh(r.code).catch(() => {}));
   });
 
@@ -802,6 +843,7 @@ export function createTournaments(app) {
 
   function board(rec, { from = backTo } = {}) {
     backTo = from === 'close' ? null : from;
+    if (isCup(rec.live.t)) { cup.session(rec, null, { from }); return; }
     const st = { tab: 'holes', n: null, pick: null };
     const draw = () => {
       rec = all.get(rec.code) ?? rec;
@@ -877,6 +919,7 @@ export function createTournaments(app) {
   // BETWEEN ROUNDS, AND THE RESULT
   // ================================================================
   function between(rec, n) {
+    if (isCup(rec.live.t)) { cup.home(rec); return; }
     view = { code: rec.code, draw: () => between(all.get(rec.code), n) };
     const { t } = rec.live, s = standings(rec.live, { upTo: n }), next = t.rounds.find(r => r.n === n + 1), top = s.rows.filter(r => r.pos === 1), org = isOrg(rec), rd = t.rounds.find(r => r.n === n);
     const mine = editable(t, rd) && rec.rounds[n]?.roundId && !rec.rounds[n].lost;
@@ -901,6 +944,7 @@ export function createTournaments(app) {
 
   function finalPage(rec) {
     if (!rec.seenFinal) { rec.seenFinal = true; keep(rec); }
+    if (isCup(rec.live.t)) { cup.final(rec); return; }
     view = { code: rec.code, draw: () => finalPage(all.get(rec.code)) };
     const { t } = rec.live, s = standings(rec.live), top = s.rows.filter(r => r.pos === 1), first = rowName(rec.live.players);
     const tie = s.rows.find((r, i) => i === 0 && r.why && s.rows[1]?.total === r.total) ? s.rows.slice(0, 2) : null;
@@ -944,6 +988,7 @@ export function createTournaments(app) {
   const stateText = g => (g.state === 'in' ? 'finished' : g.state === 'waiting' ? 'not started' : `through ${g.thru}`);
 
   function controls(rec) {
+    if (isCup(rec.live.t)) { cup.controls(rec); return; }
     view = { code: rec.code, draw: () => controls(all.get(rec.code)) };
     const { t } = rec.live, r = currentRound(t), groups = r ? groupStates(rec.live, r.n) : [], begun = r && roundStarted(rec.live, r), loose = rec.live.players.filter(p => r && !groupOf(r, p.id));
     page({
@@ -978,17 +1023,17 @@ export function createTournaments(app) {
   async function closePage(rec) {
     view = { code: rec.code, draw: () => closePage(all.get(rec.code)) };
     const draw = () => {
-      const { t, players } = rec.live, r = currentRound(t), s = t.settings, groups = groupStates(rec.live, r.n), nm = firstNames(players), next = t.rounds.find(x => x.n === r.n + 1);
+      const { t, players } = rec.live, r = currentRound(t), s = t.settings, cupT = isCup(t), word = cupT ? 'Match' : 'Group', groups = groupStates(rec.live, r.n), nm = firstNames(players), next = t.rounds.find(x => x.n === r.n + 1);
       const open = groups.filter(g => g.left > 0), unsent = groups.filter(g => g.state === 'scored'), miss = missingHole(s) ? 'a net double bogey each' : 'no points', auto = s.change === 'auto' && next;
       const late = open.length ? open : unsent;
       page({
         key: `close-${rec.code}`, title: `${late.length ? 'Close' : 'Approve'} round ${r.n}`, meta: t.name, back: () => controls(rec), nav: true,
-        body: `${open.length ? `<div class="su-note is-amber tn-first"><b>Group ${list(open.map(g => g.id.slice(1)))} ${open.length > 1 ? 'have' : 'has'} not finished</b><span>${open.map(g => `${esc(list(g.players.map(nm)))} ${g.players.length > 1 ? 'have' : 'has'} ${plural(g.left, 'hole')} left.`).join(' ')} Closing now scores those holes as ${miss}.</span></div>`
-          : unsent.length ? `<div class="su-note is-amber tn-first"><b>Group ${list(unsent.map(g => g.id.slice(1)))} ${unsent.length > 1 ? 'have' : 'has'} not sent the final card</b><span>Every hole is in, but the scorer may still be checking it.</span></div>` : '<div class="su-note is-lime tn-first"><b>Every group is in</b><span>Nothing is missing.</span></div>'}
-          <div class="su-card su-gap">${groups.map(g => `<div class="su-row">${badge(g.id.slice(1))}<span class="su-id"><b>Group ${g.id.slice(1)}</b><small>${plural(g.thru, 'hole')}${g.state === 'in' ? ', card sent' : ''}</small></span>${g.state === 'in' ? tag('Ready') : tag(g.left ? `${g.left} to play` : 'Not sent', 'amber')}</div>`).join('')}</div>
-          <button type="button" class="su-second tn-wide" data-a="board">Review the leaderboard</button>
-          ${label('Closing the round will')}<div class="su-card"><ul class="tn-list"><li>${s.lock === 'closed' ? `lock every score in round ${r.n}` : `end round ${r.n}. Scores can still be fixed until the tournament finishes`}</li>${s.ties === 'countback' ? '<li>settle ties by countback</li>' : ''}${auto ? '<li>change handicaps from the round’s points</li>' : ''}<li>${next ? `open round ${next.n}${next.course ? ` at ${esc(next.course.name)}` : ''}` : 'finish the tournament and show the result'}</li></ul></div>
-          ${late.length ? `<button type="button" class="tn-dark" data-a="wait">Wait for group ${list(late.map(g => g.id.slice(1)))}</button><button type="button" class="tn-red" data-a="go">Close round ${r.n} anyway</button>` : `<button type="button" class="tn-dark" data-a="go">Approve and close round ${r.n}</button>`}`,
+        body: `${open.length ? `<div class="su-note is-amber tn-first"><b>${word}${cupT && open.length > 1 ? 'es' : ''} ${list(open.map(g => g.id.slice(1)))} ${open.length > 1 ? 'have' : 'has'} not finished</b><span>${cupT ? cup.closeNote() : `${open.map(g => `${esc(list(g.players.map(nm)))} ${g.players.length > 1 ? 'have' : 'has'} ${plural(g.left, 'hole')} left.`).join(' ')} Closing now scores those holes as ${miss}.`}</span></div>`
+          : unsent.length ? `<div class="su-note is-amber tn-first"><b>${word}${cupT && unsent.length > 1 ? 'es' : ''} ${list(unsent.map(g => g.id.slice(1)))} ${unsent.length > 1 ? 'have' : 'has'} not sent the final card</b><span>Every hole is in, but the scorer may still be checking it.</span></div>` : `<div class="su-note is-lime tn-first"><b>Every ${word.toLowerCase()} is in</b><span>Nothing is missing.</span></div>`}
+          <div class="su-card su-gap">${groups.map(g => `<div class="su-row">${badge(g.id.slice(1))}<span class="su-id"><b>${word} ${g.id.slice(1)}</b><small>${cupT ? `${esc(sideIds(g, 'blue').map(nm).join(' & '))} v ${esc(sideIds(g, 'red').map(nm).join(' & '))}` : `${plural(g.thru, 'hole')}${g.state === 'in' ? ', card sent' : ''}`}</small></span>${g.state === 'in' ? tag('Ready') : tag(g.left ? `${g.left} to play` : 'Not sent', 'amber')}</div>`).join('')}</div>
+          <button type="button" class="su-second tn-wide" data-a="board">Review the ${cupT ? 'session board' : 'leaderboard'}</button>
+          ${label('Closing the round will')}<div class="su-card"><ul class="tn-list"><li>${s.lock === 'closed' ? `lock every score in round ${r.n}` : `end round ${r.n}. Scores can still be fixed until the tournament finishes`}</li>${!cupT && s.ties === 'countback' ? '<li>settle ties by countback</li>' : ''}${auto ? '<li>change handicaps from the round’s points</li>' : ''}<li>${next && cupT ? `let the captains pick for round ${next.n}, ${cupGame(next.game).title}` : next ? `open round ${next.n}${next.course ? ` at ${esc(next.course.name)}` : ''}` : 'finish the tournament and show the result'}</li></ul></div>
+          ${late.length ? `<button type="button" class="tn-dark" data-a="wait">Wait for ${word.toLowerCase()}${cupT && late.length > 1 ? 'es' : ''} ${list(late.map(g => g.id.slice(1)))}</button><button type="button" class="tn-red" data-a="go">Close round ${r.n} anyway</button>` : `<button type="button" class="tn-dark" data-a="go">Approve and close round ${r.n}</button>`}`,
         on: {
           wait: () => controls(rec), board: () => board(rec, { from: 'close' }),
           go: (_, b) => run(b, 'Closing…', async () => {
@@ -1014,14 +1059,14 @@ export function createTournaments(app) {
     if (Date.now() - rec.seenAt > 3000) refresh(rec.code).then(() => { if (shown === `close-${rec.code}` && isShown() && currentRound(rec.live.t)) draw(); }).catch(() => {});
   }
   function finishEarly(rec) {
-    const { t } = rec.live, scored = t.rounds.filter(r => Object.values(rec.live.scores?.[r.n] ?? {}).some(c => c.thru > 0) || roundClosed(r)), left = t.rounds.length - scored.length, now = currentRound(t);
+    const { t } = rec.live, cupT = isCup(t), hasPoint = r => cupT && r.groups.some(g => g.award), scored = t.rounds.filter(r => hasPoint(r) || Object.values(rec.live.scores?.[r.n] ?? {}).some(c => c.thru > 0) || roundClosed(r)), left = t.rounds.length - scored.length, now = currentRound(t);
     const part = now && scored.includes(now) ? groupStates(rec.live, now.n).filter(g => g.left > 0) : [];
     sheet({
       title: 'Finish the tournament now?',
-      text: [scored.length ? '' : 'Nobody has a score yet, so there will be no result.', left && scored.length ? `${plural(left, 'round')} not played will be taken out.` : '', part.length ? `Group ${list(part.map(g => g.id.slice(1)))} still ${part.length > 1 ? 'have' : 'has'} holes to play. Those holes score ${missingHole(t.settings) ? 'a net double bogey' : 'no points'}.` : '', 'This can’t be undone.'].filter(Boolean).join(' '),
+      text: [scored.length ? '' : 'Nobody has a score yet, so there will be no result.', left && scored.length ? `${plural(left, 'round')} not played will be taken out.` : '', part.length && cupT ? 'Matches still being played count as they stand.' : part.length ? `Group ${list(part.map(g => g.id.slice(1)))} still ${part.length > 1 ? 'have' : 'has'} holes to play. Those holes score ${missingHole(t.settings) ? 'a net double bogey' : 'no points'}.` : '', 'This can’t be undone.'].filter(Boolean).join(' '),
       buttons: [{ label: 'Finish tournament', danger: true, run: () => run(null, '', async () => {
         await change(rec, live => {
-          const done = live.t.rounds.filter(r => roundClosed(r) || Object.values(live.scores?.[r.n] ?? {}).some(c => c.thru > 0));
+          const done = live.t.rounds.filter(r => roundClosed(r) || hasPoint(r) || Object.values(live.scores?.[r.n] ?? {}).some(c => c.thru > 0));
           return { status: 'finished', rounds: (done.length ? done : live.t.rounds.slice(0, 1)).map(r => (done.length ? { ...r, status: 'closed', closedAt: r.closedAt ?? Date.now() } : r)) };
         });
         finalPage(rec);
@@ -1108,7 +1153,7 @@ export function createTournaments(app) {
         foot: footer('Save handicaps', { why: moved.length ? '' : 'Nothing changed yet' }),
         on: {
           one: v => { const p = players.find(x => x.id === v); ctx.askIndex(p.name, app.fmtIndex(now.get(v)), h => { now.set(v, h); draw(); }); },
-          shots: () => ctx.shots({ settings: t.settings, round: r, groups: r.groups, players: players.map(p => ({ ...p, adj: now.get(p.id) })), back: draw, title: `Handicaps, round ${r.n}` }),
+          shots: () => ctx.shots({ settings: isCup(t) ? cupSettings(t, r) : t.settings, round: r, groups: r.groups, players: players.map(p => ({ ...p, adj: now.get(p.id) })), back: draw, title: `Handicaps, round ${r.n}` }),
           next: (_, b) => run(b, 'Saving…', async () => {
             await change(rec, live => ({ players: live.players.map(p => { const v = now.get(p.id), was = p.adj ?? p.hcp; return !moved.some(m => m.id === p.id) || v === was ? p : r.n === 1 ? { ...p, hcp: v, adj: v } : { ...p, adj: v, changes: [...(p.changes ?? []), { n: r.n - 1, before: was, after: v, auto: false }] }; }) }));
             say('Handicaps saved'); controls(rec);
@@ -1184,6 +1229,12 @@ export function createTournaments(app) {
   const plainPick = ctx.pickCourse;
   ctx.pickCourse = done => plainPick((course, cancelled) => (cancelled ? startWizard(ctx, { resume: true }) : done(course)));
 
+  const cup = createCup({
+    app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, take, refresh, isOrg, all, sha256, seenText, linkFor, roundStarted, allIn, leave, check, fix, carryOn, startPage, closePage, published, secondOrganiser, handicaps, finishEarly, finalPage,
+    pickCourse: (...a) => pickCourse(...a), repaintHome: () => { if (app.homeOn()) paintHome(); }, shownKey: () => (isShown() ? shown : null),
+    show: (rec, draw) => { view = { code: rec.code, draw }; }, viewing: draw => view?.draw === draw && isShown(),
+  });
+
   // ================================================================
   // STARTING UP
   // ================================================================
@@ -1196,7 +1247,7 @@ export function createTournaments(app) {
     waitingFor().forEach(r => refresh(r.code).catch(() => {}));
     return false;
   }
-  const finished = async () => { await loadAll(); return [...all.values()].filter(r => r.live && r.status === 'finished' && (r.me || r.secret)).map(r => ({ code: r.code, name: r.name, meta: `${gameName(r.live.t.settings)}, ${plural(r.live.t.rounds.length, 'round')}`, won: winners(r), at: Math.max(0, ...r.live.t.rounds.map(x => x.closedAt ?? 0)), mine: (() => { const s = standings(r.live), m = s.rows.find(x => x.ids.includes(r.me)); return m?.pos ? ORD(m.pos) : ''; })() })); };
+  const finished = async () => { await loadAll(); return [...all.values()].filter(r => r.live && r.status === 'finished' && inIt(r)).map(r => ({ code: r.code, name: r.name, meta: `${gameName(r.live.t.settings)}, ${plural(r.live.t.rounds.length, 'round')}`, won: winners(r), at: Math.max(0, ...r.live.t.rounds.map(x => x.closedAt ?? 0)), mine: isCup(r.live.t) ? '' : (() => { const s = standings(r.live), m = s.rows.find(x => x.ids.includes(r.me)); return m?.pos ? ORD(m.pos) : ''; })() })); };
 
   return {
     hub, open, join, arrive, exists, start, unsent: () => Object.keys(outbox()).length, flush, saved, send, tell, atHome, dropped, forRound, finishing, finished, get,
@@ -1205,5 +1256,6 @@ export function createTournaments(app) {
   };
 }
 
+export { RYDER_RULES };
 // The i page for tournaments, in the shape openRules() takes
 const TOURNEY_RULES = { id: 'tournament', title: 'Tournaments', rules: TOURNAMENT_RULES };

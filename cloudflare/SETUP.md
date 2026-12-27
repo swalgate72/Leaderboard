@@ -113,3 +113,16 @@ Closed requests lose the player's name, notes and link after 12 months. Alerts s
 40 a day, because Resend's free plan allows 100 a day and recovery emails need some of them. Requests are still saved past
 that. `GET /api/course-requests/open-count` is public and holds no personal data: an assistant can poll it to know when to look.
 How an assistant works through the queue: `cloudflare/COURSE-REQUESTS.md`.
+
+---
+
+# Ryder Cup tournaments (build 20261227d)
+
+No new binding, secret, table or migration. Ordinary tournaments, including ones being played, carry on as before.
+
+1. **Update the Worker code.** Workers & Pages → `leaderboardsync` → Edit code. Replace everything with
+   `cloudflare-worker.js` from this branch → Deploy. It includes the course requests code above, so do that section first
+   if it has not been done.
+2. **Check it.** `https://leaderboardsync.sw-77d.workers.dev/t/cup` should show `{"ok":true}`.
+
+Until then, publishing a Ryder Cup says it isn't ready on the server yet, and the setup is kept on the phone.
