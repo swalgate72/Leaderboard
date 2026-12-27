@@ -9,14 +9,14 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, TOURNAMENT_RULES } from './formats.js?v=20261227a';
-import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261227a';
-import { boardHtml, signed } from './board.js?v=20261227a';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261227b';
+import { esc, plural, list, initials, chevron, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261227b';
+import { boardHtml, signed } from './board.js?v=20261227b';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
-  makeGroups, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261227a';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261227a';
+  makeGroups, addGroup, roomiest, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
+} from './standings.js?v=20261227b';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261227b';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -476,7 +476,8 @@ export function createTournaments(app) {
           // No signal at the course must not stop a round. Scores go when it is back.
           if (e.code !== 'offline' || force) throw e;
         }
-        const who = order.map(id => byId.get(id)), from = who.map(p => handicapFor(p, s, r)), flow = { ...s, size: who.length };
+        const who = order.map(id => byId.get(id)), from = who.map(p => handicapFor(p, s, r)), flow = { ...s, size: who.length }, most = mostDrives(count, isPairsGame(game) ? 2 : who.length);
+        ['drives', 'minDrives'].forEach(k => { if (flow[k] > most) flow[k] = most; });   // set for a smaller team
         const roundId = await app.startRound({
           flow, plan: roundPlan(flow, from), from, players: who, meId: rec.me, course: r.course, holes: r.holes, shift: hole - offset - 1, date: r.date, state,
           tourn: { code: rec.code, name: t.name, round: r.n, rounds: t.rounds.length, group: gid, ids: order, settings: s },
@@ -1030,14 +1031,14 @@ export function createTournaments(app) {
 
   // ── Groups ─────────────────────────────────────────────────────
   function nextGroups(rec) {
-    const { t } = rec.live, r = currentRound(t), game = gameById(t.settings.game), size = t.settings.size, had = [...t.rounds].reverse().find(x => x.n < r.n && x.groups.length)?.groups;
+    const { t } = rec.live, r = currentRound(t), game = gameById(t.settings.game), had = [...t.rounds].reverse().find(x => x.n < r.n && x.groups.length)?.groups;
     const everyone = rec.live.players, keepOld = () => {
       const ids = new Set(everyone.map(p => p.id)), out = had.map(g => ({ ...g, players: g.players.filter(id => ids.has(id)) }));
-      // Anyone new goes in the first group with room
-      if (!isTeamGame(game) && !isPairsGame(game)) everyone.filter(p => !out.some(g => g.players.includes(p.id))).forEach(p => { const to = out.find(g => g.players.length < size); if (to) to.players.push(p.id); else out.push({ id: `g${out.length + 1}`, time: '', players: [p.id] }); });
+      // Anyone new goes in the smallest group with room
+      if (!isTeamGame(game) && !isPairsGame(game)) everyone.filter(p => !out.some(g => g.players.includes(p.id))).forEach(p => { const to = roomiest(out); if (to) to.players.push(p.id); else addGroup(out, [p.id]); });
       return out;
     };
-    const st = { picked: null, how: had ? 'same' : 'new', groups: had ? keepOld() : makeGroups(everyone.map(p => p.id), size, game) };
+    const st = { picked: null, how: had ? 'same' : 'new', groups: had ? keepOld() : makeGroups(everyone.map(p => p.id), MAX_ON_PHONE, game) };
     groupEditor(rec, r, st, { title: `Round ${r.n} groups`, pick: had && !isTeamGame(game) });
   }
   function moveGroups(rec) {
@@ -1045,19 +1046,22 @@ export function createTournaments(app) {
     groupEditor(rec, r, { picked: null, groups: r.groups.map(g => ({ ...g, players: [...g.players] })) }, { title: 'Move players' });
   }
   function groupEditor(rec, r, st, { title, pick = false }) {
-    const { t } = rec.live, game = gameById(t.settings.game), size = isPairsGame(game) ? 4 : t.settings.size, pairs = isPairsGame(game) ? (r.n > 1 ? 'keep' : 'show') : '';
+    const { t } = rec.live, game = gameById(t.settings.game), pairs = isPairsGame(game) ? (r.n > 1 ? 'keep' : 'show') : '';
+    // The same field drawn again keeps to groups no bigger than last time, so threes stay threes
+    const last = [...t.rounds].reverse().find(x => x.n < r.n && x.groups.length)?.groups ?? [], sizes = last.map(g => g.players.length);
+    const size = sizes.length && sizes.reduce((a, b) => a + b, 0) === rec.live.players.length ? Math.max(...sizes) : MAX_ON_PHONE;
     const locked = startedGroups(rec.live, r);
     const draw = () => {
       view = { code: rec.code, draw: () => {} };
-      const part = groupsPart(ctx, st, draw, { players: rec.live.players, size, pairs, locked });
+      const part = groupsPart(ctx, st, draw, { players: rec.live.players, game, pairs, locked, more: true });
       page({
         key: 'groups', title, meta: t.name, back: () => controls(rec),
-        body: `${pick ? `${seg('how', [['same', 'Same groups'], ['pos', 'By position'], ...(pairs ? [] : [['mix', 'Mix up']])], st.how)}<p class="su-lead su-gap">${{ same: 'The same people play together again.', pos: 'Drawn from the standings. The leaders go out in the last group.', mix: 'A fresh random draw.' }[st.how] ?? ''}</p>` : `<p class="su-lead">Tap a player, then who to swap with or a space.${locked.size ? ' Groups that have started can’t change.' : ''}</p>`}
-          ${part.html}<button type="button" class="su-second tn-wide" data-a="more">Add another group</button>`,
+        body: `${pick ? `${seg('how', [['same', 'Same groups'], ['pos', 'By position'], ...(pairs ? [] : [['mix', 'Mix up']])], st.how)}<p class="su-lead su-gap">${{ same: 'The same people play together again.', pos: 'Drawn from the standings. The leaders go out in the last group.', mix: 'A fresh random draw.' }[st.how] ?? ''}</p>` : `<p class="su-lead">Tap a player, then who to swap with or where to move them. Groups can be different sizes.${locked.size ? ' Groups that have started can’t change.' : ''}</p>`}
+          ${part.html}`,
         foot: footer('Save groups'),
         segs: { how: v => { st.how = v; st.picked = null; if (v === 'same') { nextGroups(rec); return; } st.groups = v === 'pos' ? redrawGroups(rec.live, size) : makeGroups(shuffle(rec.live.players.map(p => p.id)), size, game, st.groups); draw(); } },
         on: {
-          ...part.on, more: () => { let n = 1; while (st.groups.some(g => g.id === `g${n}`)) n++; if (n < 100) st.groups.push({ id: `g${n}`, time: '', players: [] }); draw(); },
+          ...part.on,
           next: (_, b) => run(b, 'Saving…', async () => {
             let clash = false;
             await change(rec, live => {
