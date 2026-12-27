@@ -4395,6 +4395,15 @@ button.su-row { cursor: pointer; }
 .tn-hero h2 { margin-top: 2px; font-size: 23px; font-weight: 900; letter-spacing: -.7px; line-height: 1.15; color: #fff; }
 .tn-hero p { margin-top: 6px; font-size: 14.5px; line-height: 1.4; color: #dcefe3; }
 .tn-hero .su-next, .tn-hero .su-second { margin-top: 13px; }
+.tn-later { display: block; width: 100%; margin-top: 4px; padding: 13px; border: 0; background: none; color: #dcefe3; font: 800 15px/1.15 var(--font-ui); cursor: pointer; }
+.tn-pop .su-sheet { outline: none; }
+.tn-pop .su-sheet h2 { font-size: 25px; overflow-wrap: anywhere; }
+.tn-pop .su-sheet p { font-size: 16px; }
+.tn-pop .tn-pop-in { font-size: 13.5px; font-weight: 800; color: var(--accent); overflow-wrap: anywhere; }
+.tn-pop .tn-pop-ok { font-weight: 800; color: #075c39; }
+.home-tourn { display: grid; gap: 11px; }
+.home-tourn[hidden] { display: none; }
+.home-tourn .tn-hero { margin: 0; padding-bottom: 8px; }
 .tn-name { margin: 4px 3px 9px; font-size: 24px; font-weight: 900; letter-spacing: -.7px; line-height: 1.15; overflow-wrap: anywhere; }
 .tn-facts { padding: 2px 14px; }
 .tn-facts > div { display: flex; justify-content: space-between; gap: 14px; padding: 11px 0; font-size: 15px; line-height: 1.35; }
