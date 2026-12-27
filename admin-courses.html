@@ -432,7 +432,7 @@
       </div>
       <div id="token-list"></div>
       <form id="token-form" style="margin-top:0.6rem;">
-        <label>Name for a new token<input id="token-label" type="text" maxlength="40" placeholder="Muse" required></label>
+        <label>Short name, such as Muse (not the token)<input id="token-label" type="text" autocomplete="off" maxlength="40" placeholder="Muse" required></label>
         <button class="btn btn-primary">Create token</button>
       </form>
       <div class="set-msg" id="token-msg" role="status"></div>
@@ -624,7 +624,7 @@ function enter(session) {
   sessionStorage.removeItem(PENDING);
   for (const f of document.querySelectorAll('#auth-box form')) f.reset();
   document.body.classList.toggle('is-assistant', isAssistant());
-  $('assistant-badge').textContent = isAssistant() ? `Assistant session: ${session.name}` : '';
+  $('assistant-badge').textContent = isAssistant() ? `Assistant session: ${safeName(session.name)}` : '';
   if (isAssistant()) closeSettings();
   $('auth-gate').style.display = 'none';
   $('app').style.display = 'block';
@@ -720,6 +720,9 @@ async function start(error = '') {
 }
 
 // ── Settings ─────────────────────────────────────────────────────
+// A token pasted in as a name must never be on show, whole or in part
+const looksSecret = s => /lba_|\S{20,}/i.test(s ?? '');
+const safeName = s => (looksSecret(s) ? 'name hidden' : s);
 const fmtWhen = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 function say(id, text, bad = false) { $(id).textContent = text; $(id).style.color = bad ? 'var(--red)' : 'var(--green)'; }
 
@@ -737,16 +740,16 @@ async function loadSettings() {
   try {
     const a = await adminData('/account');
     $('set-account').textContent = `Signed in as ${a.email}, on ${a.sessions} ${a.sessions === 1 ? 'browser' : 'browsers'}. This one stays signed in until ${fmtWhen(SESSION.expiresAt)}.`;
-    $('token-list').innerHTML = a.tokens.map(t => `<div class="set-row"><span><strong>${esc(t.label)}</strong><br><span style="color:var(--muted);">Made ${fmtDate(t.createdAt)}. ${t.lastUsedAt ? `Last signed in ${esc(fmtWhen(t.lastUsedAt))}` : 'Not used yet'}</span></span>
-      <button class="btn btn-sm btn-danger" data-revoke="${esc(t.id)}" data-label="${esc(t.label)}">Revoke</button></div>`).join('') || '<p style="color:var(--muted);margin:0;">No tokens yet.</p>';
+    $('token-list').innerHTML = a.tokens.map(t => `<div class="set-row"><span><strong>${esc(safeName(t.label))}</strong><br><span style="color:var(--muted);">Made ${fmtDate(t.createdAt)}. ${t.lastUsedAt ? `Last signed in ${esc(fmtWhen(t.lastUsedAt))}` : 'Not used yet'}</span></span>
+      <button class="btn btn-sm btn-danger" data-revoke="${esc(t.id)}" data-label="${esc(safeName(t.label))}">Revoke</button></div>`).join('') || '<p style="color:var(--muted);margin:0;">No tokens yet.</p>';
     await loadAudit();
   } catch (e) { $('set-error').textContent = 'Could not load settings: ' + e.message; }
 }
 let auditLast = '';
 async function loadAudit(more = false) {
   const { entries } = await adminData(`/account/audit?kind=${$('audit-kind').value}${more ? '&before=' + encodeURIComponent(auditLast) : ''}`);
-  const rows = entries.map(x => `<div class="audit-row">${esc(x.action)}${x.target ? `: <strong>${esc(x.target)}</strong>` : ''}${x.result === 'ok' || (!x.result && x.kind === 'signin') ? '' : ` <span class="bad">${esc(x.result ?? 'not finished')}</span>`}
-    <small>${esc(fmtWhen(x.at))}${x.who ? ` · ${x.kind === 'assistant' ? 'Assistant ' : ''}${esc(x.who)}` : ''}${x.ip ? ` · ${esc(x.ip)}` : ''}</small></div>`).join('');
+  const rows = entries.map(x => `<div class="audit-row">${esc(x.action)}${x.target ? `: <strong>${esc(/token/.test(x.action) ? safeName(x.target) : x.target)}</strong>` : ''}${x.result === 'ok' || (!x.result && x.kind === 'signin') ? '' : ` <span class="bad">${esc(x.result ?? 'not finished')}</span>`}
+    <small>${esc(fmtWhen(x.at))}${x.who ? ` · ${x.kind === 'assistant' ? 'Assistant ' : ''}${esc(x.kind === 'assistant' ? safeName(x.who) : x.who)}` : ''}${x.ip ? ` · ${esc(x.ip)}` : ''}</small></div>`).join('');
   if (more) $('audit-list').insertAdjacentHTML('beforeend', rows);
   else $('audit-list').innerHTML = rows || '<p style="color:var(--muted);">Nothing yet.</p>';
   auditLast = entries.at(-1)?.at ?? auditLast;
@@ -770,6 +773,10 @@ $('set-signout-all').addEventListener('click', async () => {
 });
 $('token-form').addEventListener('submit', async e => {
   e.preventDefault();
+  if (looksSecret($('token-label').value)) {
+    e.target.reset();
+    return say('token-msg', 'That looks like a token or password. Type a short name, such as Muse. The name is shown on the page.', true);
+  }
   try {
     const t = await adminData('/account/tokens', 'POST', { label: $('token-label').value });
     e.target.reset();

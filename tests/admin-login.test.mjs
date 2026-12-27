@@ -143,6 +143,7 @@ await browser().call('POST', '/api/course-requests', { courseName: 'Theale', loc
 const req = all('SELECT id FROM course_requests')[0].id;
 r = await boss.call('POST', A + '/tokens', { label: 'Muse' }); const { token, id: tokenId } = r.d; assert.match(token, /^lba_[\w-]{43}$/);
 assert.ok(!JSON.stringify((await boss.call('GET', A)).d).includes(token), 'shown once');
+assert.equal((await boss.call('POST', A + '/tokens', { label: token })).e.code, 'invalid_label'); assert.equal(all('SELECT * FROM assistant_tokens').length, 1);
 const muse = browser(); mail = []; r = await muse.auth('assistant', { token }); assert.deepEqual([r.status, r.d.session.role, r.d.session.name, mail.length], [200, 'assistant', 'Muse', 0]);
 r = await muse.call('POST', '/admin-api/courses/submit', course('New Place')); assert.equal(r.status, 201); const pending = r.d.id;
 assert.equal((await muse.call('PUT', '/admin-api/courses/pending/' + pending, { ...course('New Place'), town: 'Reading', editOf: 'c_ok' })).status, 200);
