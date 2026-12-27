@@ -15,9 +15,6 @@
 //   GET  /courses              — list approved courses (paginated)
 //   GET  /courses/:id          — get single course by sharedId
 //   POST /courses/submit       — submit a course to the pending queue
-//   GET  /admin/courses/pending — list pending courses (admin only)
-//   POST /admin/courses/approve/:id — approve a pending course
-//   PUT  /admin/courses/:id    — edit an approved course
 //
 // New routes added in Stage 9 (player profiles):
 //   POST /player               — create profile → { id, alias, name, handicapIndex }
@@ -69,30 +66,28 @@
 //   Optional secret COURSE_KEY (20+ characters, for an assistant that researches courses) and
 //   text variable COURSE_ALERT_EMAIL (who is told about requests and courses to validate).
 //   POST   /api/course-requests             — { courseName, location, tees?, notes?, requesterName?, email? } (public, rate limited)
-//   GET    /api/course-requests?status=new  — the queue                    (X-Admin-Key or X-Course-Key)
-//   GET    /api/course-requests/:id         — one request with its card    (either key)
-//   PATCH  /api/course-requests/:id         — { status?, handlerNotes? }   (either key; courseId and duplicateOf need X-Admin-Key)
-//   POST   /api/course-requests/:id/course  — { course, sourceNotes?, handlerNotes? }, checked and saved as provisional (either key)
-//   GET    /api/course-requests/:id/reports/:reportId/photo — a card photo (either key)
-//   POST   /api/course-requests/:id/approve — into the library, and send the "ready" emails (X-Admin-Key)
+//   GET    /api/course-requests?status=new  — the queue                    (X-Course-Key)
+//   GET    /api/course-requests/:id         — one request with its card    (X-Course-Key)
+//   PATCH  /api/course-requests/:id         — { status?, handlerNotes?, duplicateOf? } (X-Course-Key)
+//   POST   /api/course-requests/:id/course  — { course, sourceNotes?, handlerNotes? }, checked and saved as provisional (X-Course-Key)
+//   GET    /api/course-requests/:id/reports/:reportId/photo — a card photo (X-Course-Key)
 //   GET    /api/my-courses                  — provisional courses this player asked for (Bearer token)
 //   POST   /api/my-courses/:id/check        — { version }: looks right (Bearer token)
 //   POST   /api/my-courses/:id/report       — { version, tee?, hole?, note, photo? }: something's wrong (Bearer token)
 //   GET    /courses/catalogue?rev=          — the whole library, or { unchanged: true } (public)
 //
-// Tournaments, for the admin page (X-Admin-Key):
-//   GET    /admin/tournaments             — every tournament still stored, with its last activity
-//   POST   /admin/tournaments/:code/close — finish it: no more joining or scoring, results kept
-//   DELETE /admin/tournaments/:code       — remove it and everything under its code
-//
-// Admin routes require the header: X-Admin-Key: <ADMIN_SECRET env var>
+// Course Admin (schema in cloudflare/migrations/0006_admin_login.sql). Secret ADMIN_EMAIL: where the first account's
+// set-up link goes. Called by the admin pages through ldrbd.app/admin-api/*, with a session cookie:
+//   /admin-api/auth/*     — sign in (email, password, emailed code), assistant sign-in, set-up and reset links, sign out
+//   /admin-api/account/*  — settings: password, sessions, assistant tokens, audit list
+//   /admin-api/courses, /course-requests, /tournaments, /kv-list, /kv-get — see ADMIN_ROUTES for each one and who may use it
 // ================================================================
 
 // ── CORS headers ─────────────────────────────────────────────────
 const CORS = {
   'Access-Control-Allow-Origin':  '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key, X-Course-Key, X-Organiser-Secret, ' +
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Course-Key, X-Organiser-Secret, ' +
     'X-Backup-Id, X-Base-Revision, X-Schema-Version, X-App-Version, X-Checksum-Sha256, X-Backup-Encoding, X-Data-Bytes, X-Force',
   'Access-Control-Expose-Headers': 'X-Backup-Id, X-Backup-Revision, X-Backup-Encoding, X-Checksum-Sha256, X-Schema-Version, X-Created-At, X-Data-Bytes',
 };
@@ -117,11 +112,6 @@ function genCourseId() {
   crypto.getRandomValues(arr);
   for (const b of arr) id += chars[b % chars.length];
   return id;
-}
-
-// ── Admin auth ───────────────────────────────────────────────────
-function isAdmin(request, env) {
-  return request.headers.get('X-Admin-Key') === env.ADMIN_SECRET;
 }
 
 // ── Organiser auth ───────────────────────────────────────────────
@@ -201,9 +191,10 @@ export default {
       return new Response(null, { status: 204, headers: CORS });
     }
 
-    // ── Phase 1: D1-backed identity + invite API ─────────────────
-    if (path.startsWith('/api/')) {
+    // ── Phase 1: D1-backed identity + invite API, and the signed-in admin API ──
+    if (path.startsWith('/api/') || path.startsWith('/admin-api/')) {
       try {
+        if (path.startsWith('/admin-api/')) return await handleAdminApi(request, env, ctx, url, path, method);
         return await handleApi(request, env, ctx, url, path, method);
       } catch (e) {
         console.error('[api]', method, path, e && e.message);
@@ -244,64 +235,9 @@ export default {
       return handlePlayersDownload(path.split('/')[2].toUpperCase(), env);
     }
 
-    // ── Admin: KV key listing (for admin-codes.html) ──────────────
-    if (path === '/admin/kv-list') {
-      if (!isAdmin(request, env)) return err('Unauthorized', 401);
-      return handleAdminKvList(request, env, url);
-    }
-
-    // ── Admin: KV single-key read (for admin-codes.html) ─────────
-    if (path === '/admin/kv-get') {
-      if (!isAdmin(request, env)) return err('Unauthorized', 401);
-      return handleAdminKvGet(request, env, url);
-    }
-
-    // ── Admin: tournaments ────────────────────────────────────────
-    if (path === '/admin/tournaments' || path.startsWith('/admin/tournaments/')) {
-      if (!isAdmin(request, env)) return err('Unauthorized', 401);
-      return handleAdminTournaments(env, method, path);
-    }
-
-    // Admin routes
-    if (path.startsWith('/admin/courses')) {
-      if (!isAdmin(request, env)) return err('Unauthorized', 401);
-
-      // GET /admin/courses/pending
-      if (method === 'GET' && path === '/admin/courses/pending') {
-        return handleAdminPending(env, url);
-      }
-
-      // POST /admin/courses/approve/:id
-      if (method === 'POST' && path.match(/^\/admin\/courses\/approve\/[^/]+$/)) {
-        const id = path.split('/').pop();
-        return handleAdminApprove(id, request, env);
-      }
-
-      // PUT /admin/courses/pending/:id — edit a pending course
-      if (method === 'PUT' && path.match(/^\/admin\/courses\/pending\/[^/]+$/)) {
-        const id = path.split('/').pop();
-        return handleAdminEditPending(id, request, env);
-      }
-
-      // PUT /admin/courses/:id — edit an approved course
-      if (method === 'PUT' && path.match(/^\/admin\/courses\/[^/]+$/)) {
-        const id = path.split('/').pop();
-        return handleAdminEdit(id, request, env);
-      }
-
-      // DELETE /admin/courses/pending/:id — delete a pending course
-      if (method === 'DELETE' && path.match(/^\/admin\/courses\/pending\/[^/]+$/)) {
-        const id = path.split('/').pop();
-        return handleAdminDeletePending(id, env);
-      }
-
-      // DELETE /admin/courses/:id — delete an approved course
-      if (method === 'DELETE' && path.match(/^\/admin\/courses\/[^/]+$/)) {
-        const id = path.split('/').pop();
-        return handleAdminDeleteApproved(id, env);
-      }
-
-      return err('Not found', 404);
+    // The old admin routes. The shared admin key opens nothing any more.
+    if (path.startsWith('/admin/')) {
+      return err('The admin key is no longer used. Sign in at ldrbd.app/admin.', 401);
     }
 
     // ── Player profile routes (Stage 9) ──────────────────────────
@@ -446,14 +382,14 @@ export default {
 //   course:index           — JSON array of approved ids (for listing)
 //   course:pending:index   — JSON array of pending ids
 
-async function handleCourseList(request, env, url) {
+async function handleCourseList(request, env, url, full = false) {
   if (!env.COURSE_LIBRARY) return err('KV not configured', 503);
 
   const q       = (url.searchParams.get('q') ?? '').toLowerCase().trim();
   const cursor  = url.searchParams.get('cursor') ?? undefined;
   const limit   = Math.min(parseInt(url.searchParams.get('limit') ?? '50', 10), 200);
 
-  const show = isAdmin(request, env) ? c => c : publicCourse;
+  const show = full ? c => c : publicCourse;
 
   // A search looks through the whole library, not just the first page
   if (q) {
@@ -601,6 +537,7 @@ async function handleAdminEditPending(id, request, env) {
     ...existing,
     ...updates,
     id,
+    editOf:    existing.editOf,           // which library course it changes was settled when it was sent
     status:    'pending',
     updatedAt: new Date().toISOString(),
   };
@@ -2139,7 +2076,8 @@ async function handleApi(request, env, ctx, url, path, method) {
   if (method === 'GET' && seg[0] === 'health') {
     const courseRequests = await env.DB.prepare('SELECT c.id, r.tees FROM request_courses c JOIN course_requests r ON r.id = c.request_id LIMIT 1').first().then(() => true, () => false);
     return apiOk({ db: true, email: emailConfigured(env), courseRequests,
-      courseKey: String(env.COURSE_KEY ?? '').trim().length >= 20, courseAlerts: canEmail(env) && !!cleanEmail(env.COURSE_ALERT_EMAIL) });
+      courseKey: String(env.COURSE_KEY ?? '').trim().length >= 20, courseAlerts: canEmail(env) && !!cleanEmail(env.COURSE_ALERT_EMAIL),
+      adminLogin: adminReady(env) && await env.DB.prepare('SELECT 1 FROM admin_audit LIMIT 1').first().then(() => true, () => false) });
   }
   if (seg[0] === 'course-requests') return handleCourseRequests(request, env, ctx, url, seg, method);
 
@@ -3193,9 +3131,10 @@ async function apiDeleteAccount(request, env, auth) {
 // their own scorecard. The admin then approves it into the library,
 // corrects it, joins it to a library course, or turns it down.
 //
-// Two keys open the queue: ADMIN_SECRET (X-Admin-Key) and the narrower
-// COURSE_KEY (X-Course-Key), which can read requests and save
-// provisional cards. It cannot approve anything, or touch the library.
+// COURSE_KEY (X-Course-Key) opens the queue for an assistant: it can read
+// requests and save provisional cards. It cannot approve anything, or
+// touch the library. The admin page comes in through ADMIN_ROUTES instead,
+// which passes the role its session has.
 //
 // Everything typed by a player is untrusted text: cleaned and capped
 // here, escaped wherever it is shown. Email addresses are never
@@ -3244,9 +3183,8 @@ async function allCourses(env, prefix) {
   return out.filter(Boolean);
 }
 
-/** 'admin', 'courses', or null. An unset or short COURSE_KEY opens nothing. */
+/** 'courses' or null. An unset or short COURSE_KEY opens nothing. */
 function requestRole(request, env) {
-  if (env.ADMIN_SECRET && isAdmin(request, env)) return 'admin';
   const key = String(env.COURSE_KEY ?? '').trim();
   return key.length >= 20 && request.headers.get('X-Course-Key') === key ? 'courses' : null;
 }
@@ -3259,14 +3197,14 @@ const later = (ctx, p, what) => {
   if (ctx?.waitUntil) ctx.waitUntil(done); else return done;
 };
 
-async function handleCourseRequests(request, env, ctx, url, seg, method) {
+async function handleCourseRequests(request, env, ctx, url, seg, method, sessionRole = null) {
   if (!env.COURSE_LIBRARY) return apiErr('not_configured', 'The course library is not set up.', 503);
   if (seg.length === 1 && method === 'POST') return creqCreate(request, env, ctx);
   if (seg.length === 2 && seg[1] === 'open-count' && method === 'GET') return creqOpenCount(request, env);
 
   const ipKey = 'creq_key:' + (await clientKey(request));
-  if (!(await rateLimit(env, ipKey, 20, 3600, { peek: true }))) return tooMany();
-  const role = requestRole(request, env);
+  if (!sessionRole && !(await rateLimit(env, ipKey, 20, 3600, { peek: true }))) return tooMany();
+  const role = sessionRole ?? requestRole(request, env);
   if (!role) {
     await rateLimit(env, ipKey, 20, 3600);
     return apiErr('unauthorised', 'A valid key is needed.', 401);
@@ -3451,8 +3389,8 @@ async function creqList(env, ctx, url, role) {
 }
 
 // ── PATCH /api/course-requests/:id ───────────────────────────────
-// { status?, handlerNotes? } or { duplicateOf } (another request asks for the same course) with either
-// key. { courseId } (a library course already answers this) needs the admin key.
+// { status?, handlerNotes? } or { duplicateOf } (another request asks for the same course) from either
+// role. { courseId } (a library course already answers this) needs the admin.
 // Once there is a provisional course, only the admin can close the request.
 async function creqUpdate(request, env, ctx, row, role) {
   const { body } = await readJson(request);
@@ -3465,7 +3403,7 @@ async function creqUpdate(request, env, ctx, row, role) {
   // Saving a card already links its course, so repeating the link changes nothing
   if (body.courseId !== undefined && course?.status === 'provisional' && body.courseId === course.id) delete body.courseId;
   if (body.courseId !== undefined || body.duplicateOf !== undefined) {
-    if (role !== 'admin' && (body.courseId !== undefined || course)) return apiErr('admin_only', 'Only the admin key can do this.', 403);
+    if (role !== 'admin' && (body.courseId !== undefined || course)) return apiErr('admin_only', 'Only the admin can do this.', 403);
     if (row.status === 'approved') return apiErr('already_approved', 'This course is already in the library.', 409);
   }
   if (body.courseId !== undefined) {
@@ -3494,7 +3432,7 @@ async function creqUpdate(request, env, ctx, row, role) {
 
   if (status !== row.status) {
     if (status === 'approved' && role === 'admin') return creqApprove(env, row);
-    // Either key may say a saved card is ready for the admin, or put it back
+    // Either role may say a saved card is ready for the admin, or put it back
     const saved = ['provisional', 'awaiting-validation'], move = saved.includes(status) && course?.status === 'provisional' && ['researching', ...saved].includes(row.status);
     if (!move && [...saved, 'approved'].includes(status)) return apiErr('use_course_routes', 'This status is set by saving, checking or approving a course.', 409);
     if (row.status === 'approved') return apiErr('already_approved', 'This course is already in the library.', 409);
@@ -3739,4 +3677,447 @@ async function keepVersions(env, before, after) {
       saveVersion(env, after.id, after.version, 'admin', card(after)),
     ]);
   } catch (e) { console.error('[course-versions]', e && e.message); }
+}
+
+// ================================================================
+// COURSE ADMIN: SIGN-IN, ASSISTANT ACCESS AND THE AUDIT LIST
+// (schema in cloudflare/migrations/0006_admin_login.sql)
+//
+// The admin pages call /admin-api/* on their own address, and Vercel passes
+// it on to this Worker (vercel.json), so the session can live in a cookie
+// that page scripts cannot read.
+//
+// An admin signs in with email, password and an emailed code, for 24 hours.
+// An assistant signs in with a token an admin made, with fewer rights.
+// ADMIN_ROUTES is the whole list of what a session can do, and who may do it.
+//
+// Secret ADMIN_EMAIL: where the one-time link that makes the first account
+// is sent. It does nothing once an account exists.
+// Passwords are PBKDF2 (Workers allow at most 100,000 rounds) over an HMAC
+// keyed with EMAIL_HASH_KEY, so a copy of the database alone can't be guessed at.
+// ================================================================
+
+const ADMIN_COOKIE      = '__Host-lb_admin';
+const ADMIN_SESSION_MS  = 24 * 3600 * 1000;
+const ADMIN_LINK_MS     = 30 * 60 * 1000;
+const ADMIN_CODE_MS     = 10 * 60 * 1000;
+const ADMIN_LOGIN_MS    = 30 * 60 * 1000;   // how long one password entry can ask for fresh codes
+const ADMIN_TRIES       = 5;                // wrong codes per sign-in, and failures before a lock
+const ADMIN_RESENDS     = 5;
+const ADMIN_LOCK_SECS   = 15 * 60;
+const ADMIN_KEEP_MS     = 365 * 24 * 3600 * 1000;
+const PBKDF2_ROUNDS     = 100000;
+const ADMIN_PASSWORD_MIN = 12;
+
+const adminBadLogin = () => apiErr('not_recognised', 'Email, password or code not recognised.', 401);
+const adminLocked   = () => apiErr('locked', 'Too many attempts. Please try again in 15 minutes.', 429);
+const inMs = ms => new Date(Date.now() + ms).toISOString();
+const adminReady = env => emailConfigured(env);
+
+/** The visitor's address. Vercel overwrites x-vercel-forwarded-for, but someone calling the Worker directly can invent it. */
+const adminIp = request => (request.headers.get('X-Vercel-Forwarded-For') || request.headers.get('CF-Connecting-IP') || 'unknown').split(',')[0].trim().slice(0, 45);
+
+async function adminHmac(env, text) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.EMAIL_HASH_KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('lb-admin:' + text)));
+}
+function sameText(a, b) {
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i % (b.length || 1));
+  return diff === 0;
+}
+async function hashPassword(env, password, salt = newDeviceToken(), rounds = PBKDF2_ROUNDS) {
+  const key = await crypto.subtle.importKey('raw', await adminHmac(env, 'password:' + password.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: rounds }, key, 256);
+  return `pbkdf2-sha256$${rounds}$${salt}$${base64url(new Uint8Array(bits))}`;
+}
+/** Takes as long for an unknown account (no stored hash) as for a real one. */
+async function checkPassword(env, password, stored) {
+  const [, rounds, salt] = (stored ?? `x$${PBKDF2_ROUNDS}$no-such-account`).split('$');
+  return sameText(await hashPassword(env, password, salt, Number(rounds)), stored ?? '') && !!stored;
+}
+const goodPassword = p => typeof p === 'string' && p.length >= ADMIN_PASSWORD_MIN && p.length <= 200;
+const weakPassword = () => apiErr('weak_password', `Use a password of at least ${ADMIN_PASSWORD_MIN} characters.`, 422);
+
+function newAdminCode() {
+  const n = new Uint32Array(1);
+  do crypto.getRandomValues(n); while (n[0] >= 4294000000);
+  return String(n[0] % 1000000).padStart(6, '0');
+}
+const adminCodeHash = async (env, loginId, code) => base64url(await adminHmac(env, `code:${loginId}:${code}`));
+
+/** Counts a try before it is checked. Returns the count: over the limit means refused, until 15 minutes after the last one allowed. */
+async function adminTry(env, key, limit = ADMIN_TRIES) {
+  const t = Math.floor(Date.now() / 1000);
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count        = CASE WHEN rate_limits.window_start <= ?3 THEN 1 ELSE rate_limits.count + 1 END,
+       window_start = CASE WHEN rate_limits.window_start > ?3 AND rate_limits.count >= ?4 THEN rate_limits.window_start ELSE ?2 END
+     RETURNING count`
+  ).bind(key, t, t - ADMIN_LOCK_SECS, limit).first();
+  return row.count;
+}
+const adminForgive = (env, ...keys) => env.DB.batch(keys.map(k => env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(k)));
+
+const auditInsert = (env, request, { kind, who = null, action, target = null, result = null }) => {
+  const id = crypto.randomUUID();
+  return { id, stmt: env.DB.prepare('INSERT INTO admin_audit (id, at, kind, who, action, target, result, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, nowIso(), kind, who, action, target && creqText(target, 160), result, adminIp(request)) };
+};
+const audit = async (env, request, entry) => { const { id, stmt } = auditInsert(env, request, entry); await stmt.run(); return id; };
+const auditSignin = (env, request, action, who = null, result = null) => audit(env, request, { kind: 'signin', who, action, result });
+
+/** One failure allowance for the address the person came from, and a wider one for the connection itself. */
+async function adminIpTry(env, request) {
+  const ip = adminIp(request), via = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const key = 'adm_ip:' + (await sha256Hex('lb-rl:' + ip)).slice(0, 32);
+  const n = await adminTry(env, key);
+  const wide = via === ip ? 0 : await adminTry(env, 'adm_via:' + (await sha256Hex('lb-rl:' + via)).slice(0, 32), 60);
+  if (n === ADMIN_TRIES + 1) await auditSignin(env, request, 'Locked for 15 minutes: too many tries from this address');
+  return { key, ok: n <= ADMIN_TRIES && wide <= 60 };
+}
+
+const adminCookie = (value, secs) => `${ADMIN_COOKIE}=${value}; Path=/; Max-Age=${secs}; HttpOnly; Secure; SameSite=Lax`;
+function withCookie(res, value, secs) { res.headers.append('Set-Cookie', adminCookie(value, secs)); return res; }
+const adminCookieValue = request => (request.headers.get('Cookie') || '').split(/;\s*/).find(c => c.startsWith(ADMIN_COOKIE + '='))?.slice(ADMIN_COOKIE.length + 1) ?? '';
+
+async function adminSession(request, env) {
+  const token = adminCookieValue(request);
+  if (!/^[A-Za-z0-9_\-]{43}$/.test(token)) return null;
+  const s = await env.DB.prepare(
+    `SELECT s.id, s.account_id, s.expires_at, s.token_id, a.email, t.label FROM admin_sessions s
+       JOIN admin_accounts a ON a.id = s.account_id LEFT JOIN assistant_tokens t ON t.id = s.token_id
+      WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND (s.token_id IS NULL OR t.revoked_at IS NULL)`
+  ).bind(await sha256Hex(token), nowIso()).first();
+  return s && { ...s, role: s.token_id ? 'assistant' : 'admin', who: s.token_id ? s.label : s.email };
+}
+const sessionView = s => ({ role: s.role, name: s.who, expiresAt: s.expires_at });
+
+async function startAdminSession(env, accountId, tokenId = null) {
+  const token = newDeviceToken(), expires = inMs(ADMIN_SESSION_MS);
+  await env.DB.prepare('INSERT INTO admin_sessions (id, token_hash, account_id, token_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), await sha256Hex(token), accountId, tokenId, nowIso(), expires).run();
+  return { token, expires };
+}
+const endSessions = (env, accountId, exceptId = '') =>
+  env.DB.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL AND id <> ?').bind(nowIso(), accountId, exceptId);
+
+/** Old rows go: sign-ins and sessions after a day or so, the audit list after a year. */
+const adminTidy = env => env.DB.batch([
+  env.DB.prepare('DELETE FROM admin_logins WHERE expires_at < ?').bind(inMs(-ADMIN_SESSION_MS)),
+  env.DB.prepare('DELETE FROM admin_links WHERE expires_at < ?').bind(inMs(-ADMIN_SESSION_MS)),
+  env.DB.prepare('DELETE FROM admin_sessions WHERE expires_at < ?').bind(inMs(-ADMIN_SESSION_MS)),
+  env.DB.prepare('DELETE FROM admin_audit WHERE at < ?').bind(inMs(-ADMIN_KEEP_MS)),
+]);
+
+async function handleAdminApi(request, env, ctx, url, path, method) {
+  if (!env.DB || !adminReady(env)) return apiErr('not_configured', 'Admin sign-in needs the database and email settings on the server.', 503);
+  // Another site can make a browser send a form here, but never with this header
+  if (method !== 'GET' && request.headers.get('X-Admin-Request') !== '1') return apiErr('bad_request', 'This request did not come from the admin page.', 403);
+  const seg = path.split('/').filter(Boolean).slice(1);
+  try {
+    if (seg[0] === 'auth') return await handleAdminAuth(request, env, ctx, seg.slice(1).join('/'), method);
+    return await adminDispatch(request, env, ctx, url, '/' + seg.join('/'), method);
+  } catch (e) {
+    if (/no such table: (admin|assistant)_/.test(e?.message ?? '')) return apiErr('no_tables', 'The admin tables have not been added to the database yet.', 503);
+    throw e;
+  }
+}
+
+// ── /admin-api/auth/* ────────────────────────────────────────────
+async function handleAdminAuth(request, env, ctx, route, method) {
+  if (method === 'GET' && route === 'state') {
+    const s = await adminSession(request, env);
+    if (s) return apiOk({ session: sessionView(s) });
+    const any = await env.DB.prepare('SELECT 1 FROM admin_accounts LIMIT 1').first();
+    return apiOk({ session: null, setupNeeded: !any, setupEmail: !any && !!cleanEmail(env.ADMIN_EMAIL) });
+  }
+  if (method !== 'POST') return apiErr('not_found', 'Not found.', 404);
+  const { body } = await readJson(request);
+  if (!body) return apiErr('invalid_request', 'Send a JSON object.', 422);
+  if (route === 'login')     return adminLogin(request, env, ctx, body);
+  if (route === 'resend')    return adminResend(request, env, body);
+  if (route === 'code')      return adminCode(request, env, body);
+  if (route === 'assistant') return assistantLogin(request, env, body);
+  if (route === 'logout')    return adminLogout(request, env);
+  if (route === 'forgot')    return adminForgot(request, env, ctx, body);
+  if (route === 'setup')     return adminSetup(request, env);
+  if (route === 'password')  return adminSetPassword(request, env, body);
+  return apiErr('not_found', 'Not found.', 404);
+}
+
+const sendAdminCode = (env, to, code) => sendEmail(env, { to, subject: 'Your Leaderboard admin code',
+  text: `Your Leaderboard admin code is ${code}. It expires in 10 minutes. If you didn't request this, ignore this email.` });
+const codeNotSent = () => apiErr('email_failed', 'The code could not be emailed. Please try again in a few minutes.', 503);
+
+async function adminLogin(request, env, ctx, body) {
+  const email = cleanEmail(body.email) ?? '', password = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
+  const ip = await adminIpTry(env, request);
+  if (!ip.ok) return adminLocked();
+  const acctKey = 'adm_acct:' + (await sha256Hex('lb-rl:' + email)).slice(0, 32);
+  const tries = await adminTry(env, acctKey);
+  if (tries > ADMIN_TRIES) {
+    if (tries === ADMIN_TRIES + 1) await auditSignin(env, request, 'Locked for 15 minutes: too many tries on one account');
+    return adminLocked();
+  }
+  const account = email ? await env.DB.prepare('SELECT * FROM admin_accounts WHERE email = ?').bind(email).first() : null;
+  if (!(await checkPassword(env, password, account?.password_hash))) {
+    await auditSignin(env, request, 'Sign-in failed: wrong email or password');
+    return adminBadLogin();
+  }
+  await adminForgive(env, acctKey, ip.key);
+  // Someone with the password still can't fill the inbox, or buy endless guesses at codes
+  if (!(await rateLimit(env, 'adm_codes:' + account.id, 10, 3600))) return apiErr('rate_limited', 'Too many sign-ins. Please try again in an hour.', 429);
+
+  const id = crypto.randomUUID(), login = newDeviceToken(), code = newAdminCode(), ts = nowIso();
+  await env.DB.prepare(
+    `INSERT INTO admin_logins (id, token_hash, account_id, code_hash, code_expires_at, last_sent_at, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)`
+  ).bind(id, await sha256Hex(login), account.id, await adminCodeHash(env, id, code), inMs(ADMIN_CODE_MS), ts, inMs(ADMIN_LOGIN_MS)).run();
+  const sent = await sendAdminCode(env, account.email, code);
+  await auditSignin(env, request, 'Password accepted, code emailed', account.email, sent.ok ? 'ok' : 'email failed');
+  await later(ctx, adminTidy(env), 'admin tidy');
+  return sent.ok ? apiOk({ login }) : codeNotSent();
+}
+
+async function adminResend(request, env, body) {
+  const hash = await sha256Hex(String(body.login ?? '')), code = newAdminCode();
+  const row = await env.DB.prepare('SELECT l.*, a.email FROM admin_logins l JOIN admin_accounts a ON a.id = l.account_id WHERE l.token_hash = ?').bind(hash).first();
+  if (!row || row.used_at || row.attempts >= ADMIN_TRIES || row.expires_at <= nowIso()) return apiErr('start_again', 'Please enter your email and password again.', 410);
+  if (row.sends > ADMIN_RESENDS) return apiErr('rate_limited', 'No more codes can be sent for this sign-in. Please enter your email and password again.', 429);
+  // The time and count are checked again as they change, so two quick presses send one code
+  const won = await env.DB.prepare(
+    `UPDATE admin_logins SET code_hash = ?1, code_expires_at = ?2, sends = sends + 1, last_sent_at = ?3
+      WHERE id = ?4 AND sends = ?5 AND last_sent_at <= ?6 AND used_at IS NULL RETURNING id`
+  ).bind(await adminCodeHash(env, row.id, code), inMs(ADMIN_CODE_MS), nowIso(), row.id, row.sends, inMs(-60 * 1000)).first();
+  if (!won) return apiErr('rate_limited', 'Please wait a minute before asking for another code.', 429);
+  const sent = await sendAdminCode(env, row.email, code);
+  await auditSignin(env, request, 'Another code emailed', row.email, sent.ok ? 'ok' : 'email failed');
+  return sent.ok ? apiOk({ sent: true, left: ADMIN_RESENDS - row.sends }) : codeNotSent();
+}
+
+async function adminCode(request, env, body) {
+  const hash = await sha256Hex(String(body.login ?? '')), code = String(body.code ?? '').replace(/\D/g, '').slice(0, 10);
+  // The try is counted before the code is looked at, so guesses sent together can't share one
+  const row = await env.DB.prepare(
+    `UPDATE admin_logins SET attempts = attempts + 1 WHERE token_hash = ? AND attempts < ? AND used_at IS NULL AND expires_at > ?
+     RETURNING id, account_id, code_hash, code_expires_at, attempts`).bind(hash, ADMIN_TRIES, nowIso()).first();
+  if (!row) return apiErr('start_again', 'Please enter your email and password again.', 410);
+  const right = sameText(await adminCodeHash(env, row.id, code), row.code_hash) && row.code_expires_at > nowIso();
+  const used = right && await env.DB.prepare('UPDATE admin_logins SET used_at = ? WHERE id = ? AND used_at IS NULL RETURNING id').bind(nowIso(), row.id).first();
+  const { email } = await env.DB.prepare('SELECT email FROM admin_accounts WHERE id = ?').bind(row.account_id).first();
+  if (!used) {
+    const last = row.attempts >= ADMIN_TRIES;
+    await auditSignin(env, request, last ? 'Sign-in stopped: five wrong codes' : 'Sign-in failed: wrong or expired code', email);
+    return last ? apiErr('start_again', 'Too many wrong codes. Please enter your email and password again.', 410) : adminBadLogin();
+  }
+  const s = await startAdminSession(env, row.account_id);
+  await auditSignin(env, request, 'Signed in', email, 'ok');
+  return withCookie(apiOk({ session: { role: 'admin', name: email, expiresAt: s.expires } }), s.token, ADMIN_SESSION_MS / 1000);
+}
+
+async function assistantLogin(request, env, body) {
+  const ip = await adminIpTry(env, request);
+  if (!ip.ok) return adminLocked();
+  const t = await env.DB.prepare('SELECT * FROM assistant_tokens WHERE token_hash = ? AND revoked_at IS NULL').bind(await sha256Hex(String(body.token ?? '').trim())).first();
+  if (!t) {
+    await auditSignin(env, request, 'Sign-in failed: wrong or revoked assistant token');
+    return apiErr('not_recognised', 'That token was not recognised.', 401);
+  }
+  await adminForgive(env, ip.key);
+  const s = await startAdminSession(env, t.account_id, t.id);
+  await env.DB.prepare('UPDATE assistant_tokens SET last_used_at = ? WHERE id = ?').bind(nowIso(), t.id).run();
+  await audit(env, request, { kind: 'assistant', who: t.label, action: 'Signed in', result: 'ok' });
+  return withCookie(apiOk({ session: { role: 'assistant', name: t.label, expiresAt: s.expires } }), s.token, ADMIN_SESSION_MS / 1000);
+}
+
+async function adminLogout(request, env) {
+  const s = await adminSession(request, env);
+  if (s) {
+    await env.DB.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE id = ?').bind(nowIso(), s.id).run();
+    await audit(env, request, { kind: s.role === 'assistant' ? 'assistant' : 'signin', who: s.who, action: 'Signed out', result: 'ok' });
+  }
+  return withCookie(apiOk({ signedOut: true }), '', 0);
+}
+
+async function adminLink(env, purpose, accountId, to) {
+  const token = newDeviceToken();
+  await env.DB.prepare('INSERT INTO admin_links (id, token_hash, purpose, account_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), await sha256Hex(token), purpose, accountId, nowIso(), inMs(ADMIN_LINK_MS)).run();
+  const setup = purpose === 'setup';
+  return sendEmail(env, { to, subject: setup ? 'Set up your Leaderboard admin account' : 'Reset your Leaderboard admin password',
+    text: `${setup ? 'Choose the password for your Leaderboard admin account' : 'Choose a new password for Leaderboard admin'}:\n\n${APP_ORIGIN}/admin#${purpose}=${token}\n\nThe link works once, for 30 minutes. If you didn't ask for this, ignore this email.\n\nLeaderboard` });
+}
+
+/** Always the same answer, straight away, whether or not there is such an account. */
+async function adminForgot(request, env, ctx, body) {
+  const ip = (await sha256Hex('lb-rl:' + adminIp(request))).slice(0, 32);
+  if (!(await rateLimit(env, 'adm_forgot:' + ip, 5, 3600))) return tooMany();
+  const email = cleanEmail(body.email);
+  await later(ctx, (async () => {
+    const account = email && await env.DB.prepare('SELECT id, email FROM admin_accounts WHERE email = ?').bind(email).first();
+    if (!account) return auditSignin(env, request, 'Password reset asked for, but not for an admin account');
+    if (!(await rateLimit(env, 'adm_forgot_acct:' + account.id, 3, 3600))) return;
+    const sent = await adminLink(env, 'reset', account.id, account.email);
+    await auditSignin(env, request, 'Password reset link emailed', account.email, sent.ok ? 'ok' : 'email failed');
+  })(), 'admin reset');
+  return apiOk({ sent: true });
+}
+
+/** The first account only. The link always goes to ADMIN_EMAIL, whoever asks. */
+async function adminSetup(request, env) {
+  const to = cleanEmail(env.ADMIN_EMAIL);
+  if (await env.DB.prepare('SELECT 1 FROM admin_accounts LIMIT 1').first()) return apiErr('already_set_up', 'The admin account already exists. Please sign in.', 409);
+  if (!to) return apiErr('not_configured', 'Add the secret ADMIN_EMAIL to the Worker first.', 503);
+  if (!(await rateLimit(env, 'adm_setup', 5, 3600))) return tooMany();
+  const sent = await adminLink(env, 'setup', null, to);
+  await auditSignin(env, request, 'Set-up link emailed', null, sent.ok ? 'ok' : 'email failed');
+  return sent.ok ? apiOk({ sent: true, hint: emailHint(to) }) : apiErr('email_failed', 'The email could not be sent. Please try again in a few minutes.', 503);
+}
+
+/** Finishes a set-up or reset link. */
+async function adminSetPassword(request, env, body) {
+  if (!goodPassword(body.password)) return weakPassword();
+  const ts = nowIso();
+  const link = await env.DB.prepare('UPDATE admin_links SET used_at = ?1 WHERE token_hash = ?2 AND used_at IS NULL AND expires_at > ?1 RETURNING purpose, account_id')
+    .bind(ts, await sha256Hex(String(body.token ?? ''))).first();
+  const dead = () => apiErr('link_expired', 'This link has been used or has expired. Please ask for a new one.', 410);
+  if (!link) return dead();
+  const hash = await hashPassword(env, body.password);
+  if (link.purpose === 'setup') {
+    const email = cleanEmail(env.ADMIN_EMAIL);
+    const made = email && await env.DB.prepare(
+      `INSERT INTO admin_accounts (id, email, password_hash, created_at, password_changed_at)
+       SELECT ?1, ?2, ?3, ?4, ?4 WHERE NOT EXISTS (SELECT 1 FROM admin_accounts) RETURNING id`).bind(crypto.randomUUID(), email, hash, ts).first();
+    if (!made) return dead();
+    await auditSignin(env, request, 'Admin account created', email, 'ok');
+    return apiOk({ email });
+  }
+  const { email } = await env.DB.prepare('SELECT email FROM admin_accounts WHERE id = ?').bind(link.account_id).first();
+  await env.DB.batch([...newPasswordStatements(env, link.account_id, hash, ts), endSessions(env, link.account_id)]);
+  await adminForgive(env, 'adm_acct:' + (await sha256Hex('lb-rl:' + email)).slice(0, 32));
+  await auditSignin(env, request, 'Password reset, everyone signed out', email, 'ok');
+  return apiOk({ email });
+}
+/** A new password also ends half-finished sign-ins and any other reset link. */
+const newPasswordStatements = (env, accountId, hash, ts) => [
+  env.DB.prepare('UPDATE admin_accounts SET password_hash = ?, password_changed_at = ? WHERE id = ?').bind(hash, ts, accountId),
+  env.DB.prepare('UPDATE admin_logins SET used_at = ? WHERE account_id = ? AND used_at IS NULL').bind(ts, accountId),
+  env.DB.prepare('UPDATE admin_links SET used_at = ? WHERE account_id = ? AND used_at IS NULL').bind(ts, accountId),
+];
+
+// ── Everything a signed-in session can do ────────────────────────
+// [method, path, who, action, run, target]. who: 'admin' only, or 'both' (an admin or an assistant).
+// action is the wording in the audit list. A leading '~' logs it for an assistant only.
+const nameInKv = kind => async (env, [id]) => {
+  const c = await env.COURSE_LIBRARY?.get(`course:${kind}:${id}`, { type: 'json' });
+  return c ? `${c.name} (${id})` : id;
+};
+const nameOfRequest = async (env, [id]) => { const r = await requestById(env, id); return r ? `${r.course_name} (${id})` : id; };
+const tournTarget = async (env, [raw]) => { const code = raw.toUpperCase(), t = await env.GAMES?.get('t2:' + code, { type: 'json' }); return t?.name ? `${t.name} (${code})` : code; };
+const viaRequests = c => handleCourseRequests(c.request, c.env, c.ctx, c.url, c.path.split('/').filter(Boolean), c.method, c.session.role === 'admin' ? 'admin' : 'courses');
+const viaTournaments = c => handleAdminTournaments(c.env, c.method, '/admin' + c.path);
+
+const ADMIN_ROUTES = [
+  ['GET',    /^\/courses$/,                        'both',  null, c => handleCourseList(c.request, c.env, c.url, true)],
+  ['GET',    /^\/courses\/pending$/,               'both',  '~Looked at the course lists', c => handleAdminPending(c.env, c.url)],
+  ['POST',   /^\/courses\/submit$/,                'both',  'Submitted a pending course', c => handleCourseSubmit(c.request, c.env),
+    async (env, m, request) => { try { return String((await request.clone().json()).name ?? ''); } catch { return null; } }],
+  ['PUT',    /^\/courses\/pending\/([\w-]+)$/,     'both',  'Edited a pending course', c => handleAdminEditPending(c.m[0], c.request, c.env), nameInKv('pending')],
+  ['POST',   /^\/courses\/approve\/([\w-]+)$/,     'admin', 'Approved a course', c => handleAdminApprove(c.m[0], c.request, c.env), nameInKv('pending')],
+  ['DELETE', /^\/courses\/pending\/([\w-]+)$/,     'admin', 'Discarded a pending course', c => handleAdminDeletePending(c.m[0], c.env), nameInKv('pending')],
+  ['PUT',    /^\/courses\/([\w-]+)$/,              'admin', 'Edited an approved course', c => handleAdminEdit(c.m[0], c.request, c.env), nameInKv('approved')],
+  ['DELETE', /^\/courses\/([\w-]+)$/,              'admin', 'Deleted an approved course', c => handleAdminDeleteApproved(c.m[0], c.env), nameInKv('approved')],
+  ['GET',    /^\/course-requests$/,                'both',  null, viaRequests],
+  ['GET',    /^\/course-requests\/([\w-]+)$/,      'both',  '~Opened a course request', viaRequests, nameOfRequest],
+  ['GET',    /^\/course-requests\/([\w-]+)\/reports\/[\w-]+\/photo$/, 'both', '~Opened a player’s photo', viaRequests, nameOfRequest],
+  ['PATCH',  /^\/course-requests\/([\w-]+)$/,      'admin', 'Updated a course request', viaRequests, nameOfRequest],
+  ['POST',   /^\/course-requests\/([\w-]+)\/course$/,  'admin', 'Corrected a provisional course', viaRequests, nameOfRequest],
+  ['POST',   /^\/course-requests\/([\w-]+)\/approve$/, 'admin', 'Approved a requested course', viaRequests, nameOfRequest],
+  ['GET',    /^\/tournaments$/,                    'admin', null, viaTournaments],
+  ['POST',   /^\/tournaments\/([A-Za-z0-9]+)\/close$/, 'admin', 'Closed a tournament', viaTournaments, tournTarget],
+  ['DELETE', /^\/tournaments\/([A-Za-z0-9]+)$/,    'admin', 'Deleted a tournament', viaTournaments, tournTarget],
+  ['GET',    /^\/kv-list$/,                        'admin', null, c => handleAdminKvList(c.request, c.env, c.url)],
+  ['GET',    /^\/kv-get$/,                         'admin', null, c => handleAdminKvGet(c.request, c.env, c.url)],
+  ['GET',    /^\/account$/,                        'admin', null, adminAccount],
+  ['GET',    /^\/account\/audit$/,                 'admin', null, adminAuditList],
+  ['POST',   /^\/account\/password$/,              'admin', 'Changed the password', adminChangePassword],
+  ['POST',   /^\/account\/sign-out-everywhere$/,   'admin', 'Signed out everywhere', adminSignOutAll],
+  ['POST',   /^\/account\/tokens$/,                'admin', 'Created an assistant token', adminCreateToken],
+  ['DELETE', /^\/account\/tokens\/([\w-]+)$/,      'admin', 'Revoked an assistant token', adminRevokeToken,
+    async (env, [id]) => (await env.DB.prepare('SELECT label FROM assistant_tokens WHERE id = ?').bind(id).first())?.label],
+];
+
+async function adminDispatch(request, env, ctx, url, path, method) {
+  const session = await adminSession(request, env);
+  if (!session) return apiErr('signed_out', 'Please sign in.', 401);
+  const route = ADMIN_ROUTES.find(r => r[0] === method && r[1].test(path));
+  if (!route) return apiErr('not_found', 'Not found.', 404);
+  const [, pattern, who, label, run, target] = route, m = path.match(pattern).slice(1);
+  const allowed = who === 'both' || session.role === 'admin';
+  const action = label?.startsWith('~') ? (session.role === 'assistant' ? label.slice(1) : null) : label;
+
+  // Written down before it happens, so nothing can be done without a line in the list
+  const logged = action || !allowed ? await audit(env, request, {
+    kind: session.role, who: session.who, action: action ?? `Tried to open ${path}`,
+    target: (await target?.(env, m, request)) ?? null, result: allowed ? null : 'refused' }) : null;
+  if (!allowed) return apiErr('not_allowed', 'An assistant session can’t do this.', 403);
+
+  const res = await run({ request, env, ctx, url, path, method, m, session });
+  if (logged) await env.DB.prepare('UPDATE admin_audit SET result = ? WHERE id = ?').bind(res.ok ? 'ok' : `failed (${res.status})`, logged).run();
+  // Shared caches must never hold an admin answer, and other sites never need to read one
+  const headers = new Headers(res.headers);
+  headers.set('Cache-Control', 'no-store');
+  for (const h of Object.keys(CORS)) headers.delete(h);
+  return new Response(res.body, { status: res.status, headers });
+}
+
+// ── Settings ─────────────────────────────────────────────────────
+async function adminAccount({ env, session }) {
+  const live = await env.DB.prepare('SELECT COUNT(*) AS n FROM admin_sessions WHERE account_id = ? AND revoked_at IS NULL AND expires_at > ? AND token_id IS NULL').bind(session.account_id, nowIso()).first();
+  const { results } = await env.DB.prepare('SELECT id, label, created_at, last_used_at FROM assistant_tokens WHERE revoked_at IS NULL ORDER BY created_at').all();
+  return apiOk({ email: session.email, sessions: live.n, tokens: results.map(t => ({ id: t.id, label: t.label, createdAt: t.created_at, lastUsedAt: t.last_used_at })) });
+}
+
+async function adminAuditList({ env, url }) {
+  const kind = url.searchParams.get('kind'), before = url.searchParams.get('before') || '9999';
+  const { results } = await env.DB.prepare(
+    `SELECT at, kind, who, action, target, result, ip FROM admin_audit WHERE (?1 IS NULL OR kind = ?1) AND at < ?2 ORDER BY at DESC, rowid DESC LIMIT 100`).bind(kind || null, before).all();
+  return apiOk({ entries: results });
+}
+
+async function adminChangePassword({ request, env, session }) {
+  const { body } = await readJson(request);
+  if (!goodPassword(body?.password)) return weakPassword();
+  const key = 'adm_change:' + session.account_id;
+  if ((await adminTry(env, key)) > ADMIN_TRIES) return adminLocked();
+  const { password_hash } = await env.DB.prepare('SELECT password_hash FROM admin_accounts WHERE id = ?').bind(session.account_id).first();
+  if (!(await checkPassword(env, String(body.current ?? '').slice(0, 200), password_hash))) return apiErr('not_recognised', 'Your current password was not recognised.', 403);
+  await env.DB.batch([...newPasswordStatements(env, session.account_id, await hashPassword(env, body.password), nowIso()), endSessions(env, session.account_id, session.id)]);
+  await adminForgive(env, key);
+  return apiOk({ changed: true });
+}
+
+async function adminSignOutAll({ env, session }) {
+  await endSessions(env, session.account_id).run();
+  return apiOk({ signedOut: true });
+}
+
+async function adminCreateToken({ request, env, session }) {
+  const { body } = await readJson(request);
+  const label = creqText(body?.label, 40) || 'Assistant';
+  const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM assistant_tokens WHERE revoked_at IS NULL').first();
+  if (n >= 5) return apiErr('too_many_tokens', 'There are already five. Revoke one first.', 409);
+  const token = 'lba_' + newDeviceToken(), id = crypto.randomUUID();
+  await env.DB.prepare('INSERT INTO assistant_tokens (id, token_hash, account_id, label, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, await sha256Hex(token), session.account_id, label, nowIso()).run();
+  return apiOk({ id, label, token }, 201);
+}
+
+async function adminRevokeToken({ env, m }) {
+  const ts = nowIso();
+  const gone = await env.DB.prepare('UPDATE assistant_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL RETURNING id').bind(ts, m[0]).first();
+  if (!gone) return apiErr('not_found', 'No such token.', 404);
+  await env.DB.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE token_id = ? AND revoked_at IS NULL').bind(ts, m[0]).run();
+  return apiOk({ revoked: true });
 }

@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="same-origin">
 <title>Active Codes · Leaderboard Admin</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -121,9 +123,8 @@
 <div id="auth-gate">
   <div class="auth-card">
     <h2>🔐 Admin Access</h2>
-    <p>Enter the admin key to view active game codes.</p>
-    <input id="auth-input" class="auth-input" type="password" placeholder="Admin key" autocomplete="current-password">
-    <button class="auth-btn" id="auth-btn">Sign In</button>
+    <p id="auth-text">Checking…</p>
+    <a class="auth-btn" id="auth-btn" href="/admin" style="display:none;text-decoration:none;">Sign in</a>
     <div class="auth-error" id="auth-error"></div>
   </div>
 </div>
@@ -212,36 +213,30 @@
 const WORKER = 'https://leaderboardsync.sw-77d.workers.dev';
 const APP    = 'https://ldrbd.app/';
 
-let adminKey = '';
+let signedIn = false;
 let allRows  = [];
 let scoreMap = {}; // code -> array of score records
 let activeFilter = 'all';
 let searchQuery  = '';
 
 // ── Auth ─────────────────────────────────────────────────────────
-document.getElementById('auth-btn').onclick = tryAuth;
-document.getElementById('auth-input').onkeydown = e => { if (e.key === 'Enter') tryAuth(); };
-
-async function tryAuth() {
-  const key = document.getElementById('auth-input').value.trim();
-  if (!key) return;
-  document.getElementById('auth-error').textContent = '';
-  document.getElementById('auth-btn').textContent = 'Checking…';
+// The session is a cookie set by signing in at /admin. Vercel passes /admin-api on to the Worker.
+(async function checkSession() {
+  let session = null, text = 'Sign in to Course Admin, then open this page again.';
   try {
-    const res = await fetch(`${WORKER}/admin/courses/pending?limit=1`, {
-      headers: { 'X-Admin-Key': key }
-    });
-    if (res.status === 401) throw new Error('Invalid key');
-    adminKey = key;
+    const r = await fetch('/admin-api/auth/state', { cache: 'no-store' });
+    session = (await r.json()).data?.session ?? null;
+    if (session?.role === 'assistant') text = 'An assistant session can’t open this page.';
+  } catch { text = 'Could not reach the server. Please try again.'; }
+  if (session?.role === 'admin') {
+    signedIn = true;
     document.getElementById('auth-gate').style.display = 'none';
     document.getElementById('app').style.display = 'block';
-    loadData();
-  } catch (e) {
-    document.getElementById('auth-error').textContent = e.message === 'Invalid key' ? 'Incorrect admin key.' : 'Could not reach server.';
-  } finally {
-    document.getElementById('auth-btn').textContent = 'Sign In';
+    return loadData();
   }
-}
+  document.getElementById('auth-text').textContent = text;
+  document.getElementById('auth-btn').style.display = 'block';
+})();
 
 // ── Load data ─────────────────────────────────────────────────────
 document.getElementById('btn-refresh').onclick = loadData;
@@ -293,21 +288,15 @@ async function loadData() {
 }
 
 async function workerList(prefix) {
-  const res = await fetch(`${WORKER}/admin/kv-list?prefix=${encodeURIComponent(prefix)}`, {
-    headers: { 'X-Admin-Key': adminKey }
-  });
-  if (!res.ok) {
-    // Fallback: if admin kv-list not implemented, return empty
-    return [];
-  }
+  const res = await fetch(`/admin-api/kv-list?prefix=${encodeURIComponent(prefix)}`, { cache: 'no-store' });
+  if (res.status === 401) location.reload();   // the 24 hours are up
+  if (!res.ok) throw new Error('Server error ' + res.status);
   const data = await res.json();
   return data.keys ?? [];
 }
 
 async function workerGet(key) {
-  const res = await fetch(`${WORKER}/admin/kv-get?key=${encodeURIComponent(key)}`, {
-    headers: { 'X-Admin-Key': adminKey }
-  });
+  const res = await fetch(`/admin-api/kv-get?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
   if (!res.ok) return null;
   return res.json();
 }
@@ -356,6 +345,8 @@ document.getElementById('filter-search').oninput = e => {
   renderTable();
 };
 
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
 function filteredRows() {
   const now = Date.now();
   const soon = now + 24 * 3600 * 1000;
@@ -403,9 +394,9 @@ function renderTable() {
     }
 
     // Course / format summary
-    const courseName = r.course?.name ?? '—';
-    const fmt        = r.format?.type ?? '—';
-    const groups     = r.format?.groups ?? 1;
+    const courseName = esc(r.course?.name ?? '—');
+    const fmt        = esc(r.format?.type ?? '—');
+    const groups     = Number(r.format?.groups) || 1;
     const sub        = `<div style="font-size:0.78rem;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${courseName}</div>
       <div style="font-size:0.7rem;color:var(--muted);">${fmt} · ${groups} grp${groups !== 1 ? 's' : ''}</div>`;
 
@@ -415,11 +406,11 @@ function renderTable() {
       ? `<span class="tag tag-green">${sc} grp${sc !== 1 ? 's' : ''}</span>`
       : `<span class="tag tag-muted">none</span>`;
 
-    const liveUrl = `${APP}live?code=${r.code}`;
+    const liveUrl = `${APP}live?code=${encodeURIComponent(r.code)}`;
 
     return `<div class="table-row">
       <div>
-        <div class="code-chip">${r.code ?? '—'}</div>
+        <div class="code-chip">${esc(r.code ?? '—')}</div>
         ${tag}
       </div>
       <div>${sub}</div>
@@ -592,7 +583,7 @@ async function lookupManual() {
 }
 
 // Auto-refresh every 60s
-setInterval(() => { if (adminKey) loadData(); }, 60_000);
+setInterval(() => { if (signedIn) loadData(); }, 60_000);
 </script>
 </body>
 </html>
