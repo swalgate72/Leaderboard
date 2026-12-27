@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261227c';
+window.APP_BUILD = '20261227d';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,10 +52,10 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261227c';
+} from '../provider.js?v=20261227d';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227c';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227c';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227d';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227d';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -72,14 +72,14 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261227c';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227c';
-import { packRound, slimState } from './round-link.js?v=20261227c';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227c';
-import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261227c';
-import { createTournaments, tournamentFromLocation, keepPending } from './tournament.js?v=20261227c';
-import { scanQr } from './scan.js?v=20261227c';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227c';
+} from '../scoring.js?v=20261227d';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227d';
+import { packRound, slimState } from './round-link.js?v=20261227d';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227d';
+import { createSetup, openRules, settingsLine, WOLF_LOGO } from './setup.js?v=20261227d';
+import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261227d';
+import { scanQr } from './scan.js?v=20261227d';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227d';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -88,12 +88,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261227c';
+} from './cloud.js?v=20261227d';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261227c';
+} from './cloud-backup.js?v=20261227d';
 
 
 // ================================================================
@@ -105,6 +105,8 @@ const P_HEX = ['#067a45','#2563a8','#b4532a','#6b4fb0'];
 let _linkRecovery = {};
 
 function pHex(i) { return P_HEX[i] ?? P_HEX[0]; }
+// In a Ryder Cup match the first half of the card is Blue and the rest is Red
+function _sideHex(state, i, rows) { return state?.tourn?.cup || gameState?.tourn?.cup ? (i < rows / 2 ? '#1b4fa3' : '#b3202c') : pHex(i); }
 
 // ================================================================
 // PUSH NOTIFICATIONS
@@ -4524,6 +4526,8 @@ async function _openTournamentRound(id, { fix = false } = {}) {
   if (!held) return false;
   if (fix) await roundReactivate(id);
   await resumeRound(id);
+  // A match that was won early opens on its result, where any hole can be corrected
+  if (fix && gameState?.tourn?.cup && _wonEarly(gameState) && !document.getElementById('screen-end-round').classList.contains('active')) await showEndRound();
   return true;
 }
 // The organiser closed the round before it was finished here: file it as it stands, so it is not offered as
@@ -4556,6 +4560,7 @@ function _renderTournEnd() {
 function openRoundRules(gs) {
   const game = gameOfRound(gs);
   if (!game) return;
+  if (gs.tourn?.cup) { openRules(RYDER_RULES); return; }
   if (gs.tourn) { openRules(game, settingsLine({ ...gs.tourn.settings, holes: '', game })); return; }
   const holes = (gs.numHoles ?? 18) === 18 ? '18 holes' : gs.holeOffset ? 'Back 9' : 'Front 9';
   const mode  = !game.modes ? null : gs.format === 'groupscramble' ? 'stableford' : _teamModeOf(gs);
@@ -9307,7 +9312,7 @@ function _ownGameSub({ state, entry: e }) {
 function renderGameTopBar() {
   const T = gameState.tourn;
   document.getElementById('game-course-name').textContent = T ? T.name : _gameTitle(gameState);
-  document.getElementById('game-sub').textContent = T ? [T.rounds > 1 ? `Round ${T.round}` : '', `Group ${T.group.slice(1)}`, _gameTitle(gameState), _gameNote(gameState)].filter(Boolean).join(' · ') : [_gameNote(gameState), gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
+  document.getElementById('game-sub').textContent = T ? [T.rounds > 1 ? `Round ${T.round}` : '', `${T.cup ? 'Match' : 'Group'} ${T.group.slice(1)}`, T.cup?.game ?? _gameTitle(gameState), _gameNote(gameState)].filter(Boolean).join(' · ') : [_gameNote(gameState), gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
 
   const prov = document.getElementById('game-prov');
   prov.hidden = !_isProv(gameState.courseCard);
@@ -9371,6 +9376,8 @@ function renderScoreHeader() {
   }
   const overall = tourneyFlow.forRound(gs);
   el.classList.toggle('is-tourn', !!overall);
+  ['blue', 'red'].forEach(k => el.classList.toggle(`is-${k}`, overall?.side === k));
+  document.getElementById('screen-game').classList.toggle('is-cup', !!gs.tourn?.cup);
   if (overall) {
     el.innerHTML = `<button type="button" id="game-overall"><span><b>${_esc(overall.title)}</b><small>${_esc(overall.sub)}</small></span><em class="${overall.bad ? 'is-bad' : overall.wait ? 'is-wait' : ''}">${_esc(overall.sent)}</em></button>`;
     el.style.display = '';
@@ -9644,6 +9651,10 @@ function renderHolePanel() {
     _refreshHoleSummary();
   }));
 
+  if (gameState.tourn?.cup) {   // Blue's card first, then Red's
+    const cards = [...inputsEl.children].filter(el => el.querySelector('.gi-name'));
+    cards.forEach((el, i) => el.classList.add(i < cards.length / 2 ? 'is-side-blue' : 'is-side-red'));
+  }
   if (!roomy && !_wolfChoosing()) {
     const hint = document.createElement('div');
     hint.className = 'gi-hint';
@@ -10466,7 +10477,7 @@ function _renderAmendScorecard() {
     pairCols = [
       {
         p: [0, 1],
-        colors: [pHex(0), pHex(1)],
+        colors: [_sideHex(gameState, 0, 4), gameState?.tourn?.cup ? '#1b4fa3' : pHex(1)],
         labels: [shortName(names[0]??'P1'), shortName(names[1]??'P2')],
         getPlayers: (e) => {
           if (!e) return null;
@@ -10499,7 +10510,7 @@ function _renderAmendScorecard() {
       },
       {
         p: [2, 3],
-        colors: [pHex(2), pHex(3)],
+        colors: [_sideHex(gameState, 2, 4), _sideHex(gameState, 3, 4)],
         labels: [shortName(names[2]??'P3'), shortName(names[3]??'P4')],
         getPlayers: (e) => {
           if (!e) return null;
@@ -14165,13 +14176,13 @@ async function showEndRound() {
   const merged      = toCardOrder(mergeGroupStates(allStates, gameState));
   const fmt         = merged.format, T = gameState.tourn;
   document.getElementById('er-title').textContent = T ? 'Check the card' : 'Round summary';
-  if (T) document.getElementById('btn-confirm-end').textContent = `Send group ${T.group.slice(1)} scores`;
+  if (T) document.getElementById('btn-confirm-end').textContent = T.cup ? `Send match ${T.group.slice(1)} result` : `Send group ${T.group.slice(1)} scores`;
   _renderTournEnd();
   const res         = _roundResult(merged, allStates);
 
   document.getElementById('er-sub').textContent    = [T?.name ?? merged.courseName, _gameTitle(merged), _shortDate(gameState.gameDate ?? setup.gameDate)].filter(Boolean).join(' · ');
   document.getElementById('er-result').innerHTML = `
-      <div class="res-lbl"><small>${T ? (res.label === 'Tied' ? 'Level in the group' : gameOfRound(merged)?.tab === 'teams' ? 'Team total' : 'Best in the group') : res.label}${res.how ? ` ${res.how}` : ''}</small><b>${_esc(res.name)}</b></div>
+      <div class="res-lbl"><small>${T && !T.cup ? (res.label === 'Tied' ? 'Level in the group' : gameOfRound(merged)?.tab === 'teams' ? 'Team total' : 'Best in the group') : res.label}${res.how ? ` ${res.how}` : ''}</small><b>${_esc(res.name)}</b></div>
       ${res.value !== '' ? `<div class="res-val"><b>${res.value}</b><small>${res.unit}</small></div>` : ''}`;
   document.getElementById('er-podium').innerHTML = _resultRowsHtml(res) + (res.note ? `<div class="tint-card"><p>${_esc(res.note)}</p></div>` : '');
   _renderDrivesCard(merged);
@@ -14946,7 +14957,7 @@ function buildLandscapeScorecard(state, opts = {}) {
     sorted.forEach(row => {
       const isLead = ranked && place(row) === 1 && log.length > 0;
       const bg = isLead ? 'rgba(6,122,69,0.07)' : '';
-      const nameCol = pHex(row.pi);
+      const nameCol = _sideHex(state, row.pi, sorted.length);
 
       // Gross row
       t += `<tr style="background:${bg};border-top:1px solid var(--border);">
@@ -15012,7 +15023,7 @@ function buildLandscapeScorecard(state, opts = {}) {
     sorted.forEach(row => {
       const isLead = ranked && place(row) === 1 && log.length > 0;
       const bg = isLead ? 'rgba(6,122,69,0.07)' : '';
-      const nameCol = pHex(row.pi);
+      const nameCol = _sideHex(state, row.pi, sorted.length);
       t += `<tr style="background:${bg};border-top:1px solid var(--border);">
         <td style="padding:0.45rem 0.5rem;font-weight:700;color:${nameCol};font-size:0.82rem;">
           ${ranked ? `${place(row)}. ` : ''}${_esc(short[row.pi])}
@@ -16679,7 +16690,7 @@ async function loadHistory() {
           else if (res.rows.length === 1)           [head, headLabel] = [score, mine ? 'You' : ''];
           else                                      head = score;
           if (mine && won && !state.tourn && !team && !_iWon(state, res)) outcome += _isMatchFormat(state) || state.format === 'rowan' ? `, you ${mine.toLowerCase()}` : `, you had ${mine}`;
-          if (state.tourn) outcome = `${state.tourn.name}, round ${state.tourn.round}, group ${state.tourn.group.slice(1)}`;
+          if (state.tourn) outcome = `${state.tourn.name}, round ${state.tourn.round}, ${state.tourn.cup ? 'match' : 'group'} ${state.tourn.group.slice(1)}`;
         }
       } catch (e) { console.warn('[history] result', e); }
       const code = state?.gameCode ? ` · ${_esc(state.gameCode)}` : '';
@@ -17940,7 +17951,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261227c';
+const APP_BUILD = '20261227d';
 
 // An installed app can stay open for days, so it looks again when it comes back to the front or
 // returns to Home. Never while scoring, and not again once the message has been closed.

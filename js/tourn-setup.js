@@ -5,10 +5,10 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261227c';
-import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261227c';
-import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261227c';
-import { shortNames } from '../scoring.js?v=20261227c';
+import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261227d';
+import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261227d';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261227d';
+import { shortNames } from '../scoring.js?v=20261227d';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -39,7 +39,7 @@ const optRow = (title, text, value, a) => `<div class="su-row"><span class="su-i
 
 // ── Rounds: course, tees, holes and date ─────────────────────────
 // locked(r) → a round that has started can't be changed
-export function roundsPart(ctx, d, redraw, { locked = () => false, max = 8 } = {}) {
+export function roundsPart(ctx, d, redraw, { locked = () => false, max = 8, extra = () => '' } = {}) {
   const { app, sheet, closeSheet } = ctx;
   const live = r => app.courses().find(c => c.id === r.course?.id || (r.course?.sharedId && c.sharedId === r.course.sharedId));
   const teesOf = r => live(r)?.tees ?? (r.course ? [r.course.tee] : []);
@@ -60,6 +60,7 @@ export function roundsPart(ctx, d, redraw, { locked = () => false, max = 8 } = {
       return `<div class="su-card tn-round">
         <div class="su-row"><span class="su-id"><b>Round ${i + 1}${r.course ? `, ${esc(r.course.name)}` : ''}</b><small>${r.course ? '' : i ? 'Course not picked yet' : 'Pick a course to carry on'}</small>${prov(r)}</span>
           <button type="button" class="su-pill${r.course ? '' : ' is-dark'}" data-a="course" data-v="${i}">${r.course ? 'Change' : 'Pick course'}</button></div>
+        ${extra(r, i)}
         ${r.course ? seg(`tee${i}`, teesOf(r).map((t, k) => [k, t.name]), teesOf(r).findIndex(t => t.name === r.course.tee.name)) : ''}
         ${seg(`holes${i}`, [['18', '18 holes'], ['front9', 'Front 9'], ['back9', 'Back 9']], r.holes)}
         <label class="su-field tn-date"><span>Date, optional</span><input type="date" data-date="${i}" value="${esc(r.date ?? '')}"></label>
@@ -286,9 +287,10 @@ export function shotsHtml(app, s, round, group, players) {
 // ================================================================
 const STEPS = ['', 'details', 'format', 'courses and rounds', 'players and groups', 'options', 'review'];
 
-export function startWizard(ctx, { resume = false } = {}) {
+export function startWizard(ctx, { resume = false, seed = {} } = {}) {
   const { app } = ctx;
   let d = resume ? readDraft() : null;
+  if (d?.kind === 'cup') { ctx.startCup(d); return; }
   if (!d) {
     const me = app.me(), home = app.homeCourse();
     d = {
@@ -296,6 +298,7 @@ export function startWizard(ctx, { resume = false } = {}) {
       settings: { game: null, change: 'off', ties: 'countback', lock: 'closed', ld: [], ntp: [], size: 4 },
       rounds: [{ n: 1, status: 'open', holes: 18, date: null, course: home ? snapCourse(home, home.tees[app.lastTee(home)] ?? home.tees[0]) : null, groups: [] }],
     };
+    Object.assign(d, seed);
     if (me) { d.me = newId(); d.players.push({ id: d.me, name: me.name, hcp: me.hcp }); }
   }
   // A draft from when every group had one size keeps the groups it has
@@ -316,13 +319,15 @@ export function startWizard(ctx, { resume = false } = {}) {
     const more = d.rounds.length > 4 || d.more;
     page({
       back: ctx.hub,
-      body: `<label class="su-field"><span>Tournament name</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
+      body: `${label('What kind of tournament?')}${seg('kind', [['points', 'Leaderboard'], ['cup', 'Ryder Cup']], 'points')}
+        <label class="su-field"><span>Tournament name</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
         <label class="su-field"><span>Description, optional</span><input id="tw-desc" type="text" maxlength="300" autocomplete="off" placeholder="Anything players should know" value="${esc(d.desc)}"></label>
         <div class="su-two"><label class="su-field"><span>Starts, optional</span><input id="tw-starts" type="date" value="${esc(d.starts ?? '')}"></label><label class="su-field"><span>Ends, optional</span><input id="tw-ends" type="date" value="${esc(d.ends ?? '')}"></label></div>
         <p class="su-err" id="tw-err"></p>
         ${label('How many rounds?')}${seg('rounds', [[1, 1], [2, 2], [3, 3], [4, 4], ...(more ? [[5, 5], [6, 6], [7, 7], [8, 8]] : [['more', 'More']])], d.rounds.length)}`,
       foot: footer('Next: format'),
       segs: {
+        kind: v => { if (v === 'cup') ctx.startCup(d); },
         rounds: v => {
           if (v === 'more') { d.more = true; draw(); return; }
           while (d.rounds.length > v) d.rounds.pop();

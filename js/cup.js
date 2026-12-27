@@ -1,0 +1,121 @@
+// ================================================================
+// LEADERBOARD — js/cup.js
+// Ryder Cup rules: two teams, the matches in a round, points and how a match stands.
+// Pure functions. No DOM, no storage. Tested in tests/cup.test.mjs. The pages are in js/ryder.js.
+//
+// A Ryder Cup is a tournament with t.cup = { teams: { blue, red }, out: [ids withdrawn] }, where a team is
+// { name, short, players: [ids], captain: { id, name } | null, turn }. Each round has its own game.
+// A match is a group whose players are Blue's first, then Red's. Blue is always on the left.
+// cloudflare-worker.js has the same sums for need() and the reveal.
+// ================================================================
+
+import { gameById } from './formats.js?v=20261227d';
+import { matchRun, currentRound, roundClosed, holesOf } from './standings.js?v=20261227d';
+
+export const TEAMS = ['blue', 'red'];
+export const other = team => (team === 'blue' ? 'red' : 'blue');
+export const isCup = t => !!t?.cup;
+
+// engine = the game in js/formats.js that scores it. After the shared drive, a Shamble match is Better Ball.
+export const CUP_GAMES = [
+  { id: 'foursomes',  title: 'Foursomes',   size: 2, engine: 'foursomes',  line: 'One ball per pair, alternate shots' },
+  { id: 'betterball', title: 'Better Ball', size: 2, engine: 'betterball', line: 'Own ball, the better score in each pair counts' },
+  { id: 'greensomes', title: 'Greensomes',  size: 2, engine: 'greensomes', line: 'Both drive, pick one, then alternate' },
+  { id: 'scramble',   title: 'Scramble',    size: 2, engine: 'scramble2',  line: 'Each pair plays from its best shot' },
+  { id: 'shamble',    title: 'Shamble',     size: 2, engine: 'betterball', line: 'Best drive, then own ball. The better score counts' },
+  { id: 'singles',    title: 'Singles',     size: 1, engine: 'match',      line: 'One against one' },
+];
+export const cupGame = id => CUP_GAMES.find(g => g.id === id) ?? CUP_GAMES[CUP_GAMES.length - 1];
+
+// The settings a round is scored with: always Match Play, always off the lowest handicap in the match
+export function cupSettings(t, r) {
+  const g = cupGame(r.game), engine = gameById(g.engine);
+  return { ...t.settings, cup: true, game: engine.id, mode: engine.modes ? 'match' : null, method: 'average', drives: null, drives3: null, minDrives: null, count: 1, relief: t.settings.relief ?? 'club1', ld: [], ntp: [], cupGame: g.id };
+}
+
+// ── Teams and matches ────────────────────────────────────────────
+export const teamIds = (t, team) => t.cup.teams[team].players.filter(id => !(t.cup.out ?? []).includes(id));
+export const teamOf = (t, id) => TEAMS.find(k => t.cup.teams[k].players.includes(id)) ?? null;
+// Worked out from the smaller team. A round with its matches made keeps them.
+export function matchCount(t, r) {
+  if (r.groups?.length) return r.groups.length;
+  return roundClosed(r) ? 0 : Math.floor(Math.min(...TEAMS.map(k => teamIds(t, k).length)) / cupGame(r.game).size);
+}
+export const need = (t, r) => matchCount(t, r) * cupGame(r.game).size;
+export const sitting = (t, r, team) => teamIds(t, team).length - need(t, r);
+export const sideIds = (g, team) => { const half = g.players.length / 2; return team === 'blue' ? g.players.slice(0, half) : g.players.slice(half); };
+
+// Who would miss two rounds running, if these are the picks for round n
+export function missedTwice(t, n, team, ids) {
+  const before = t.rounds.find(r => r.n === n - 1);
+  if (!before?.groups?.length) return [];
+  const played = new Set(before.groups.flatMap(g => g.players));
+  return teamIds(t, team).filter(id => !ids.includes(id) && !played.has(id));
+}
+
+// ── Points ───────────────────────────────────────────────────────
+export function cupPoints(t) {
+  const per = t.rounds.map(r => matchCount(t, r)), total = per.reduce((a, b) => a + b, 0);
+  return { per, total, toWin: total / 2 + 0.5 };
+}
+// 2.5 → "2½", 0.5 → "½"
+export const half = n => (n % 1 ? `${Math.floor(n) || ''}½` : String(n));
+
+/**
+ * How one match stands: { state: 'waiting' | 'live' | 'final', side, up, thru, left, text, won, points: { blue, red } | null, award }
+ * side leads or won, and is null when level. In a closed round, a match that was not finished counts as it stood.
+ */
+export function matchState(live, r, g) {
+  if (g.award) {
+    const side = g.award.to === 'half' ? null : g.award.to;
+    return { state: 'final', side, up: 0, thru: 0, left: 0, text: side ? 'WON' : 'TIED', points: pointsFor(side), award: g.award };
+  }
+  const { count } = holesOf(r), card = live.scores?.[r.n]?.[g.id], v = card?.units?.find(u => u.key === 'blue')?.v ?? [], run = matchRun(v, count);
+  const side = run.up > 0 ? 'blue' : run.up < 0 ? 'red' : null, up = Math.abs(run.up), final = run.over || (roundClosed(r) && run.thru > 0);
+  if (!run.thru) return { state: 'waiting', side: null, up: 0, thru: 0, left: count, text: '', points: null, award: null };
+  return {
+    state: final ? 'final' : 'live', side, up, thru: run.thru, left: run.left, award: null, dormie: !final && up > 0 && up === run.left,
+    text: !side ? 'TIED' : run.over && run.left ? `${up}&${run.left}` : `${up}UP`, points: final ? pointsFor(side) : null,
+  };
+}
+const pointsFor = side => (side ? { blue: side === 'blue' ? 1 : 0, red: side === 'red' ? 1 : 0 } : { blue: 0.5, red: 0.5 });
+
+// score = finished matches. stands = if every match being played stopped now.
+export function cupScore(live, only = null) {
+  const out = { score: { blue: 0, red: 0 }, stands: { blue: 0, red: 0 }, live: 0, done: 0 };
+  live.t.rounds.filter(r => only == null || r.n === only).forEach(r => (r.groups ?? []).forEach(g => {
+    const m = matchState(live, r, g), p = m.points ?? (m.state === 'live' ? pointsFor(m.side) : null);
+    if (m.points) { TEAMS.forEach(k => { out.score[k] += m.points[k]; }); out.done++; } else if (p) out.live++;
+    if (p) TEAMS.forEach(k => { out.stands[k] += p[k]; });
+  }));
+  return out;
+}
+
+// Who has won, once it can't change: a team, 'draw', or null while it is still open
+export function cupWinner(live) {
+  const { score } = cupScore(live), { toWin } = cupPoints(live.t), first = TEAMS.find(k => score[k] >= toWin && score[k] > score[other(k)]);
+  if (first) return first;
+  if (live.t.status !== 'finished') return null;
+  return score.blue === score.red ? 'draw' : score.blue > score.red ? 'blue' : 'red';
+}
+
+// ── Picking ──────────────────────────────────────────────────────
+export const picksIn = (live, n) => live.picks?.[n] ?? { blue: false, red: false };
+// The round captains should be picking for now, or null
+export function pickRound(live) {
+  const r = currentRound(live.t);
+  return r && live.t.status !== 'finished' && !r.groups.length && matchCount(live.t, r) > 0 ? r : null;
+}
+
+// Two teams as level as they can be on handicap: best first, blue red red blue
+export function balance(players) {
+  const out = { blue: [], red: [] };
+  [...players].sort((a, b) => (Number(a.hcp) || 0) - (Number(b.hcp) || 0)).forEach((p, i) => { out[[0, 3].includes(i % 4) ? 'blue' : 'red'].push(p.id); });
+  return out;
+}
+export const averageHcp = (ids, players) => { const got = players.filter(p => ids.includes(p.id)); return got.length ? got.reduce((n, p) => n + (Number(p.adj ?? p.hcp) || 0), 0) / got.length : null; };
+export const shortOf = name => { const w = String(name ?? '').trim().split(/\s+/).filter(Boolean); return (w.length > 1 ? w.map(x => x[0]).join('') : w[0] ?? '').slice(0, 3).toUpperCase(); };
+
+// A captain's own link. Made from the organiser's key, so every organiser can send it again.
+export const captainKey = async (secret, team, turn, sha256) => (await sha256(`${secret}:${team}:${turn}`)).slice(0, 40);
+export const matches = n => `${n} match${n === 1 ? '' : 'es'}`;

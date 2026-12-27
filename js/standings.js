@@ -10,8 +10,8 @@
 //   scores   { [round]: { [groupId]: card } }    card = what a scoring phone sends, see groupCard()
 // ================================================================
 
-import { GAMES, gameById, isPairsGame, isScramble, isShamble, MODE_LABELS } from './formats.js?v=20261227c';
-import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20261227c';
+import { GAMES, gameById, isPairsGame, isScramble, isShamble, MODE_LABELS } from './formats.js?v=20261227d';
+import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20261227d';
 
 const sum = a => a.reduce((n, v) => n + (v ?? 0), 0);
 export const MAX_ON_PHONE = 4;
@@ -27,7 +27,7 @@ export const isLow        = s => s.game === 'stroke' || s.mode === 'stroke';
 export const unitWord     = s => (isLow(s) ? 'to par' : 'pts');
 // Each player has a score of their own, so results can be used to change handicaps
 export const ownBall      = game => !!game && !isScramble(game) && !['foursomes', 'greensomes'].includes(game.format);
-export const gameName     = s => { const g = gameById(s?.game); return g ? (g.modes ? `${g.title}, ${MODE_LABELS[s.mode]}` : g.title) : ''; };
+export const gameName     = s => { if (s?.game === 'ryder') return 'Ryder Cup'; const g = gameById(s?.game); return g ? (g.modes ? `${g.title}, ${MODE_LABELS[s.mode]}` : g.title) : ''; };
 
 // ── Holes and handicaps ──────────────────────────────────────────
 export const holesOf = r => ({ offset: r.holes === 'back9' ? 9 : 0, count: r.holes === 18 ? 18 : 9 });
@@ -132,10 +132,28 @@ export function entrants(live) {
   return [...out.values()];
 }
 
+// ── A match, for the Ryder Cup ───────────────────────────────────
+// v is each hole in the order played: 1 won, 0 halved, -1 lost. The match ends when the lead is bigger than the
+// holes left, and holes played on after that change nothing. left is what was still to play then.
+export function matchRun(v, count) {
+  let up = 0;
+  for (let i = 0; i < (v?.length ?? 0) && i < count; i++) {
+    up += Math.sign(v[i] || 0);
+    if (Math.abs(up) > count - i - 1) return { up, thru: i + 1, left: count - i - 1, over: true };
+  }
+  const thru = Math.min(v?.length ?? 0, count);
+  return { up, thru, left: count - thru, over: thru >= count };
+}
+const matchOver = (card, count) => card?.units?.[0]?.key === 'blue' && matchRun(card.units[0].v, count).over;
+
 // ── What a scoring phone sends ───────────────────────────────────
 // gs is a round's state; ids are the tournament ids of gs.names, in the same order.
 // Every list is in card order, with null for a hole not played yet.
 export function groupCard(gs, { settings, ids, group }) {
+  if (settings.cup) {
+    const v = (gs.log ?? []).map(e => Math.sign(e.result ?? 0)), half = ids.length / 2;
+    return { units: [{ key: 'blue', ids: ids.slice(0, half), v }, { key: 'red', ids: ids.slice(half), v: v.map(x => -x || 0) }], players: ids.map((id, k) => ({ id, hcp: gs.playingHandicaps?.[k] ?? 0 })), thru: v.length, count: gs.numHoles ?? 18, ld: {}, ntp: {} };
+  }
   const game = gameById(settings.game), low = isLow(settings), log = gs.log ?? [], count = gs.numHoles ?? 18;
   const place = (e, i) => (i + (gs.holeShift ?? 0)) % count;
   const across = fn => { const out = Array(count).fill(null); log.forEach((e, i) => { out[place(e, i)] = fn(e, i); }); return out; };
@@ -249,8 +267,9 @@ export const teeOf = r => r?.course ?? null;
 export function groupStates(live, n) {
   const r = live.t.rounds.find(x => x.n === n), { count } = holesOf(r);
   return (r.groups ?? []).filter(g => g.players.length).map((g, i) => {
-    const card = live.scores?.[n]?.[g.id], thru = card?.thru ?? 0;
-    return { ...g, no: Number(g.id.slice(1)) || i + 1, thru, left: count - thru, sent: !!card?.sent && thru >= count, scorer: live.claims?.[n]?.[g.id]?.name ?? null, state: card?.sent && thru >= count ? 'in' : thru >= count ? 'scored' : thru || live.claims?.[n]?.[g.id] ? 'playing' : 'waiting' };
+    // A match is done when it is won, and one the organiser has awarded needs no card
+    const card = live.scores?.[n]?.[g.id], thru = card?.thru ?? 0, done = !!g.award || thru >= count || matchOver(card, count), sent = !!g.award || (!!card?.sent && done);
+    return { ...g, no: Number(g.id.slice(1)) || i + 1, thru, left: done ? 0 : count - thru, sent, scorer: live.claims?.[n]?.[g.id]?.name ?? null, state: sent ? 'in' : done ? 'scored' : thru || live.claims?.[n]?.[g.id] ? 'playing' : 'waiting' };
   });
 }
 
