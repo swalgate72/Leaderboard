@@ -320,7 +320,13 @@ export function removeRecoveryEmail() {
   return cloudFetch('/me/recovery-email', { method: 'DELETE', auth: 'required' });
 }
 
-/** Confirm a recovery email from the link. Works in any browser: the token is the proof. */
+/** What a confirmation link is for: { hint, playerId, displayName }. Doesn't use the link up. */
+export function checkRecoveryEmailLink(token) {
+  return cloudFetch('/recovery-email/check', { method: 'POST', auth: false, body: { token } });
+}
+
+/** Confirm a recovery email. Only the Confirm button calls this. Works in any browser: the token is the proof,
+ *  and the email goes to the player who asked for the link, not to this device's profile. */
 export function verifyRecoveryEmail(token) {
   return cloudFetch('/recovery-email/verify', { method: 'POST', auth: false, body: { token } });
 }

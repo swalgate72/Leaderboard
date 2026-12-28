@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261227j">
+  <link rel="stylesheet" href="styles.css?v=20261228a">
 </head>
 <body class="local-mode">
 
@@ -1710,7 +1710,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261227j"></script>
+<script type="module" src="js/app.js?v=20261228a"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -3123,6 +3123,20 @@
       <button class="btn btn-primary btn-full" id="btn-re-send" type="button" style="margin-top:10px;">Send confirmation link</button>
       <button class="btn btn-ghost btn-full" id="btn-re-remove" type="button" style="margin-top:6px;display:none;">Remove recovery email</button>
       <div id="re-status" class="cb-msg" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ CONFIRM A RECOVERY EMAIL (opened from the emailed link) ══ -->
+<div id="modal-verify-email" class="modal-overlay cb-modal" role="dialog" aria-modal="true" aria-labelledby="ve-title">
+  <div class="modal-box" style="max-width:360px;width:92%;">
+    <div class="modal-header"><span class="modal-title" id="ve-title">Confirm recovery email</span></div>
+    <div style="padding:0 1rem 1.25rem;">
+      <p class="card-text" id="ve-text" style="font-weight:700;overflow-wrap:anywhere;"></p>
+      <p class="card-text" id="ve-other" style="display:none;overflow-wrap:anywhere;"></p>
+      <div id="ve-status" class="cb-msg" role="status" aria-live="polite"></div>
+      <button class="btn btn-primary btn-full" id="btn-ve-confirm" type="button" style="margin-top:10px;display:none;">Confirm</button>
+      <button class="btn btn-ghost btn-full" id="btn-ve-close" type="button" style="margin-top:6px;">Not now</button>
     </div>
   </div>
 </div>
