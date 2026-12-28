@@ -55,7 +55,8 @@
 //   DELETE /api/me/devices/:id         — sign a device out (own devices only) (Bearer token)
 //   POST   /api/me/recovery-email      — { email } → sends a confirmation link (Bearer token)
 //   DELETE /api/me/recovery-email      — remove the recovery email (Bearer token)
-//   POST   /api/recovery-email/verify  — { token } from the confirmation link
+//   POST   /api/recovery-email/check   — { token } → who and which masked email the link is for; changes nothing
+//   POST   /api/recovery-email/verify  — { token } from the Confirm button; uses the link up
 //   POST   /api/recovery/email/start   — { email } → always the same answer; emails a sign-in code if set up
 //   POST   /api/recovery/email/redeem  — { code } → new device token for the existing player
 //   POST   /api/me/transfer            — short-lived single-use move code for a new phone (Bearer token)
@@ -2151,8 +2152,9 @@ async function handleApi(request, env, ctx, url, path, method) {
     if (seg[2] === 'start')  return apiStartEmailRecovery(request, env, ctx);
     if (seg[2] === 'redeem') return apiRedeemEmailRecovery(request, env);
   }
-  if (seg[0] === 'recovery-email' && seg[1] === 'verify' && seg.length === 2 && method === 'POST') {
-    return apiVerifyRecoveryEmail(request, env);
+  if (seg[0] === 'recovery-email' && seg.length === 2 && method === 'POST') {
+    if (seg[1] === 'check')  return apiCheckVerifyLink(request, env);
+    if (seg[1] === 'verify') return apiVerifyRecoveryEmail(request, env);
   }
   if (seg[0] === 'transfer' && seg[1] === 'redeem' && seg.length === 2 && method === 'POST') {
     return apiRedeemTransfer(request, env);
@@ -2989,7 +2991,7 @@ async function apiAddRecoveryEmail(request, env, ctx, auth) {
   const sent = await sendEmail(env, {
     to: email,
     subject: 'Confirm your Leaderboard recovery email',
-    text: `Hi ${auth.player.display_name},\n\nTap this link to use this address to recover your Leaderboard profile on a new phone:\n\n${link}\n\nThe link works once and expires in 24 hours. If you didn't ask for this, ignore this email and nothing will change.\n\nLeaderboard`,
+    text: `Hi ${auth.player.display_name},\n\nOpen this link and tap Confirm to use this address to recover your Leaderboard profile on a new phone:\n\n${link}\n\nYou can open it on any phone or computer. It works once and expires in 24 hours. If you asked more than once, use the newest email. If you didn't ask for this, ignore this email and nothing will change.\n\nLeaderboard`,
   });
   /* Authenticated route: Resend's status and error name help the owner fix
      setup. They carry no key, address or token. */
@@ -2998,20 +3000,52 @@ async function apiAddRecoveryEmail(request, env, ctx, auth) {
   return apiOk({ sent: true, hint, expiresInHours: 24 });
 }
 
-async function apiVerifyRecoveryEmail(request, env) {
-  if (!emailConfigured(env)) return apiErr('email_unavailable', 'Recovery email isn’t available yet.', 503);
+/**
+ * Look up a confirmation link without using it up. The link is bound to the player who asked for it and to the
+ * address it was sent to. Returns { row } when it can still be confirmed, or { error } saying why not.
+ */
+async function readVerifyLink(request, env) {
+  if (!emailConfigured(env)) return { error: apiErr('email_unavailable', 'Recovery email isn’t available yet.', 503) };
   const ipKey = 'email_verify:' + (await clientKey(request));
-  if (!(await rateLimit(env, ipKey, 20, 3600, { peek: true }))) return tooMany();
+  if (!(await rateLimit(env, ipKey, 20, 3600, { peek: true }))) return { error: tooMany() };
   const { body } = await readJson(request);
   const token = typeof body?.token === 'string' && /^[A-Za-z0-9_\-]{32,64}$/.test(body.token) ? body.token : null;
-  const fail = () => apiErr('link_invalid', 'This link has expired or was already used. Add the email again from Profile.', 400);
-  if (!token) { await rateLimit(env, ipKey, 20, 3600); return fail(); }
-  const row = await consumeLink(env, 'verify_email', token);
-  if (!row) { await rateLimit(env, ipKey, 20, 3600); return fail(); }
+  const again = 'In Leaderboard, open Profile, then Recovery email, and send a new one.';
+  const row = token && await env.DB.prepare(
+    `SELECT l.*, p.display_name FROM magic_links l JOIN players p ON p.id = l.player_id
+      WHERE l.token_hash = ? AND l.purpose = 'verify_email' AND p.status = 'active'`
+  ).bind(await linkHash(token)).first();
+  if (!row) {
+    await rateLimit(env, ipKey, 20, 3600);
+    return { error: apiErr('link_invalid', `This link isn’t valid. ${again}`, 400) };
+  }
+  if (row.used_at) {
+    const now = await env.DB.prepare('SELECT email_hash FROM recovery_emails WHERE player_id = ?').bind(row.player_id).first();
+    return { error: apiErr('link_used', now?.email_hash === row.email_hash
+      ? `This link was already used. ${row.hint} is confirmed for ${row.display_name}, so there’s nothing more to do.`
+      : `This link was already used. ${again}`, 400) };
+  }
+  if (row.revoked_at) return { error: apiErr('link_replaced', `This link no longer works because a newer one was sent or the email was removed. Use the newest email. If you can’t find it: ${again[0].toLowerCase() + again.slice(1)}`, 400) };
+  if (row.expires_at <= nowIso()) return { error: apiErr('link_expired', `This link has expired. ${again}`, 400) };
   const taken = await env.DB.prepare('SELECT player_id FROM recovery_emails WHERE email_hash = ?').bind(row.email_hash).first();
   if (taken && taken.player_id !== row.player_id) {
-    return apiErr('email_in_use', 'That email is already used to recover another profile. Use a different address.', 409);
+    return { error: apiErr('email_in_use', `${row.hint} already recovers another Leaderboard profile, so it can’t be added to ${row.display_name}. Use a different address, or remove it from the other profile first.`, 409) };
   }
+  return { row, token };
+}
+
+// Opening the link only asks what it is for. Nothing is changed, so mail scanners and previews can't use it up.
+async function apiCheckVerifyLink(request, env) {
+  const { row, error } = await readVerifyLink(request, env);
+  if (error) return error;
+  return apiOk({ hint: row.hint, playerId: row.player_id, displayName: row.display_name, expiresAt: row.expires_at });
+}
+
+// Sent only by the Confirm button. The email goes to the player who asked for the link, whoever opens it.
+async function apiVerifyRecoveryEmail(request, env) {
+  const { row, token, error } = await readVerifyLink(request, env);
+  if (error) return error;
+  if (!(await consumeLink(env, 'verify_email', token))) return apiErr('link_used', 'This link was already used.', 400);
   const ts = nowIso();
   await env.DB.prepare(
     `INSERT INTO recovery_emails (player_id, email_hash, hint, created_at, verified_at) VALUES (?1, ?2, ?3, ?4, ?4)
@@ -3019,7 +3053,7 @@ async function apiVerifyRecoveryEmail(request, env) {
   ).bind(row.player_id, row.email_hash, row.hint, ts).run();
   // A changed address must not leave sign-in links for the old one working.
   await env.DB.batch([revokeLinksStatement(env, row.player_id, ['recover'])]);
-  return apiOk({ verified: true, hint: row.hint });
+  return apiOk({ verified: true, hint: row.hint, playerId: row.player_id, displayName: row.display_name });
 }
 
 async function apiRemoveRecoveryEmail(env, auth) {

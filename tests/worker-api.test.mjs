@@ -223,8 +223,35 @@ const dbDump = () => JSON.stringify(['recovery_emails', 'magic_links', 'devices'
 assert.equal(dbDump().toLowerCase().includes('example.co.uk'), false, 'address never stored');
 assert.equal(dbDump().includes(vtok), false, 'token never stored');
 r = await call('GET', '/api/me', { token: E.deviceToken }); assert.equal(r.j.data.recoveryEmail, null, 'not active until confirmed');
-r = await call('POST', '/api/recovery-email/verify', { body: { token: vtok } }); assert.equal(r.j.data.verified, true);
-r = await call('POST', '/api/recovery-email/verify', { body: { token: vtok } }); assert.equal(r.j.error.code, 'link_invalid', 'verify link single use');
+// Opening the link (page GET, or the page asking what it is for, however often) uses nothing up
+for (let i = 0; i < 3; i++) {
+  r = await call('GET', '/api/recovery-email/verify?token=' + vtok); assert.notEqual(r.status, 200);
+  r = await call('POST', '/api/recovery-email/check', { body: { token: vtok } });
+  assert.deepEqual([r.j.data.hint, r.j.data.displayName, r.j.data.playerId], ['s•••@e•••.uk', 'Email Tester', E.player.id]);
+}
+r = await call('GET', '/api/me', { token: E.deviceToken }); assert.equal(r.j.data.recoveryEmail, null, 'checking does not confirm');
+// Confirmed from a device signed in as someone else: the email goes to the account that asked, theirs is untouched
+const O = (await call('POST', '/api/players', { ip: '7.7.7.2', body: { displayName: 'Other Player', handicapIndex: 18.7 } })).j.data;
+r = await call('POST', '/api/recovery-email/verify', { token: O.deviceToken, body: { token: vtok } });
+assert.equal(r.j.data.verified, true); assert.equal(r.j.data.playerId, E.player.id);
+r = await call('GET', '/api/me', { token: O.deviceToken }); assert.equal(r.j.data.recoveryEmail, null, 'other profile unchanged');
+r = await call('POST', '/api/recovery-email/verify', { body: { token: vtok } }); assert.equal(r.j.error.code, 'link_used', 'verify link single use');
+assert.match(r.j.error.message, /already used\. s•••@e•••\.uk is confirmed for Email Tester/);
+r = await call('POST', '/api/recovery-email/check', { body: { token: 'x'.repeat(43) } }); assert.equal(r.j.error.code, 'link_invalid');
+{ // superseded and expired links, on the other profile
+  const linkFor = async email => { await call('POST', '/api/me/recovery-email', { token: O.deviceToken, body: { email } }); return sent.pop().text.match(/verify-email=([A-Za-z0-9_\-]+)/)[1]; };
+  const v1 = await linkFor('other@example.org'), v2 = await linkFor('other@example.org');
+  for (const p of ['check', 'verify']) {
+    r = await call('POST', '/api/recovery-email/' + p, { body: { token: v1 } });
+    assert.equal(r.j.error.code, 'link_replaced'); assert.match(r.j.error.message, /newest email.*send a new one/);
+  }
+  env.DB._db.prepare(`UPDATE magic_links SET expires_at = '2020-01-01T00:00:00.000Z' WHERE player_id = ? AND revoked_at IS NULL`).run(O.player.id);
+  for (const p of ['check', 'verify']) {
+    r = await call('POST', '/api/recovery-email/' + p, { body: { token: v2 } });
+    assert.equal(r.j.error.code, 'link_expired'); assert.match(r.j.error.message, /send a new one/);
+  }
+  r = await call('GET', '/api/me', { token: O.deviceToken }); assert.equal(r.j.data.recoveryEmail, null);
+}
 r = await call('GET', '/api/me', { token: E.deviceToken }); assert.equal(r.j.data.recoveryEmail.hint, 's•••@e•••.uk');
 // 3. Back up
 r = await upload(E.deviceToken, { schema: 1, owner: { first_name: 'Email' }, rounds: [1] }, { base: 0 }); assert.equal(r.j.data.backup.revision, 1);
@@ -315,7 +342,7 @@ const vA = sent.at(-1).text.match(/verify-email=([A-Za-z0-9_\-]+)/)[1];
 await call('POST', '/api/recovery-email/verify', { body: { token: vA } });
 r = await call('POST', '/api/me/recovery-email', { token: E5, body: { email: 'shared@example.com' } });
 const vE = sent.at(-1).text.match(/verify-email=([A-Za-z0-9_\-]+)/)[1];
-r = await call('POST', '/api/recovery-email/verify', { body: { token: vE } }); assert.equal(r.j.error.code, 'email_in_use');
+for (const p of ['check', 'verify', 'verify']) { r = await call('POST', '/api/recovery-email/' + p, { body: { token: vE } }); assert.equal(r.j.error.code, 'email_in_use', 'a refused link is not used up'); }
 // Export holds no secrets
 r = await call('GET', '/api/me/export', { token: E5 });
 assert.equal(r.j.data.player.id, E.player.id); assert.ok(r.j.data.devices.length >= 4); assert.equal(r.j.data.cloudBackup.revision, 1);

@@ -151,3 +151,14 @@ step 4 is done, Course Admin says the server needs its update. The app, tourname
 Locked out? "Forgot password?" emails a reset link. Codes and links need Resend to be working. Changing `ADMIN_EMAIL` later does
 not change the account. Changing `EMAIL_HASH_KEY` would stop the password working until it is reset (and would break players'
 recovery emails, so never do it).
+
+---
+
+# Recovery email confirmation (build 20261228a)
+
+No database step and no new secrets.
+
+1. **Merge the pull request.**
+2. **Update the Worker code.** Edit code → replace everything with `cloudflare-worker.js` → Deploy.
+
+Until step 2, the confirmation screen works but can't say which profile the link is for.

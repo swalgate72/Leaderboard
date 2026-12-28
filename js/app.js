@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261227j';
+window.APP_BUILD = '20261228a';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,11 +52,11 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261227j';
+} from '../provider.js?v=20261228a';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261227j';
-import { courseList } from './course-list.js?v=20261227j';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261227j';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261228a';
+import { courseList } from './course-list.js?v=20261228a';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261228a';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -73,28 +73,28 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261227j';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261227j';
-import { packRound, slimState } from './round-link.js?v=20261227j';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261227j';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261227j';
-import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261227j';
-import { scanQr } from './scan.js?v=20261227j';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261227j';
+} from '../scoring.js?v=20261228a';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261228a';
+import { packRound, slimState } from './round-link.js?v=20261228a';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261228a';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261228a';
+import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261228a';
+import { scanQr } from './scan.js?v=20261228a';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261228a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
   inviteFromLocation, setPendingInvite, peekPendingInvite, clearPendingInvite,
   getCloudMe, createRecoveryCode, redeemRecoveryCode,
-  revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, verifyRecoveryEmail, startEmailRecovery,
+  revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261227j';
+} from './cloud.js?v=20261228a';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261227j';
+} from './cloud-backup.js?v=20261228a';
 
 
 // ================================================================
@@ -2131,18 +2131,20 @@ setTimeout(() => {
   if (code) _showRecoveryCode(code, afterCode); else afterCode();
 }, 1200);
 
+const VERIFY_LINK_KEY = 'lb-verify-link';   // this tab only, until Confirm or Not now
+
 /** Act on a one-time code that arrived by link. Called once at startup, after the URL is read. */
 function _handleLinkRecovery() {
   const link = _linkRecovery ?? {};
+  // Opened, but the page reloaded (an update, say) before Confirm was tapped.
+  if (!link.verifyEmail) { try { link.verifyEmail = sessionStorage.getItem(VERIFY_LINK_KEY); } catch {} }
   _linkRecovery = {};
   if (link.recover || link.move) {
     setTimeout(() => {
       openCloudRestore({ needCode: true, code: link.recover || link.move, autoRedeem: true });
     }, 900);
   } else if (link.verifyEmail) {
-    verifyRecoveryEmail(link.verifyEmail)
-      .then(d => { _cloudToast(`✅ Recovery email confirmed: ${d.hint}`); _refreshCloudProfileInfo().catch(() => {}); })
-      .catch(e => _cloudToast(e.message || "Couldn't confirm the email. Try again from Profile.", false));
+    openVerifyEmailSheet(link.verifyEmail);
   }
 }
 
@@ -2255,6 +2257,71 @@ function openRecoveryEmailSheet() {
   setTimeout(() => input.focus(), 50);
 }
 document.getElementById('btn-cb-email')?.addEventListener('click', () => openRecoveryEmailSheet());
+
+/**
+ * A confirmation link was opened. Opening it changes nothing: it shows which profile and email the link is for,
+ * and only the Confirm button uses it. The email always goes to the profile that asked, never to this phone's.
+ */
+async function openVerifyEmailSheet(token) {
+  const modal = document.getElementById('modal-verify-email');
+  if (!modal) return;
+  const el = id => document.getElementById(id);
+  const text = el('ve-text'), other = el('ve-other'), status = el('ve-status');
+  const yes = el('btn-ve-confirm'), no = el('btn-ve-close');
+  const forget = () => { try { sessionStorage.removeItem(VERIFY_LINK_KEY); } catch {} };
+  const mine = openVerifyEmailSheet.run = {};   // a second link opened meanwhile takes over the sheet
+  try { sessionStorage.setItem(VERIFY_LINK_KEY, token); } catch {}
+
+  const say = (msg, bad = false) => { status.textContent = msg; status.classList.toggle('is-bad', bad); };
+  const button = (label, fn) => { yes.textContent = label; yes.onclick = fn; yes.disabled = false; yes.style.display = label ? '' : 'none'; };
+  const done = (msg, bad = false) => { forget(); text.textContent = ''; other.style.display = 'none'; say(msg, bad); button(''); no.textContent = 'Close'; };
+  const failed = (e, retry) => {
+    if (e.code === 'offline' || e.code === 'rate_limited' || e.status >= 500) { say(e.message, true); button('Try again', retry); }
+    else done(e.message || 'This link didn’t work. Add the email again from Profile.', e.code !== 'link_used');
+  };
+  no.onclick = () => { forget(); modal.classList.remove('open'); };
+
+  const confirm = async () => {
+    yes.disabled = true;
+    say('Confirming…');
+    try {
+      const d = await verifyRecoveryEmail(token);
+      if (openVerifyEmailSheet.run !== mine) return;
+      done(`✅ Done. ${d.hint} is now the recovery email${d.displayName ? ` for ${d.displayName}` : ''}.`);
+      _refreshCloudProfileInfo().catch(() => {});
+    } catch (e) { if (openVerifyEmailSheet.run === mine) failed(e, confirm); }
+  };
+
+  const load = async () => {
+    text.textContent = ''; other.style.display = 'none'; no.textContent = 'Not now';
+    say('Checking the link…'); button('');
+    try {
+      const d = await checkRecoveryEmailLink(token);
+      if (openVerifyEmailSheet.run !== mine) return;
+      text.textContent = `Use ${d.hint} as the recovery email for ${d.displayName}?`;
+      const here = cloudIdentity(), name = _myDisplayName() || here?.displayName;
+      if (name && here?.playerId !== d.playerId) {
+        other.textContent = `This phone is signed in as ${name}. Confirming adds the email to ${d.displayName}’s profile. ${name}’s profile here won’t change.`;
+        other.style.display = '';
+      }
+      say(''); button('Confirm', confirm);
+    } catch (e) {
+      if (openVerifyEmailSheet.run !== mine) return;
+      // The cloud isn't updated yet and can't say who the link is for. It still belongs to whoever asked for it.
+      if (e.status === 401 || e.status === 404) {
+        text.textContent = 'Confirm this address as the recovery email for the profile that asked for it?';
+        say(''); button('Confirm', confirm);
+      } else failed(e, load);
+    }
+  };
+  modal.classList.add('open');
+  await load();
+}
+
+// Back from the mail app or another tab: show a recovery email that was confirmed there.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && document.getElementById('screen-profile')?.classList.contains('active')) _refreshCloudProfileInfo().catch(() => {});
+});
 
 // ── Devices ──────────────────────────────────────────────────────
 async function openDevicesSheet({ afterRecovery = false } = {}) {
@@ -17980,7 +18047,7 @@ window.addEventListener('pagehide', () => {
 // VERSION CHECK — polls /version.json (network-only) and shows a
 // toast when the deployed build differs from the running build.
 // ================================================================
-const APP_BUILD = '20261227j';
+const APP_BUILD = '20261228a';
 
 // An installed app can stay open for days, so it looks again when it comes back to the front or
 // returns to Home. Never while scoring, and not again once the message has been closed.
