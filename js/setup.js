@@ -10,8 +10,8 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261228b';
-import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261228b';
+} from './formats.js?v=20261228c';
+import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261228c';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -248,6 +248,14 @@ export function createSetup(app) {
     render();
     return true;
   }
+
+  // After an update: the game list as it was, and whether the step showing is all in the saved setup
+  function resumeGames(saved) {
+    const { format, ...rest } = saved ?? {};
+    if (!rest.flow) return false;
+    Object.assign(setup, rest); showGames(); return true;
+  }
+  const settled = () => !starting && !add && !coursePick && picked == null;
 
   // ── Changing how many are playing ───────────────────────────────
   function askSize() {
@@ -826,5 +834,5 @@ export function createSetup(app) {
     if (game() && !starting && !add && $('screen-setup').classList.contains('active') && !$('screen-setup').querySelector('input:focus')) redraw();
   }
 
-  return { choose, resume, sheet, coursesChanged, closeSheet, stepLabel: s => (STEPS[s] ? `Step ${STEPS[s].n} of 6: ${STEPS[s].name}` : 'Setup in progress') };
+  return { choose, resume, resumeGames, settled, sheet, coursesChanged, closeSheet, stepLabel: s => (STEPS[s] ? `Step ${STEPS[s].n} of 6: ${STEPS[s].name}` : 'Setup in progress') };
 }

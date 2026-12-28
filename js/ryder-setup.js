@@ -4,11 +4,11 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES } from './formats.js?v=20261228b';
-import { esc, plural, list, openRules } from './setup.js?v=20261228b';
-import { holesOf } from './standings.js?v=20261228b';
-import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261228b';
-import { label, seg, footer, newId, dayText, holesText, firstNames, snapCourse, roundsPart, addPage, clearDraft } from './tourn-setup.js?v=20261228b';
+import { ALLOWANCES } from './formats.js?v=20261228c';
+import { esc, plural, list, openRules } from './setup.js?v=20261228c';
+import { holesOf } from './standings.js?v=20261228c';
+import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261228c';
+import { label, seg, footer, newId, dayText, holesText, firstNames, snapCourse, roundsPart, addPage, clearDraft } from './tourn-setup.js?v=20261228c';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -134,6 +134,7 @@ export function startCupWizard(ctx, { draft }) {
     });
   }
   const save = () => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
+  ctx.keepDraft = save;
   const wctx = { ...ctx, saved: save };
   const redraw = () => { save(); draw(); }, go = step => { d.step = step; st.picked = null; redraw(); };
   const page = p => ctx.page({ title: 'New Ryder Cup', meta: `Step ${d.step} of 6, ${STEPS[d.step]}`, step: d.step, ...p, key: `cup${d.step}` });

@@ -110,3 +110,11 @@ assert.deepEqual(B.shortInitials(['Meta Muse', 'Test User1', 'Test User2']), ['M
   assert.equal(m.rows[0].n, 10);
 }
 console.log('board tests passed');
+
+// A tournament's groups are rarely on the same hole: a hole only some have played still draws
+{
+  const { boardHtml } = await import('../js/board.js');
+  const row = { i: 0, n: 1, par: 4, si: 1, played: true, right: '', cells: [{ v: 2, text: '2' }, null] };
+  const html = boardHtml({ cols: [{ label: 'Ana', total: '2' }, { label: 'Ben', total: '–' }], right: null, rows: [row], legend: '' });
+  if (!html.includes('Ben no score yet')) throw new Error('a hole only one group has played should draw');
+}

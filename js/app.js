@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261228b';
+window.APP_BUILD = '20261228c';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,11 +52,11 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261228b';
+} from '../provider.js?v=20261228c';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261228b';
-import { courseList } from './course-list.js?v=20261228b';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261228b';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261228c';
+import { courseList } from './course-list.js?v=20261228c';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261228c';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -73,14 +73,15 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261228b';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261228b';
-import { packRound, slimState } from './round-link.js?v=20261228b';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261228b';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261228b';
-import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261228b';
-import { scanQr } from './scan.js?v=20261228b';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261228b';
+} from '../scoring.js?v=20261228c';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261228c';
+import { packRound, slimState } from './round-link.js?v=20261228c';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261228c';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261228c';
+import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261228c';
+import { scanQr } from './scan.js?v=20261228c';
+import { createUpdater } from './update.js?v=20261228c';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261228c';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -89,12 +90,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261228b';
+} from './cloud.js?v=20261228c';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261228b';
+} from './cloud-backup.js?v=20261228c';
 
 
 // ================================================================
@@ -3265,6 +3266,7 @@ function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   const el = document.getElementById(id);
   if (el) { el.classList.add('active'); window.scrollTo(0, 0); }
+  updater.screenChanged();
   // Debug: log every screen transition to console
   console.log('[NAV]', id);
   try {
@@ -3603,8 +3605,8 @@ function renderLogos() {
 // ================================================================
 async function boot() {
   renderLogos();
-  // Check for a newer deployment in the background — shows toast if found
-  checkForUpdate();
+  // Look for a newer build in the background
+  updater.check();
   // Restore game code pill if a code was active from a previous session
   try {
     const ts = _tournState();
@@ -3933,7 +3935,10 @@ async function onSignedIn(user) {
     // Stage 2: use _collectRecoverableRounds to merge all sources
     const actives = await _collectRecoverableRounds(user.id);
 
-    if (actives.length > 0) {
+    const back = _takeReturn();   // the app has just updated itself
+    if (back && await _returnTo(back)) {
+      // the page that was showing is open again
+    } else if (actives.length > 0) {
       await resumeRound(actives[0].id);
     } else {
       const restored = await tryRestoreSetupState();
@@ -3943,6 +3948,8 @@ async function onSignedIn(user) {
   } catch (err) {
     console.error('onSignedIn error', err);
     await showHome();
+  } finally {
+    _booted = true;
   }
 }
 
@@ -3990,7 +3997,6 @@ async function showHome() {
   _renderHomeHead();
   _renderHomeCourse();
   tourneyFlow.atHome().catch(e => console.warn('[tournament] home', e));
-  _checkForUpdateAgain();
 
   try {
     // Stage 2: use unified collector so IDB-only rounds appear in badge/card
@@ -9505,6 +9511,7 @@ function renderScoreHeader() {
 // HOLE PANEL
 // ----------------------------------------------------------------
 function renderHolePanel() {
+  _holeTouched = false;
   const h     = gameState.hole;
   const total = gameState.numHoles ?? 18;
 
@@ -11405,6 +11412,7 @@ async function recordHole() {
   }
   renderScoreHeader();
   renderHolePanel();
+  updater.moment();
   // Next was pressed with nothing entered. That is right when everyone made par, so say what was saved.
   if (untouched) _toast(`Hole ${holeNo(gameState, h)} saved as par${gameState.names.length > 1 && !isFoursome && !_isTeamScramble(gameState) ? ' for everyone' : ''}`, { label: 'Change', run: () => { if (gameState?.log?.[h]) jumpToHole(h); } });
 }
@@ -18062,50 +18070,107 @@ window.addEventListener('pagehide', () => {
 });
 
 // ================================================================
-// VERSION CHECK — polls /version.json (network-only) and shows a
-// toast when the deployed build differs from the running build.
+// UPDATES — js/update.js finds, fetches and applies a new build. This part
+// says when the app can be left, and puts the same page back afterwards.
 // ================================================================
-const APP_BUILD = '20261228b';
+const APP_BUILD = '20261228c';
+const RETURN_KEY = 'lb-update-return';
+let _booted = false;        // sign-in has finished, so there is a page to come back to
+let _holeTouched = false;   // something on the hole's scoring panel has been tapped
 
-// An installed app can stay open for days, so it looks again when it comes back to the front or
-// returns to Home. Never while scoring, and not again once the message has been closed.
-let _updateAt = 0, _updateDismissed = false;
-function _checkForUpdateAgain() {
-  if (document.hidden || _updateDismissed || Date.now() - _updateAt < 600000 || document.getElementById('screen-game')?.classList.contains('active')) return;
-  checkForUpdate();
+document.getElementById('game-inputs')?.addEventListener('click', () => { _holeTouched = true; }, true);
+
+const updater = createUpdater({
+  build: APP_BUILD, canLeave: _canLeave, leave: _leaveForUpdate,
+  kept: el => !!el.closest('#screen-hcp-calc'),
+  barHere: () => _booted && ['screen-home', 'screen-history', 'screen-friends', 'screen-profile'].includes(document.querySelector('.screen.active')?.id),
+});
+document.getElementById('profile-build').textContent = `Build ${APP_BUILD}`;
+
+// Between holes: the last one is saved, and nothing has been entered for the next
+function _betweenHoles() {
+  const gs = gameState, h = gs?.hole;
+  if (!roundId || !gs || h !== (gs.log?.length ?? 0) || h >= (gs.numHoles ?? 18)) return false;
+  if (_amendMode || _holeTouched || _giTouched || _concede != null || _wolfHeld || _wolfEdit || gs.wolfPick?.h === h) return false;
+  return !['saving', 'error'].includes(document.getElementById('game-save-status')?.dataset.state);
 }
-document.addEventListener('visibilitychange', _checkForUpdateAgain);
 
-async function checkForUpdate() {
-  _updateAt = Date.now();
-  // Wire toast buttons once (safe to call repeatedly — getElementById is idempotent)
-  const toast        = document.getElementById('update-toast');
-  const refreshBtn   = document.getElementById('update-toast-refresh');
-  const dismissBtn   = document.getElementById('update-toast-dismiss');
-  if (refreshBtn && !refreshBtn._wired) {
-    refreshBtn._wired = true;
-    refreshBtn.addEventListener('click', () => {
-      // Navigate to update.html which unregisters all SWs, clears all caches,
-      // then redirects back to / — works regardless of which SW is active.
-      window.location.href = '/update.html';
-    });
+// Only pages that _returnTo() can bring back. Any other page waits until it is left.
+function _canLeave() {
+  if (!_booted || !currentUser) return false;
+  switch (document.querySelector('.screen.active')?.id) {
+    case 'screen-home': case 'screen-profile': case 'screen-friends': case 'screen-history': case 'screen-hcp-calc': case 'screen-games': return true;
+    case 'screen-setup': return setupFlow.settled();
+    case 'screen-game': case 'screen-leaderboard': return _betweenHoles();
+    case 'screen-tourn': { const at = tourneyFlow.place(); return !!at && (!at.round || _betweenHoles()); }
+    default: return false;
   }
-  if (dismissBtn && !dismissBtn._wired) {
-    dismissBtn._wired = true;
-    dismissBtn.addEventListener('click', () => { _updateDismissed = true; if (toast) toast.style.display = 'none'; });
-  }
+}
 
+async function _leaveForUpdate() {
+  const screen = document.querySelector('.screen.active').id, body = document.querySelector('.screen.active .su-body');
+  const note = { at: Date.now(), screen, top: body ? body.scrollTop : window.scrollY };
+  if (screen === 'screen-tourn') note.tourn = tourneyFlow.place();
+  if (['screen-game', 'screen-leaderboard'].includes(screen) || note.tourn?.round) {
+    note.roundId = roundId;
+    await idbSaveSeq(roundId, _buildStateToSave(), _nextSeq());   // throws if it can't be saved, and the update waits
+  }
+  if (['screen-setup', 'screen-games'].includes(screen)) note.setup = setup;
+  if (screen === 'screen-hcp-calc') note.calc = { ..._hcpc, index: document.getElementById('hcpc-index').value };
+  try { sessionStorage.setItem(RETURN_KEY, JSON.stringify(note)); } catch { return false; }
+  return true;
+}
+
+function _takeReturn() {
   try {
-    // Cache-bust with timestamp so the SW / browser never serves a stale copy
-    const res = await fetch(`/version.json?_=${Date.now()}`, { cache: 'no-store' });
-    if (!res.ok) return;
-    const { build } = await res.json();
-    if (build && build !== APP_BUILD) {
-      if (toast) toast.style.display = 'flex';
+    const note = JSON.parse(sessionStorage.getItem(RETURN_KEY));
+    sessionStorage.removeItem(RETURN_KEY);
+    return note && Date.now() - note.at < 5 * 60000 ? note : null;
+  } catch { return null; }
+}
+
+// Put back the page that was showing before the update. False if it can't be.
+async function _returnTo(note) {
+  try {
+    if (note.roundId) {
+      await resumeRound(note.roundId);
+      if (roundId !== note.roundId) return false;
+      if (_lbGetCode()) pushScoresToCloud({ textContent: '', style: {}, disabled: false }).catch(() => {});   // the reload may have cut the last send short
     }
-  } catch {
-    // Offline or fetch failed — silently ignore
-  }
+    switch (note.screen) {
+      case 'screen-home':        await showHome(); break;
+      case 'screen-profile':     showProfile(); break;
+      case 'screen-friends':     await showFriends(); break;
+      case 'screen-history':     await showHistory(); break;
+      case 'screen-hcp-calc':
+        Object.assign(_hcpc, { courseId: note.calc.courseId, teeIdx: note.calc.teeIdx, pct: note.calc.pct });
+        document.getElementById('hcpc-index').value = note.calc.index;
+        showHcpCalc();
+        document.getElementById('hcpc-index').value = note.calc.index;   // also when it was left empty
+        _hcpcRender();
+        break;
+      case 'screen-games':       if (!setupFlow.resumeGames(note.setup)) return false; break;
+      case 'screen-setup':       if (!setupFlow.resume(note.setup)) return false; break;
+      case 'screen-game':        break;
+      case 'screen-leaderboard': showLeaderboard(); break;
+      case 'screen-tourn':       if (!await tourneyFlow.back(note.tourn)) return false; break;
+      default: return false;
+    }
+    _scrollBack(note.top);
+    return true;
+  } catch (err) { console.error('[update] could not reopen', note.screen, err); return false; }
+}
+// Lists can still be filling, so try for a moment, unless the page is being used
+function _scrollBack(top, left = 8) {
+  if (!top) return;
+  const body = document.querySelector('.screen.active .su-body'), stop = () => { left = 0; };
+  document.addEventListener('pointerdown', stop, { once: true, capture: true });
+  const go = () => {
+    if (left-- <= 0) return;
+    body ? (body.scrollTop = top) : window.scrollTo(0, top);
+    if (Math.abs((body ? body.scrollTop : window.scrollY) - top) > 2) setTimeout(go, 150);
+  };
+  go();
 }
 
 // ================================================================
