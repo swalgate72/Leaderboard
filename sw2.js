@@ -33,7 +33,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261228a';
+const CACHE_NAME = 'leaderboard-v20261228b';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -71,30 +71,30 @@ const ESSENTIAL_URLS = [
   '/',
   '/index.html',
   '/privacy.html',
-  '/styles.css?v=20261228a',
+  '/styles.css?v=20261228b',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261228a',
-  '/js/board.js?v=20261228a',
-  '/js/round-link.js?v=20261228a',
-  '/js/formats.js?v=20261228a',
-  '/js/setup.js?v=20261228a',
-  '/js/standings.js?v=20261228a',
-  '/js/tourn-setup.js?v=20261228a',
-  '/js/tournament.js?v=20261228a',
-  '/js/cup.js?v=20261228a',
-  '/js/ryder.js?v=20261228a',
-  '/js/ryder-setup.js?v=20261228a',
-  '/js/scan.js?v=20261228a',
-  '/js/cloud.js?v=20261228a',
-  '/js/course-sync.js?v=20261228a',
-  '/js/course-list.js?v=20261228a',
-  '/js/course-check.js?v=20261228a',
-  '/js/cloud-backup.js?v=20261228a',
-  '/scoring.js?v=20261228a',
+  '/js/app.js?v=20261228b',
+  '/js/board.js?v=20261228b',
+  '/js/round-link.js?v=20261228b',
+  '/js/formats.js?v=20261228b',
+  '/js/setup.js?v=20261228b',
+  '/js/standings.js?v=20261228b',
+  '/js/tourn-setup.js?v=20261228b',
+  '/js/tournament.js?v=20261228b',
+  '/js/cup.js?v=20261228b',
+  '/js/ryder.js?v=20261228b',
+  '/js/ryder-setup.js?v=20261228b',
+  '/js/scan.js?v=20261228b',
+  '/js/cloud.js?v=20261228b',
+  '/js/course-sync.js?v=20261228b',
+  '/js/course-list.js?v=20261228b',
+  '/js/course-check.js?v=20261228b',
+  '/js/cloud-backup.js?v=20261228b',
+  '/scoring.js?v=20261228b',
   '/game.js?v=20260704l',
-  '/db.js?v=20261228a',
-  '/provider.js?v=20261228a',
-  '/local.js?v=20261228a',
+  '/db.js?v=20261228b',
+  '/provider.js?v=20261228b',
+  '/local.js?v=20261228b',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not

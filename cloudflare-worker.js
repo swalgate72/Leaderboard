@@ -53,10 +53,11 @@
 //   DELETE /api/me                     — delete this player's cloud account (Bearer token)
 //   GET    /api/me/export              — everything the cloud holds about this player (Bearer token)
 //   DELETE /api/me/devices/:id         — sign a device out (own devices only) (Bearer token)
-//   POST   /api/me/recovery-email      — { email } → sends a confirmation link (Bearer token)
+//   POST   /api/me/recovery-email      — { email, move? } → sends a confirmation link (Bearer token). An address on another
+//                                        profile needs move: true (schema 0007_recovery_email_moves.sql)
 //   DELETE /api/me/recovery-email      — remove the recovery email (Bearer token)
 //   POST   /api/recovery-email/check   — { token } → who and which masked email the link is for; changes nothing
-//   POST   /api/recovery-email/verify  — { token } from the Confirm button; uses the link up
+//   POST   /api/recovery-email/verify  — { token, move? } from the Confirm button; uses the link up
 //   POST   /api/recovery/email/start   — { email } → always the same answer; emails a sign-in code if set up
 //   POST   /api/recovery/email/redeem  — { code } → new device token for the existing player
 //   POST   /api/me/transfer            — short-lived single-use move code for a new phone (Bearer token)
@@ -2137,7 +2138,7 @@ async function handleApi(request, env, ctx, url, path, method) {
 
   if (method === 'GET' && seg[0] === 'health') {
     const courseRequests = await env.DB.prepare('SELECT c.id, r.tees FROM request_courses c JOIN course_requests r ON r.id = c.request_id LIMIT 1').first().then(() => true, () => false);
-    return apiOk({ db: true, email: emailConfigured(env), courseRequests,
+    return apiOk({ db: true, email: emailConfigured(env), emailMove: await emailMoveReady(env), courseRequests,
       courseKey: String(env.COURSE_KEY ?? '').trim().length >= 20, courseAlerts: canEmail(env) && !!cleanEmail(env.COURSE_ALERT_EMAIL),
       adminLogin: adminReady(env) && await env.DB.prepare('SELECT 1 FROM admin_audit LIMIT 1').first().then(() => true, () => false) });
   }
@@ -2975,23 +2976,44 @@ async function issueRecoveredDevice(env, playerId, rawLabel) {
 }
 
 // ── Recovery email: add / confirm / remove ──────────────────────
+const EMAIL_MOVE_KEEP_MS = 365 * 24 * 3600 * 1000;
+
+/** The other player this address recovers, or null. has_code: they can still recover without it. */
+const emailOwner = (env, hash, notPlayerId) => env.DB.prepare(
+  `SELECT r.player_id, p.display_name, EXISTS (SELECT 1 FROM recovery_identities i
+          WHERE i.player_id = r.player_id AND i.type = 'recovery_code' AND i.revoked_at IS NULL) AS has_code
+     FROM recovery_emails r JOIN players p ON p.id = r.player_id WHERE r.email_hash = ? AND r.player_id <> ?`
+).bind(hash, notPlayerId).first();
+
+/** False until migration 0007 has been run. */
+const emailMoveReady = env => env.DB.prepare('SELECT 1 FROM recovery_email_moves LIMIT 1').first().then(() => true, () => false);
+
+const tooManyMoves = () => apiErr('rate_limited', 'Too many links have been sent to this address today. Use the newest email, or try again tomorrow.', 429);
+
 async function apiAddRecoveryEmail(request, env, ctx, auth) {
   if (!emailConfigured(env)) return apiErr('email_unavailable', 'Recovery email isn’t available yet.', 503);
-  if (!(await rateLimit(env, 'email_add:' + auth.player.id, 5, 86400))) return tooMany();
+  if (!(await rateLimit(env, 'email_add:' + auth.player.id, 10, 86400))) return tooMany();
   const { body, tooLarge } = await readJson(request);
   if (tooLarge) return apiErr('payload_too_large', 'Request too large.', 413);
   const email = cleanEmail(body?.email);
   if (!email) return apiErr('invalid_email', 'Please enter a valid email address.', 422);
   const eh = await emailHash(env, email);
   const hint = emailHint(email);
+  // On another profile: nothing is sent until the player asks for it to be moved. The link then goes to the address
+  // itself, because reading that inbox is what gives the right to move it.
+  const moving = !!(await emailOwner(env, eh, auth.player.id));
+  if (moving && !(body.move === true && await emailMoveReady(env))) {
+    return apiErr('email_in_use', 'This email already recovers another Leaderboard profile.', 409, { canMove: await emailMoveReady(env) });
+  }
+  if (moving && !(await rateLimit(env, 'email_move_addr:' + eh.slice(0, 32), 3, 86400))) return tooManyMoves();
   const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
   await env.DB.batch([revokeLinksStatement(env, auth.player.id, ['verify_email'])]);
   await createLink(env, { purpose: 'verify_email', playerId: auth.player.id, token, emailHash: eh, hint });
   const link = `${APP_ORIGIN}/#verify-email=${token}`;
   const sent = await sendEmail(env, {
     to: email,
-    subject: 'Confirm your Leaderboard recovery email',
-    text: `Hi ${auth.player.display_name},\n\nOpen this link and tap Confirm to use this address to recover your Leaderboard profile on a new phone:\n\n${link}\n\nYou can open it on any phone or computer. It works once and expires in 24 hours. If you asked more than once, use the newest email. If you didn't ask for this, ignore this email and nothing will change.\n\nLeaderboard`,
+    subject: moving ? 'Move your Leaderboard recovery email' : 'Confirm your Leaderboard recovery email',
+    text: moving ? `Hi,\n\nThis address already recovers a Leaderboard profile. ${auth.player.display_name} has asked to use it for their profile instead.\n\nTo move it, open this link, check the names and tap Confirm:\n\n${link}\n\nThe other profile will then no longer be recoverable with this email. The link works once and expires in 24 hours. If you asked more than once, use the newest email. If you didn't ask for this, ignore this email and nothing will change.\n\nLeaderboard` : `Hi ${auth.player.display_name},\n\nOpen this link and tap Confirm to use this address to recover your Leaderboard profile on a new phone:\n\n${link}\n\nYou can open it on any phone or computer. It works once and expires in 24 hours. If you asked more than once, use the newest email. If you didn't ask for this, ignore this email and nothing will change.\n\nLeaderboard`,
   });
   /* Authenticated route: Resend's status and error name help the owner fix
      setup. They carry no key, address or token. */
@@ -3002,7 +3024,8 @@ async function apiAddRecoveryEmail(request, env, ctx, auth) {
 
 /**
  * Look up a confirmation link without using it up. The link is bound to the player who asked for it and to the
- * address it was sent to. Returns { row } when it can still be confirmed, or { error } saying why not.
+ * address it was sent to. Returns { row, from, body } when it can still be confirmed (from: the other profile this
+ * address recovers now, if any), or { error } saying why not.
  */
 async function readVerifyLink(request, env) {
   if (!emailConfigured(env)) return { error: apiErr('email_unavailable', 'Recovery email isn’t available yet.', 503) };
@@ -3027,33 +3050,61 @@ async function readVerifyLink(request, env) {
   }
   if (row.revoked_at) return { error: apiErr('link_replaced', `This link no longer works because a newer one was sent or the email was removed. Use the newest email. If you can’t find it: ${again[0].toLowerCase() + again.slice(1)}`, 400) };
   if (row.expires_at <= nowIso()) return { error: apiErr('link_expired', `This link has expired. ${again}`, 400) };
-  const taken = await env.DB.prepare('SELECT player_id FROM recovery_emails WHERE email_hash = ?').bind(row.email_hash).first();
-  if (taken && taken.player_id !== row.player_id) {
+  const from = await emailOwner(env, row.email_hash, row.player_id);
+  if (from && !(await emailMoveReady(env))) {
     return { error: apiErr('email_in_use', `${row.hint} already recovers another Leaderboard profile, so it can’t be added to ${row.display_name}. Use a different address, or remove it from the other profile first.`, 409) };
   }
-  return { row, token };
+  return { row, from, body };
 }
 
 // Opening the link only asks what it is for. Nothing is changed, so mail scanners and previews can't use it up.
 async function apiCheckVerifyLink(request, env) {
-  const { row, error } = await readVerifyLink(request, env);
+  const { row, from, error } = await readVerifyLink(request, env);
   if (error) return error;
-  return apiOk({ hint: row.hint, playerId: row.player_id, displayName: row.display_name, expiresAt: row.expires_at });
+  return apiOk({ hint: row.hint, playerId: row.player_id, displayName: row.display_name, expiresAt: row.expires_at,
+    // Whoever holds the link reads this inbox. They get the other profile's first name and nothing else about it.
+    ...(from ? { move: { from: from.display_name.trim().split(/\s+/)[0], onlyMethod: !from.has_code } } : {}) });
 }
 
-// Sent only by the Confirm button. The email goes to the player who asked for the link, whoever opens it.
+/**
+ * Sent only by the Confirm button. The email goes to the player who asked for the link, whoever opens it.
+ * If it recovers another profile it is moved, but only with { move: true }: the person has seen the warning.
+ * One transaction: the link is used, the old profile lets go, the new one gets it and the move is logged, or none of it.
+ */
 async function apiVerifyRecoveryEmail(request, env) {
-  const { row, token, error } = await readVerifyLink(request, env);
+  const { row, from, body, error } = await readVerifyLink(request, env);
   if (error) return error;
-  if (!(await consumeLink(env, 'verify_email', token))) return apiErr('link_used', 'This link was already used.', 400);
-  const ts = nowIso();
-  await env.DB.prepare(
-    `INSERT INTO recovery_emails (player_id, email_hash, hint, created_at, verified_at) VALUES (?1, ?2, ?3, ?4, ?4)
-     ON CONFLICT(player_id) DO UPDATE SET email_hash = ?2, hint = ?3, verified_at = ?4`
-  ).bind(row.player_id, row.email_hash, row.hint, ts).run();
-  // A changed address must not leave sign-in links for the old one working.
-  await env.DB.batch([revokeLinksStatement(env, row.player_id, ['recover'])]);
-  return apiOk({ verified: true, hint: row.hint, playerId: row.player_id, displayName: row.display_name });
+  const inUse = () => apiErr('email_in_use', `${row.hint} already recovers another Leaderboard profile. Update Leaderboard, then open this link again to move it.`, 409);
+  if (from && body.move !== true) return inUse();
+  const ts = nowIso(), hash = row.email_hash, to = row.player_id;
+  const mine = 'EXISTS (SELECT 1 FROM magic_links WHERE id = ? AND used_at = ?)';   // this request used the link
+  const steps = [
+    env.DB.prepare('UPDATE magic_links SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL').bind(ts, row.id),
+    ...(from ? [
+      env.DB.prepare(`DELETE FROM recovery_emails WHERE player_id = ? AND email_hash = ? AND ${mine}`).bind(from.player_id, hash, row.id, ts),
+      // A sign-in code already sent to this inbox must not still open the old profile.
+      env.DB.prepare(`UPDATE magic_links SET revoked_at = ? WHERE player_id = ? AND purpose = 'recover' AND used_at IS NULL AND revoked_at IS NULL AND ${mine}`)
+        .bind(ts, from.player_id, row.id, ts),
+      env.DB.prepare(`INSERT OR IGNORE INTO recovery_email_moves (id, at, email_hash, from_player_id, to_player_id) SELECT ?, ?, ?, ?, ? WHERE ${mine}`)
+        .bind(row.id, ts, hash, from.player_id, to, row.id, ts),
+      env.DB.prepare('DELETE FROM recovery_email_moves WHERE at < ?').bind(new Date(Date.now() - EMAIL_MOVE_KEEP_MS).toISOString()),
+    ] : []),
+    env.DB.prepare(
+      `INSERT INTO recovery_emails (player_id, email_hash, hint, created_at, verified_at) SELECT ?, ?, ?, ?, ? WHERE ${mine}
+       ON CONFLICT(player_id) DO UPDATE SET email_hash = excluded.email_hash, hint = excluded.hint, verified_at = excluded.verified_at`
+    ).bind(to, hash, row.hint, ts, ts, row.id, ts),
+    // A changed address must not leave sign-in links for the old one working.
+    env.DB.prepare(`UPDATE magic_links SET revoked_at = ? WHERE player_id = ? AND purpose = 'recover' AND used_at IS NULL AND revoked_at IS NULL AND ${mine}`)
+      .bind(ts, to, row.id, ts),
+  ];
+  let done;
+  try { done = await env.DB.batch(steps); } catch (e) {
+    // Another profile took the address a moment ago. Everything was rolled back, so the link still works.
+    if (/UNIQUE/i.test(String(e?.message))) return inUse();
+    throw e;
+  }
+  if (!done[0].meta?.changes) return apiErr('link_used', 'This link was already used.', 400);
+  return apiOk({ verified: true, moved: !!from, hint: row.hint, playerId: to, displayName: row.display_name });
 }
 
 async function apiRemoveRecoveryEmail(env, auth) {
@@ -3149,6 +3200,8 @@ async function apiExportAccount(env, auth) {
   const me = auth.player.id;
   const player = await env.DB.prepare('SELECT id, display_name, handicap_index, created_at, updated_at FROM players WHERE id = ?').bind(me).first();
   const devices = (await env.DB.prepare('SELECT id, label, created_at, last_seen_at, revoked_at FROM devices WHERE player_id = ? ORDER BY created_at').bind(me).all()).results;
+  const moves = await emailMoveReady(env)
+    ? (await env.DB.prepare('SELECT at, to_player_id FROM recovery_email_moves WHERE ?1 IN (from_player_id, to_player_id) ORDER BY at').bind(me).all()).results : [];
   const email = await env.DB.prepare('SELECT hint, created_at, verified_at FROM recovery_emails WHERE player_id = ?').bind(me).first();
   const codes = (await env.DB.prepare(`SELECT created_at, last_used_at, revoked_at FROM recovery_identities WHERE player_id = ? AND type = 'recovery_code' ORDER BY created_at`).bind(me).all()).results;
   const friends = (await env.DB.prepare(
@@ -3167,6 +3220,7 @@ async function apiExportAccount(env, auth) {
     player: { id: player.id, displayName: player.display_name, handicapIndex: player.handicap_index, createdAt: player.created_at, updatedAt: player.updated_at },
     devices: devices.map(d => ({ id: d.id, label: d.label, createdAt: d.created_at, lastSeenAt: d.last_seen_at, signedOutAt: d.revoked_at })),
     recoveryEmail: email ? { hint: email.hint, addedAt: email.created_at, confirmedAt: email.verified_at } : null,
+    recoveryEmailMoves: moves.map(m => ({ at: m.at, moved: m.to_player_id === me ? 'to this profile' : 'to another profile' })),
     recoveryCodes: codes.map(c => ({ createdAt: c.created_at, usedAt: c.last_used_at, replacedOrUsedAt: c.revoked_at })),
     friends: friends.map(f => ({ id: f.id, displayName: f.display_name, since: f.created_at })),
     invitesCreated: invites,
@@ -3199,6 +3253,8 @@ async function apiDeleteAccount(request, env, auth) {
     env.DB.prepare('DELETE FROM recovery_emails WHERE player_id = ?').bind(me),
     env.DB.prepare('DELETE FROM recovery_identities WHERE player_id = ?').bind(me),
     env.DB.prepare('DELETE FROM magic_links WHERE player_id = ?').bind(me),
+    // The address left with this player, so its fingerprint goes from the log too.
+    ...(await emailMoveReady(env) ? [env.DB.prepare('UPDATE recovery_email_moves SET email_hash = NULL WHERE to_player_id = ?').bind(me)] : []),
     // The course itself may still be wanted, so the request stays without anything personal.
     env.DB.prepare('UPDATE course_requests SET player_id = NULL, requester_name = NULL, requester_email = NULL, notes = NULL WHERE player_id = ?').bind(me),
     env.DB.prepare('DELETE FROM course_reports WHERE player_id = ?').bind(me),

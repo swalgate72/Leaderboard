@@ -88,6 +88,7 @@ async function cloudFetch(path, { method = 'GET', body = null, auth = true, time
     const err = new CloudError(e.code || `http_${res.status}`, e.message || `Request failed (${res.status})`, res.status);
     if (e.current !== undefined) err.current = e.current;
     if (e.reason) err.reason = e.reason;
+    if (e.canMove) err.canMove = true;
     throw err;
   }
   if (id?.rejectedAt && auth) { const { rejectedAt, ...rest } = id; saveIdentity(rest); }
@@ -312,23 +313,23 @@ export function revokeCloudDevice(deviceId) {
   return cloudFetch('/me/devices/' + encodeURIComponent(deviceId), { method: 'DELETE', auth: 'required' });
 }
 
-export function addRecoveryEmail(email) {
-  return cloudFetch('/me/recovery-email', { method: 'POST', auth: 'required', body: { email } });
+export function addRecoveryEmail(email, { move = false } = {}) {
+  return cloudFetch('/me/recovery-email', { method: 'POST', auth: 'required', body: { email, ...(move ? { move } : {}) } });
 }
 
 export function removeRecoveryEmail() {
   return cloudFetch('/me/recovery-email', { method: 'DELETE', auth: 'required' });
 }
 
-/** What a confirmation link is for: { hint, playerId, displayName }. Doesn't use the link up. */
+/** What a confirmation link is for: { hint, playerId, displayName, move? }. Doesn't use the link up. */
 export function checkRecoveryEmailLink(token) {
   return cloudFetch('/recovery-email/check', { method: 'POST', auth: false, body: { token } });
 }
 
 /** Confirm a recovery email. Only the Confirm button calls this. Works in any browser: the token is the proof,
  *  and the email goes to the player who asked for the link, not to this device's profile. */
-export function verifyRecoveryEmail(token) {
-  return cloudFetch('/recovery-email/verify', { method: 'POST', auth: false, body: { token } });
+export function verifyRecoveryEmail(token, { move = false } = {}) {
+  return cloudFetch('/recovery-email/verify', { method: 'POST', auth: false, body: { token, ...(move ? { move } : {}) } });
 }
 
 /** Ask for a sign-in code by email. The answer is the same whether or not the address is set up. */
