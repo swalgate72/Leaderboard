@@ -4710,3 +4710,35 @@ button.history-card { width: 100%; color: inherit; font-family: inherit; text-al
 .up-bar span { flex: 1; }
 .up-bar button { padding: 11px 16px; border: 0; border-radius: 12px; background: var(--lime, #d9ff62); color: var(--ink); font: 800 15px/1 var(--font-ui); cursor: pointer; }
 .prof-build { margin: 18px 0 0; text-align: center; font-size: 13px; color: var(--text-muted); }
+
+/* Add to Home Screen (js/install.js) */
+.in-entry { margin-top: 10px; }
+.in-entry:has([hidden]), #btn-np-invite[hidden] { display: none; }
+.in-card { flex-direction: column; justify-content: flex-end; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); background: rgba(6,40,27,.6); }
+.in-box { display: grid; gap: 10px; width: 100%; max-width: 440px; max-height: 100%; min-height: 0; padding: 0 16px 14px; overflow-y: auto; border-radius: 22px; background: #fff; color: var(--text); outline: none; box-shadow: 0 14px 44px rgba(6,40,27,.35); animation: slideUp .2s ease; }
+.in-head { display: flex; align-items: center; gap: 11px; margin: 0 -16px 4px; padding: 13px 16px; background: var(--head); color: #fff; }
+.in-logo svg { display: block; }
+.in-word { font-size: 20px; font-weight: 900; letter-spacing: -.6px; }
+.in-box h2 { font-size: 21px; font-weight: 900; letter-spacing: -.5px; line-height: 1.2; }
+.in-box > p { font-size: 15px; line-height: 1.45; color: var(--text-muted); }
+.in-steps { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.in-steps li { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 14px; font-size: 15px; line-height: 1.35; }
+.in-steps li > b { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: var(--lime); font-size: 14px; line-height: 26px; text-align: center; }
+.in-steps li > span { flex: 1; }
+.in-steps li > i { display: flex; flex: none; gap: 5px; color: #0a6cff; }
+.in-steps svg { width: 25px; height: 25px; }
+.in-box .tint-card { margin: 0; }
+.in-box .tint-card .btn { margin-top: 10px; }
+.in-box .tint-card strong.in-code { letter-spacing: .06em; }
+.in-box .rc-code { margin: 10px 0 0; background: #fff; }
+.in-box > p.in-small { font-size: 13px; }
+.in-small button { min-height: 28px; padding: 2px 0; border: 0; background: none; color: #075c39; font: 700 13px/1.2 var(--font-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.in-link { padding: 12px 14px; border-radius: 12px; background: var(--tint); font-size: 14px; font-weight: 700; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.in-box > .su-quiet { position: sticky; bottom: -14px; background: #fff; }
+.in-ok { justify-self: center; width: 66px; height: 66px; padding: 13px; border-radius: 50%; background: var(--lime); color: var(--ink); }
+.in-point { flex: none; height: 40px; margin-top: 6px; color: var(--lime); animation: in-point 1s ease-in-out infinite alternate; }
+.in-point.is-right { align-self: flex-end; margin-right: 14px; }
+.in-point svg { width: 40px; height: 40px; }
+@keyframes in-point { from { transform: translateY(-5px); } to { transform: translateY(3px); } }
+@media (prefers-reduced-motion: reduce) { .in-point { animation: none; } }
+@media (min-width: 700px) { .in-card { justify-content: center; } }

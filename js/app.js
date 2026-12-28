@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261228c';
+window.APP_BUILD = '20261228d';
 const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
@@ -52,11 +52,11 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261228c';
+} from '../provider.js?v=20261228d';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261228c';
-import { courseList } from './course-list.js?v=20261228c';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261228c';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261228d';
+import { courseList } from './course-list.js?v=20261228d';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261228d';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -73,15 +73,16 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261228c';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261228c';
-import { packRound, slimState } from './round-link.js?v=20261228c';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261228c';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261228c';
-import { createTournaments, tournamentFromLocation, keepPending, RYDER_RULES } from './tournament.js?v=20261228c';
-import { scanQr } from './scan.js?v=20261228c';
-import { createUpdater } from './update.js?v=20261228c';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261228c';
+} from '../scoring.js?v=20261228d';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261228d';
+import { packRound, slimState } from './round-link.js?v=20261228d';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261228d';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261228d';
+import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261228d';
+import { scanQr, leaderboardCode } from './scan.js?v=20261228d';
+import { createUpdater } from './update.js?v=20261228d';
+import { createInstall } from './install.js?v=20261228d';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261228d';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -90,12 +91,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261228c';
+} from './cloud.js?v=20261228d';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261228c';
+} from './cloud-backup.js?v=20261228d';
 
 
 // ================================================================
@@ -1700,7 +1701,11 @@ window.addEventListener('online', () => { if (currentProfile && peekPendingInvit
 async function _renderSignupInvite() {
   const pending = peekPendingInvite(), els = document.querySelectorAll('[data-np-invite]');
   const show = (title, text) => els.forEach(el => { el.hidden = !title; el.innerHTML = title ? `<b>${_esc(title)}</b><span>${_esc(text)}</span>` : ''; });
-  if (!pending) { show(''); return; }
+  if (!pending) {
+    const tourn = peekPending();
+    if (tourn) { document.getElementById('np-sample').style.display = 'none'; show('You’re invited to a tournament', 'Create your player and it opens next.'); } else show('');
+    return;
+  }
   document.getElementById('np-sample').style.display = 'none';   // room for the invite above the buttons
   show('A friend has invited you', 'Create your player and you’ll be connected with them.');
   try {
@@ -2173,6 +2178,7 @@ function _maybePromptRecovery() {
   if (document.querySelector('.modal-overlay.open')) return;
   const active = document.querySelector('.screen.active')?.id;
   if (active && !['screen-home', 'screen-profile', 'screen-history', 'screen-friends'].includes(active)) return;
+  if (installer.due()) return;   // one question at a time: the next backup asks this one
   const modal = document.getElementById('modal-recovery-setup');
   if (!modal || modal.classList.contains('open') || _maybePromptRecovery.busy) return;
   try { if (localStorage.getItem(SHOW_RECOVERY_KEY) || localStorage.getItem(SHOW_DEVICES_KEY)) return; } catch {}
@@ -3973,8 +3979,9 @@ async function showHome() {
     if (!currentProfile) {
       _setNoProfileHint();
       _setLoggedOutPage();
-      _renderSignupInvite();
       noProfileModal.style.display = '';
+      // Give a dead invite a moment to be spotted, so the card doesn't show its code
+      Promise.race([_renderSignupInvite(), new Promise(r => setTimeout(r, 2500))]).catch(() => {}).then(() => { if (!_loggedOut()) installer.atSignup(); });
     } else {
       noProfileModal.style.display = 'none';
     }
@@ -4005,6 +4012,7 @@ async function showHome() {
 
   // Populate Best Score / Rounds stats
   loadProfileStats(_myDisplayName());
+  installer.atHome();
 }
 
 // iOS keeps a Home Screen app's storage separate from Safari's, so a profile
@@ -4024,14 +4032,16 @@ function _setNoProfileHint() {
   if (!el) return;
   let html = '';
   const invite = peekPendingInvite();
+  document.getElementById('btn-np-invite').hidden = !_isStandaloneApp() || !!invite || !!peekPending();
   if (invite && _isIOSDevice() && !_isStandaloneApp()) {
     // The Home Screen app can't see this tab, so the invite has to be used again there
     html = '<strong>Already have Leaderboard on your Home Screen, or want it there?</strong> Don’t create a player here. '
       + `Open it from its icon, tap <strong>Scan a code</strong> on Home, then scan again or type <strong>${_esc(invite.code)}</strong>. `
-      + 'To add it, tap Share, then Add to Home Screen.';
+      + 'To add it, tap Share, then Add to Home Screen. Then tap <strong>I have an invite</strong> in the app.';
   } else if (_isStandaloneApp()) {
     html = '<strong>Made a profile in Safari or another browser?</strong> It stays there and does not carry over to this app. '
-      + 'Open ldrbd.app in that browser, go to Profile, Backup and tap <strong>Create</strong> beside Recovery code. Then tap <strong>Log in</strong> here and enter that code. '
+      + (_isIOSDevice() ? 'Open ldrbd.app in that browser, go to Profile, tap <strong>Add Leaderboard to your Home Screen</strong>, then <strong>Get my code</strong>. Tap <strong>Log in</strong> here and enter it. '
+        : 'Open ldrbd.app in that browser, go to Profile, Backup and tap <strong>Create</strong> beside Recovery code. Then tap <strong>Log in</strong> here and enter that code. ')
       + 'Or just create a new profile here.';
   } else if (_isIOSDevice()) {
     html = '<strong>Using the Home Screen app?</strong> Add it first (Share, then Add to Home Screen), open it from the icon and create your profile there. '
@@ -15650,6 +15660,7 @@ function buildScorecardHTML(state, opts = {}) {
 // PROFILE SCREEN
 // ================================================================
 function showProfile() {
+  installer.entry();
   setActiveBottomNav('nav-profile');
   _refreshCloudProfileInfo().catch(() => {});
   const p = currentProfile ?? {};
@@ -16185,6 +16196,7 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
       const invite = peekPendingInvite();
       if (invite) setPendingInvite({ ...invite, auto: true });   // the page said they would be connected
       _setLoggedOut(false);
+      installer.signedUp();
       currentProfile = { ...(currentProfile ?? {}), ...profile };
       // Dismiss modal and refresh home
       modal.style.display = 'none';
@@ -18073,7 +18085,7 @@ window.addEventListener('pagehide', () => {
 // UPDATES — js/update.js finds, fetches and applies a new build. This part
 // says when the app can be left, and puts the same page back afterwards.
 // ================================================================
-const APP_BUILD = '20261228c';
+const APP_BUILD = '20261228d';
 const RETURN_KEY = 'lb-update-return';
 let _booted = false;        // sign-in has finished, so there is a page to come back to
 let _holeTouched = false;   // something on the hole's scoring panel has been tapped
@@ -18086,6 +18098,49 @@ const updater = createUpdater({
   barHere: () => _booted && ['screen-home', 'screen-history', 'screen-friends', 'screen-profile'].includes(document.querySelector('.screen.active')?.id),
 });
 document.getElementById('profile-build').textContent = `Build ${APP_BUILD}`;
+
+// ── Add to Home Screen — js/install.js ───────────────────────────
+const installer = createInstall({
+  logo: logoSvg, esc: _esc,
+  me: () => !!currentProfile,
+  invite: () => {
+    const t = peekPending(), f = peekPendingInvite();
+    if (t) return { code: t.code, link: `${APP_URL}/t/${t.code}${t.secret ? `#org=${t.secret}` : t.captain ? `#cap=${t.captain}` : ''}` };
+    return f ? { code: f.code, link: `${APP_URL}/f/${f.code}` } : null;
+  },
+  busy: () => { try { return !!peekPending() || !!peekPendingInvite() || !!localStorage.getItem('lb-active-round'); } catch { return false; } },
+  copy: async text => { try { await navigator.clipboard.writeText(text); return true; } catch { _showCopy('Copy this', text); return false; } },
+  // The one-time code carries nothing itself: it lets the installed app fetch this player's backup, so back up first
+  moveCode: async () => {
+    if (!cloudIdentity()) await _cloudStartup();
+    if (!cloudIdentity()) throw new Error(_cloudOff() ? 'Cloud backup is off. Tap Back up now in Profile, then try again.' : 'Couldn’t connect. Check your signal and try again.');
+    await backupNow().catch(() => {});   // let an upload already under way finish first
+    if ((await backupNow({ manual: true })).status !== 'ok') throw new Error('Your backup didn’t finish. Check your signal and try again.');
+    return createTransferCode();
+  },
+  useInvite: _useInvite,
+});
+
+// An invite typed or pasted on the first-visit page. It waits for the player to be made, like one opened by link.
+async function _useInvite(text) {
+  let url = null;
+  try { url = new URL(text.trim()); } catch {}
+  const t = url && tournamentFromLocation(url), kept = leaderboardCode(text);
+  if (!kept) return 'That isn’t a Leaderboard invite. Paste the whole link, or type the 6-character code.';
+  const { type, code } = kept;
+  if (type === 'tournament') keepPending(t);
+  else {
+    let friend = false;
+    try { if (normaliseInviteCode(code)) { await resolveInvite(code); friend = true; } }
+    catch (e) { if (type === 'friend' || e.code !== 'invite_not_found') return e.message || 'Couldn’t connect. Try again.'; }
+    if (friend) setPendingInvite({ type: 'friend', code });
+    else if (type !== 'friend' && await tourneyFlow.exists(code)) keepPending({ code });
+    else return 'We couldn’t find that code. Check it and try again.';
+  }
+  _setNoProfileHint();
+  await _renderSignupInvite();
+  return '';
+}
 
 // Between holes: the last one is saved, and nothing has been entered for the next
 function _betweenHoles() {
