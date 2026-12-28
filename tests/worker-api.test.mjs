@@ -340,9 +340,51 @@ assert.equal(r.j.data.sent, true);
 r = await call('POST', '/api/me/recovery-email', { token: a.deviceToken, body: { email: 'shared@example.com' } });
 const vA = sent.at(-1).text.match(/verify-email=([A-Za-z0-9_\-]+)/)[1];
 await call('POST', '/api/recovery-email/verify', { body: { token: vA } });
-r = await call('POST', '/api/me/recovery-email', { token: E5, body: { email: 'shared@example.com' } });
-const vE = sent.at(-1).text.match(/verify-email=([A-Za-z0-9_\-]+)/)[1];
-for (const p of ['check', 'verify', 'verify']) { r = await call('POST', '/api/recovery-email/' + p, { body: { token: vE } }); assert.equal(r.j.error.code, 'email_in_use', 'a refused link is not used up'); }
+{
+  const add = (token, move) => call('POST', '/api/me/recovery-email', { token, body: { email: 'shared@example.com', ...(move ? { move: true } : {}) } });
+  const link = (p, t, more = {}) => call('POST', '/api/recovery-email/' + p, { body: { token: t, ...more } });
+  const tok = () => sent.at(-1).text.match(/verify-email=([A-Za-z0-9_\-]+)/)[1];
+  const hintOf = async token => (await call('GET', '/api/me', { token })).j.data.recoveryEmail?.hint ?? null;
+  const moves = () => env.DB._db.prepare('SELECT * FROM recovery_email_moves ORDER BY at').all();
+  // Before migration 0007 the address is refused, as it was
+  r = await add(E5, true); assert.equal(r.status, 409); assert.equal(r.j.error.canMove, false);
+  r = await call('GET', '/api/health'); assert.equal(r.j.data.emailMove, false);
+  env.DB._db.exec((await import('node:fs')).readFileSync(root + 'cloudflare/migrations/0007_recovery_email_moves.sql', 'utf8'));
+  r = await call('GET', '/api/health'); assert.equal(r.j.data.emailMove, true);
+  // Offered first: nothing is sent, and the other profile isn't named
+  const n = sent.length; r = await add(E5);
+  assert.equal(r.status, 409); assert.equal(r.j.error.canMove, true); assert.equal(sent.length, n); assert.equal(/Steve/.test(JSON.stringify(r.j)), false);
+  // Asked for: the link goes to the address itself
+  await add(E5, true); const old = tok(); await add(E5, true); const v = tok();
+  assert.deepEqual(sent.at(-1).to, ['shared@example.com']); assert.match(sent.at(-1).subject, /Move/);
+  // Opened by a scanner, or closed without confirming: nothing changes
+  for (let i = 0; i < 3; i++) { r = await link('check', v); assert.deepEqual(r.j.data.move, { from: 'Steve', onlyMethod: true }); assert.equal(JSON.stringify(r.j).includes(a.player.id), false); }
+  assert.equal(await hintOf(a.deviceToken), 's•••@e•••.com'); assert.equal(await hintOf(E5), null);
+  // Superseded, or confirmed without the warning (an older app): refused, no change, link still good
+  r = await link('verify', old, { move: true }); assert.equal(r.j.error.code, 'link_replaced');
+  r = await link('verify', v); assert.equal(r.j.error.code, 'email_in_use');
+  // Expired: refused
+  const exp = env.DB._db.prepare('SELECT id, expires_at FROM magic_links WHERE used_at IS NULL AND revoked_at IS NULL AND purpose = ? AND player_id = ?').get('verify_email', E.player.id);
+  const setExp = at => env.DB._db.prepare('UPDATE magic_links SET expires_at = ? WHERE id = ?').run(at, exp.id);
+  setExp('2020-01-01T00:00:00.000Z'); r = await link('verify', v, { move: true }); assert.equal(r.j.error.code, 'link_expired'); setExp(exp.expires_at);
+  assert.equal(await hintOf(a.deviceToken), 's•••@e•••.com'); assert.equal(moves().length, 0);
+  // A failure part-way undoes everything, the used link included
+  const batch = env.DB.batch; env.DB.batch = st => batch.call(env.DB, [...st, env.DB.prepare('INSERT INTO no_such_table VALUES (1)')]);
+  const quiet = console.error; console.error = () => {}; r = await link('verify', v, { move: true }).catch(() => ({ status: 500 })); console.error = quiet; env.DB.batch = batch;
+  assert.ok(r.status >= 500); assert.equal(await hintOf(a.deviceToken), 's•••@e•••.com'); assert.equal(moves().length, 0);
+  // A sign-in code already emailed for the old profile stops working with the move
+  await call('POST', '/api/recovery/email/start', { ip: '7.7.9.9', body: { email: 'shared@example.com' } });
+  const code = sent.at(-1).text.match(/#recover=([A-Z0-9]+)/)[1];
+  // Confirmed twice at once: one move, one log line
+  const both = await Promise.all([link('verify', v, { move: true }), link('verify', v, { move: true })]);
+  assert.deepEqual(both.map(x => x.status).sort(), [200, 400]); assert.equal(both.find(x => x.status === 200).j.data.moved, true);
+  assert.equal(await hintOf(a.deviceToken), null); assert.equal(await hintOf(E5), 's•••@e•••.com');
+  assert.deepEqual(moves().map(m => [m.from_player_id, m.to_player_id, m.email_hash.length]), [[a.player.id, E.player.id, 64]]);
+  r = await call('POST', '/api/recovery/email/redeem', { ip: '7.7.9.9', body: { code } }); assert.equal(r.j.error.code, 'recovery_failed');
+  r = await link('verify', v, { move: true }); assert.equal(r.j.error.code, 'link_used'); assert.equal(moves().length, 1);
+  // At most three links a day to one address
+  assert.equal((await add(a.deviceToken, true)).status, 200); assert.equal((await add(a.deviceToken, true)).status, 429);
+}
 // Export holds no secrets
 r = await call('GET', '/api/me/export', { token: E5 });
 assert.equal(r.j.data.player.id, E.player.id); assert.ok(r.j.data.devices.length >= 4); assert.equal(r.j.data.cloudBackup.revision, 1);

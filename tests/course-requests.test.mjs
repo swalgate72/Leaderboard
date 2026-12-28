@@ -41,7 +41,7 @@ let r;
 reset(); env.DB = makeD1(...sql.slice(0, 4));
 assert.equal((await call('GET', '/api/health')).d.courseRequests, false);
 reset(); r = await call('GET', '/api/health');
-assert.deepEqual(r.d, { db: true, email: true, courseRequests: true, courseKey: true, courseAlerts: true, adminLogin: true });
+assert.deepEqual(r.d, { db: true, email: true, emailMove: false, courseRequests: true, courseKey: true, courseAlerts: true, adminLogin: true });
 
 // Validation and the robot trap
 for (const [a, b, m, code] of [['', 'Reading', {}, 'invalid_name'], ['Golf Club ', '', {}, 'invalid_location'], ['Sonning', 'Reading', { email: 'nope' }, 'invalid_email']]) assert.equal((await ask(a, b, m)).e.code, code);

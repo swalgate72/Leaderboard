@@ -162,3 +162,15 @@ No database step and no new secrets.
 2. **Update the Worker code.** Edit code → replace everything with `cloudflare-worker.js` → Deploy.
 
 Until step 2, the confirmation screen works but can't say which profile the link is for.
+
+---
+
+# Moving a recovery email to another profile (build 20261228b)
+
+1. **Merge the pull request.**
+2. **Add the table.** Storage & Databases → D1 SQL Database → `leaderboard-eu` → Console. Paste and run
+   `cloudflare/migrations/0007_recovery_email_moves.sql` (safe to run again).
+3. **Update the Worker code.** Edit code → replace everything with `cloudflare-worker.js` → Deploy.
+4. **Check it.** `https://leaderboardsync.sw-77d.workers.dev/api/health` should show `"emailMove":true`.
+
+Until then, an address on another profile is refused, as before.
