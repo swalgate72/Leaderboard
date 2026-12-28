@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261228c">
+  <link rel="stylesheet" href="styles.css?v=20261228d">
 </head>
 <body class="local-mode">
 
@@ -1025,6 +1025,7 @@
       <button id="prof-all-courses-btn" type="button">My courses</button>
       <button id="request-course-btn" type="button">Request a course</button>
     </div>
+    <div class="link-list in-entry"><button id="btn-install-app" type="button">Add Leaderboard to your Home Screen</button></div>
 
     <!-- btn-open-privacy hidden; kept for JS back-compat -->
     <button id="btn-open-privacy" style="display:none;"></button>
@@ -1691,7 +1692,7 @@
       <div id="player-holes-body"></div>
     </div>
   </div>
-<script type="module" src="js/app.js?v=20261228c"></script>
+<script type="module" src="js/app.js?v=20261228d"></script>
 
 
 <!-- ══════════════════════════════════════════
@@ -3443,6 +3444,7 @@
       <div class="stack" id="np-actions">
         <button class="btn btn-primary btn-full" id="btn-no-profile-create" type="button">Create player</button>
         <button class="btn btn-outline btn-full" id="btn-no-profile-login" type="button">Log in</button>
+        <button class="btn btn-ghost btn-full" id="btn-np-invite" type="button" hidden>I have an invite</button>
       </div>
       <p class="np-foot" id="np-foot">New here? You only need a name and handicap. No password.<br>Used Leaderboard before? Log in with an emailed code or your recovery code.</p>
     </div>

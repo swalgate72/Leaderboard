@@ -9,17 +9,17 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261228c';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261228c';
-import { boardHtml, signed } from './board.js?v=20261228c';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261228d';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261228d';
+import { boardHtml, signed } from './board.js?v=20261228d';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261228c';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261228c';
-import { createCup } from './ryder.js?v=20261228c';
-import { RYDER_RULES } from './ryder-setup.js?v=20261228c';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261228c';
+} from './standings.js?v=20261228d';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261228d';
+import { createCup } from './ryder.js?v=20261228d';
+import { RYDER_RULES } from './ryder-setup.js?v=20261228d';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261228d';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -34,6 +34,8 @@ export function tournamentFromLocation(loc = window.location) {
   return { code, secret: loc.hash.match(/org=([A-Za-z0-9]{8,64})/)?.[1] ?? null, captain: loc.hash.match(/cap=([a-f0-9]{40})/)?.[1] ?? null };
 }
 export const keepPending = link => write(PENDING, { ...link, at: Date.now() });
+// The tournament link still waiting for a player to be made, or null
+export const peekPending = () => { const p = read(PENDING, null); return p?.code && Date.now() - p.at < 7 * 864e5 ? p : null; };
 
 // app: { courses(), friends(), me(), homeCourse(), lastTee(course), addCourse(cb), saveGuest(name, index), nameMatches, fmtIndex, parseIndex,
 //        showScreen(id), showNav(on), goHome(), sheet, closeSheet, store, workerUrl, siteUrl, qr(url), scan(),
