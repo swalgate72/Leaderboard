@@ -12,13 +12,12 @@
 // routes, Cloudflare Worker requests and external origins pass straight
 // through to the network and are never cached.
 //
-// SAFE UPDATE PROCESS
-// ───────────────────
-// skipWaiting() is intentionally NOT called. When a new SW is installed
-// it waits in the 'waiting' state until all tabs running the old SW are
-// closed. This prevents a new SW from claiming a tab mid-round and
-// creating a mixed-version application. The user gets the update on
-// their next fresh page load.
+// UPDATE PROCESS
+// ──────────────
+// A new SW downloads its whole build, then waits. It never takes over by
+// itself, which could mix two builds mid-round. js/update.js in the page
+// tells it to (SKIP_WAITING) at a safe moment, behind "Updating app…",
+// and reloads. Phones that never get there switch on a fresh launch.
 //
 // The old SW's cache remains intact and usable until the new SW
 // activates and deletes it as part of its own activate event. There is
@@ -33,7 +32,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261228b';
+const CACHE_NAME = 'leaderboard-v20261228c';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -64,37 +63,38 @@ const PASSTHROUGH_PREFIXES = [
 // asset cannot be fetched, so the old SW remains active and the user
 // is never left with a broken partial cache.
 //
-// skipWaiting() is deliberately absent — see safety notes above.
+// skipWaiting() is deliberately absent — see the update process above.
 
 // Essential assets — install fails if any of these cannot be fetched.
 const ESSENTIAL_URLS = [
   '/',
   '/index.html',
   '/privacy.html',
-  '/styles.css?v=20261228b',
+  '/styles.css?v=20261228c',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261228b',
-  '/js/board.js?v=20261228b',
-  '/js/round-link.js?v=20261228b',
-  '/js/formats.js?v=20261228b',
-  '/js/setup.js?v=20261228b',
-  '/js/standings.js?v=20261228b',
-  '/js/tourn-setup.js?v=20261228b',
-  '/js/tournament.js?v=20261228b',
-  '/js/cup.js?v=20261228b',
-  '/js/ryder.js?v=20261228b',
-  '/js/ryder-setup.js?v=20261228b',
-  '/js/scan.js?v=20261228b',
-  '/js/cloud.js?v=20261228b',
-  '/js/course-sync.js?v=20261228b',
-  '/js/course-list.js?v=20261228b',
-  '/js/course-check.js?v=20261228b',
-  '/js/cloud-backup.js?v=20261228b',
-  '/scoring.js?v=20261228b',
+  '/js/app.js?v=20261228c',
+  '/js/board.js?v=20261228c',
+  '/js/round-link.js?v=20261228c',
+  '/js/formats.js?v=20261228c',
+  '/js/setup.js?v=20261228c',
+  '/js/standings.js?v=20261228c',
+  '/js/tourn-setup.js?v=20261228c',
+  '/js/tournament.js?v=20261228c',
+  '/js/cup.js?v=20261228c',
+  '/js/ryder.js?v=20261228c',
+  '/js/ryder-setup.js?v=20261228c',
+  '/js/scan.js?v=20261228c',
+  '/js/update.js?v=20261228c',
+  '/js/cloud.js?v=20261228c',
+  '/js/course-sync.js?v=20261228c',
+  '/js/course-list.js?v=20261228c',
+  '/js/course-check.js?v=20261228c',
+  '/js/cloud-backup.js?v=20261228c',
+  '/scoring.js?v=20261228c',
   '/game.js?v=20260704l',
-  '/db.js?v=20261228b',
-  '/provider.js?v=20261228b',
-  '/local.js?v=20261228b',
+  '/db.js?v=20261228c',
+  '/provider.js?v=20261228c',
+  '/local.js?v=20261228c',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not
@@ -110,55 +110,47 @@ const OPTIONAL_URLS = [
   '/apple-touch-icon.png?v=2',
 ];
 
+const BUILD = CACHE_NAME.replace('leaderboard-v', '');
+
+// Everything is fetched before anything is stored, so a cache is never left half old, half new.
+// 'reload' skips the browser's own cache, which could still hold the last build's page.
 async function precache() {
+  const get = async url => {
+    const response = await fetch(url, { cache: 'reload' });
+    // The server answered, and the file isn't there: trying again won't help until a new release
+    if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status} for ${url}`), { missing: response.status === 404 || response.status === 410 });
+    return [url, response];
+  };
+  const essential = await Promise.all(ESSENTIAL_URLS.map(get));
+  // During a release the page can briefly still be the old one
+  for (const [url, response] of essential) {
+    if ((url === '/' || url === '/index.html') && !(await response.clone().text()).includes(`app.js?v=${BUILD}`)) throw new Error(`${url} is from another build`);
+  }
+  // Optional assets — a failure is logged and does not stop the install.
+  const optional = (await Promise.allSettled(OPTIONAL_URLS.map(get))).filter(r => r.status === 'fulfilled' || console.warn('[SW] Optional precache skipped:', r.reason?.message)).map(r => r.value);
   const cache = await caches.open(CACHE_NAME);
-
-  // Cache essential assets — abort install on any failure.
-  await Promise.all(ESSENTIAL_URLS.map(async url => {
-    try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status} for ${url}`);
-      }
-      await cache.put(url, response);
-      console.log('[SW] Cached:', url);
-    } catch (err) {
-      console.error('[SW] ESSENTIAL precache failed:', url, err);
-      throw err; // re-throw — aborts install, old SW stays active
-    }
-  }));
-
-  // Cache optional assets — log failures but continue.
-  await Promise.allSettled(OPTIONAL_URLS.map(async url => {
-    try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      await cache.put(url, response);
-      console.log('[SW] Cached (optional):', url);
-    } catch (err) {
-      console.warn('[SW] Optional precache skipped:', url, err.message);
-    }
-  }));
+  await Promise.all([...essential, ...optional].map(([url, response]) => cache.put(url, response)));
 }
 
 self.addEventListener('install', event => {
-  event.waitUntil(precache());
+  event.waitUntil(precache().catch(async err => {
+    console.error('[SW] install failed:', err);
+    await caches.delete(CACHE_NAME);
+    if (err.missing) (await clients.matchAll({ type: 'window', includeUncontrolled: true })).forEach(c => c.postMessage({ type: 'UPDATE_BROKEN', build: BUILD }));
+    throw err;   // aborts the install: the old SW stays in charge
+  }));
 });
 
-// ── Message — allow app to trigger skipWaiting ────────────────────
-// When the app detects a new version it posts SKIP_WAITING to the
-// waiting SW, which then activates immediately rather than waiting
-// for all tabs to close.
+// ── Messages from js/update.js ────────────────────────────────────
 self.addEventListener('message', event => {
-  if (event.data === 'SKIP_WAITING') {
-    self.skipWaiting();
-  }
+  const type = event.data?.type ?? event.data, reply = v => event.ports[0]?.postMessage(v);
+  if (type === 'SKIP_WAITING') self.skipWaiting();
+  if (type === 'BUILD') reply(BUILD);
+  if (type === 'REFILL') event.waitUntil(precache().then(() => reply(true), () => reply(false)));
 });
 
-// ── Activate — delete stale caches, then claim new tabs only ─────────
-// clients.claim() is called here (not in install) so existing tabs
-// running an older version are NOT claimed mid-session. Only fresh
-// tabs opened after this SW activates will be controlled by it.
+// ── Activate — delete stale caches, then claim open pages ───────────
+// Runs only once the page has asked for it (above) or every tab has closed.
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()

@@ -9,17 +9,17 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261228b';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261228b';
-import { boardHtml, signed } from './board.js?v=20261228b';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261228c';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261228c';
+import { boardHtml, signed } from './board.js?v=20261228c';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261228b';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261228b';
-import { createCup } from './ryder.js?v=20261228b';
-import { RYDER_RULES } from './ryder-setup.js?v=20261228b';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261228b';
+} from './standings.js?v=20261228c';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261228c';
+import { createCup } from './ryder.js?v=20261228c';
+import { RYDER_RULES } from './ryder-setup.js?v=20261228c';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261228c';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -872,10 +872,10 @@ export function createTournaments(app) {
     return { cols: rows.map(r => ({ label: r.ids.length > 1 ? r.name.replace(' & ', '/') : nm(r.ids[0]), total: r.started ? showTotal(low, r.total) : '–', key: r.key })), right: null, rows: lines, legend: `${low ? 'Net score to par' : 'Points'} on each hole. Shaded = best of these on the hole.`, anyEdited: false };
   }
 
-  function board(rec, { from = backTo } = {}) {
+  function board(rec, { from = backTo, tab = 'holes' } = {}) {
     backTo = from === 'close' ? null : from;
     if (isCup(rec.live.t)) { cup.session(rec, null, { from }); return; }
-    const st = { tab: 'holes', n: null, pick: null };
+    const st = { tab, n: null, pick: null };
     const draw = () => {
       rec = all.get(rec.code) ?? rec;
       const t = rec.live.t, s = standings(rec.live), going = currentRound(t), begun = t.rounds.filter(r => roundClosed(r) || Object.values(rec.live.scores?.[r.n] ?? {}).some(c => c.thru > 0));
@@ -1279,8 +1279,28 @@ export function createTournaments(app) {
   }
   const finished = async () => { await loadAll(); return [...all.values()].filter(r => r.live && r.status === 'finished' && inIt(r)).map(r => ({ code: r.code, name: r.name, meta: `${gameName(r.live.t.settings)}, ${plural(r.live.t.rounds.length, 'round')}`, won: winners(r), at: Math.max(0, ...r.live.t.rounds.map(x => x.closedAt ?? 0)), mine: isCup(r.live.t) ? '' : (() => { const s = standings(r.live), m = s.rows.find(x => x.ids.includes(r.me)); return m?.pos ? ORD(m.pos) : ''; })() })); };
 
+  // ── Leaving for an update, and coming back ──────────────────────
+  // Where we are, if back() can open it again. null on pages holding changes that are not saved yet.
+  function place() {
+    if (!isShown() || !shown) return null;
+    if (/^(new[\d.]+|cup\d)$/.test(shown)) { ctx.keepDraft?.(); return readDraft() ? { at: 'draft' } : null; }
+    if (shown === 'hub') return { at: 'hub' };
+    const code = view?.code, [kind, of, tab] = shown.split('-');
+    if (!code || of !== code) return null;
+    if (['home', 'final', 'down'].includes(kind)) return { at: 'open', code };
+    return ['board', 'sky'].includes(kind) ? { at: 'board', code, tab: kind === 'board' ? tab : undefined, round: backTo === 'round' } : null;
+  }
+  async function back(p) {
+    if (p.at === 'hub') { await hub(); return true; }
+    if (p.at === 'draft') { startWizard(ctx, { resume: true }); return true; }
+    const rec = await get(p.code);
+    if (!rec?.live) return false;
+    if (p.at === 'open') open(p.code); else board(rec, { from: p.round ? 'round' : null, tab: p.tab });
+    return true;
+  }
+
   return {
-    hub, open, join, arrive, exists, start, unsent: () => Object.keys(outbox()).length, flush, saved, send, tell, atHome, dropped, forRound, finishing, finished, get,
+    place, back, hub, open, join, arrive, exists, start, unsent: () => Object.keys(outbox()).length, flush, saved, send, tell, atHome, dropped, forRound, finishing, finished, get,
     boardFor: async code => { const rec = await get(code); if (rec?.live) board(rec, { from: 'round' }); },
     onPaint: fn => { painter = fn; }, watch: code => refresh(code).then(paint).catch(() => {}),
   };

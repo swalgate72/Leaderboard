@@ -15,7 +15,7 @@ import {
   strokesOnHole, indivStrokesOnHole, stablefordPoints,
   usesFullHandicap, isBestTwoTeam, isShamblePairs, drivesUsed, isScrambleMatch,
   combinedScoreUsesNet, best2Counting, betterBallCounting, underPar, split6Totals, pairTotalsMode, isScramblePairTotals, wolfOnHole, rowanBefore, rowanScores, rowanState, holeIndex,
-} from '../scoring.js?v=20261228b';
+} from '../scoring.js?v=20261228c';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = a => a.reduce((t, v) => t + (v ?? 0), 0);
@@ -320,7 +320,7 @@ function cellHtml(c) {
 }
 
 function rowLabel(m, r) {
-  const say = !r.played ? ['not played yet'] : r.cells.map((c, i) => `${m.cols[i].label} ${c.pickup ? 'picked up' : c.say ?? c.v}${c.win ? ', shaded' : ''}`);
+  const say = !r.played ? ['not played yet'] : r.cells.map((c, i) => `${m.cols[i].label} ${!c ? 'no score yet' : c.pickup ? 'picked up' : c.say ?? c.v}${c?.win ? ', shaded' : ''}`);
   return [`Hole ${r.n}, par ${r.par}, stroke index ${r.si}`, ...say,
     r.played && m.right ? `${m.right.label} ${r.right}` : '', r.edited ? 'edited' : ''].filter(Boolean).join('. ');
 }
