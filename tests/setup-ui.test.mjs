@@ -9,6 +9,7 @@ import { teeWord, teeDots } from '../js/tee-pill.js';
 for (const g of GAMES) {
   assert.ok(g.best, g.id); assert.ok(g.tone, g.id); assert.match(gameIcon(g), /<svg/, g.id);
 }
+assert.equal(new Set(GAMES.map(gameIcon)).size, GAMES.length, 'no two games share an icon');
 // A dot for each shot, on the hole where it falls
 const strip = shotStrip({ on: { 1: [1, 3], 2: [2] } }, 0, 9), shots = [...strip.matchAll(/data-hole="(\d+)" data-shots="(\d)"><i>(.*?)<\/i>/g)];
 assert.equal(shots.length, 9);
@@ -29,6 +30,7 @@ const shape = s => s.map(x => [x.title, x.rows.map(r => r.course.id)]);
 assert.deepEqual(shape(pinned(list, { home: 'a', recent: ['a', 'd', 'gone', 'b'] })), [['Home course', ['a']], ['Recent', ['d', 'b']]]);
 assert.deepEqual(shape(pinned(list, { home: 'a', recent: ['b'], here: { latitude: 51.4, longitude: -0.8 } })), [['Home course', ['a']], ['Recent', ['b']], ['Near you', ['e', 'c']]]);
 assert.deepEqual(pinned(list), []);
+assert.deepEqual(pinned(list, { home: 'a', recent: ['a', 'b'] }).map(s => s.note ?? ''), ['Played last', '']);
 assert.equal(townOf({ location: 'Crowthorne, Berkshire, England' }), 'Crowthorne'); assert.equal(townOf({}), '');
 
 // (men) and (women) are only said when a colour is there twice

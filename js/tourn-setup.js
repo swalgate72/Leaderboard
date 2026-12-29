@@ -5,13 +5,13 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261229c';
-import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20261229c';
-import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20261229c';
-import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20261229c';
-import { teePicker, teeTag } from './tee-pill.js?v=20261229c';
-import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261229c';
-import { shortNames } from '../scoring.js?v=20261229c';
+import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261229d';
+import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20261229d';
+import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20261229d';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20261229d';
+import { teePicker, teeTag } from './tee-pill.js?v=20261229d';
+import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261229d';
+import { shortNames } from '../scoring.js?v=20261229d';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));

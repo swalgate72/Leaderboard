@@ -9,8 +9,8 @@
 // cloudflare-worker.js has the same sums for need() and the reveal.
 // ================================================================
 
-import { gameById } from './formats.js?v=20261229c';
-import { matchRun, currentRound, roundClosed, holesOf } from './standings.js?v=20261229c';
+import { gameById } from './formats.js?v=20261229d';
+import { matchRun, currentRound, roundClosed, holesOf } from './standings.js?v=20261229d';
 
 export const TEAMS = ['blue', 'red'];
 export const other = team => (team === 'blue' ? 'red' : 'blue');
@@ -107,11 +107,50 @@ export function pickRound(live) {
   return r && live.t.status !== 'finished' && !r.groups.length && matchCount(live.t, r) > 0 ? r : null;
 }
 
-// Two teams as level as they can be on handicap: best first, blue red red blue
-export function balance(players) {
-  const out = { blue: [], red: [] };
-  [...players].sort((a, b) => (Number(a.hcp) || 0) - (Number(b.hcp) || 0)).forEach((p, i) => { out[[0, 3].includes(i % 4) ? 'blue' : 'red'].push(p.id); });
-  return out;
+// Handicaps as shown on the page, in whole tenths so that sums are exact
+const tenths = p => Math.round((Number(p.adj ?? p.hcp) || 0) * 10);
+// How far apart two teams' averages are, given the ids in one of them
+const apart = (ids, players) => {
+  const a = players.filter(p => ids.has(p.id)), b = players.filter(p => !ids.has(p.id)), mean = t => t.reduce((n, p) => n + tenths(p), 0) / t.length / 10;
+  return a.length && b.length ? Math.abs(mean(a) - mean(b)) : Infinity;
+};
+// The most level split there is with k players in one team: every total k players can reach is worked out, then the best is traced back
+function levelest(players, k) {
+  const low = Math.min(...players.map(tenths)), h = players.map(p => tenths(p) - low), all = h.reduce((a, b) => a + b, 0), n = h.length;
+  const reach = [Array.from({ length: k + 1 }, (_, c) => (c ? 0n : 1n))];
+  h.forEach((v, i) => reach.push(reach[i].map((bits, c) => (c ? bits | (reach[i][c - 1] << BigInt(v)) : bits))));
+  const want = all * k / n;
+  let sum = 0, best = Infinity;
+  for (let t = 0, bits = reach[n][k]; bits; t++, bits >>= 1n) if (bits & 1n && Math.abs(t - want) < best) { best = Math.abs(t - want); sum = t; }
+  const ids = new Set();
+  for (let i = n, c = k; i && c; i--) if (!((reach[i - 1][c] >> BigInt(sum)) & 1n)) { ids.add(players[i - 1].id); sum -= h[i - 1]; c--; }
+  return ids;
+}
+/**
+ * Two teams as level as they can be on average handicap. now: the teams as they are, { blue, red } of ids.
+ * The answer is never further apart than now. With nothing better to offer, same is true and the teams are as they were.
+ */
+export function balance(players, now = null) {
+  const n = players.length, order = [...players].sort((a, b) => tenths(a) - tenths(b));
+  const split = ids => ({ blue: order.filter(p => ids.has(p.id)).map(p => p.id), red: order.filter(p => !ids.has(p.id)).map(p => p.id) });
+  if (n < 2) return { ...split(new Set(order.map(p => p.id))), gap: null, same: false };
+  // Best first, blue red red blue: strong and weak players are spread, so it is kept whenever it is as level as can be
+  const spread = new Set(order.filter((_, i) => [0, 3].includes(i % 4)).map(p => p.id)), near = 0.05;
+  const pick = k => { const ids = levelest(order, k); return spread.size === k && apart(spread, order) < apart(ids, order) + near ? spread : ids; };
+  let best = pick(spread.size);
+  const placed = now && now.blue.length && now.red.length && order.every(p => now.blue.includes(p.id) !== now.red.includes(p.id));
+  if (placed) {
+    const was = new Set(now.blue), gap = apart(was, order);
+    // Teams of 5 and 3 are made 4 and 4, unless that would leave them further apart
+    const evens = Math.abs(now.blue.length - now.red.length) > 1 && apart(best, order) <= gap;
+    if (!evens) {
+      if (Math.abs(now.blue.length - now.red.length) > 1) best = pick(was.size);
+      if (apart(best, order) > gap - near) return { blue: [...now.blue], red: [...now.red], gap, same: true };
+    }
+    // Blue and Red the way round that moves fewest people
+    if ([...best].filter(id => was.has(id)).length + order.filter(p => !best.has(p.id) && !was.has(p.id)).length < n / 2) best = new Set(order.filter(p => !best.has(p.id)).map(p => p.id));
+  }
+  return { ...split(best), gap: apart(best, order), same: false };
 }
 export const averageHcp = (ids, players) => { const got = players.filter(p => ids.includes(p.id)); return got.length ? got.reduce((n, p) => n + (Number(p.adj ?? p.hcp) || 0), 0) / got.length : null; };
 export const shortOf = name => { const w = String(name ?? '').trim().split(/\s+/).filter(Boolean); return (w.length > 1 ? w.map(x => x[0]).join('') : w[0] ?? '').slice(0, 3).toUpperCase(); };

@@ -55,5 +55,22 @@ for (const g of C.CUP_GAMES) {
   const c = S.groupCard(gs, { settings: s, ids, group: 'g1' });
   assert.deepEqual([c.units[0].v, c.units[1].v, c.thru], [[1, 0, -1], [-1, 0, 1], 3], g.id); assert.deepEqual(c.units[1].ids, team('r', g.size));
 }
-assert.deepEqual(C.balance([5, 10, 15, 20].map((hcp, i) => ({ id: i, hcp }))), { blue: [0, 3], red: [1, 2] }); assert.equal(C.shortOf('Old Boys'), 'OB'); assert.equal(C.shortOf('Europe'), 'EUR');
+assert.deepEqual(C.balance([5, 10, 15, 20].map((hcp, i) => ({ id: i, hcp }))), { blue: [0, 3], red: [1, 2], gap: 0, same: false }); assert.equal(C.shortOf('Old Boys'), 'OB'); assert.equal(C.shortOf('Europe'), 'EUR');
+// Balancing: as level as every possible split allows, and never worse than the teams already there
+{
+  const gapOf = (t, ps) => { const mean = ids => ids.reduce((n, id) => n + ps[id].hcp, 0) / ids.length; return Math.abs(mean(t.blue) - mean(t.red)); };
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let run = 0; run < 400; run++) {
+    const n = 2 + Math.floor(rnd() * 9), ps = Array.from({ length: n }, (_, id) => ({ id, hcp: Math.round((rnd() * 40 - 3) * 10) / 10 })), ids = ps.map(p => p.id);
+    let least = Infinity;
+    for (let m = 1; m < 2 ** n - 1; m++) { const blue = ids.filter(i => m >> i & 1), red = ids.filter(i => !(m >> i & 1)); if (Math.abs(blue.length - red.length) < 2) least = Math.min(least, gapOf({ blue, red }, ps)); }
+    const b = C.balance(ps); assert.ok(gapOf(b, ps) < least + 0.0501); assert.deepEqual([...b.blue, ...b.red].sort((x, y) => x - y), ids);
+    const again = C.balance(ps, b); assert.ok(again.same); assert.deepEqual([again.blue, again.red], [b.blue, b.red]);
+    const mix = [...ids].sort(() => rnd() - 0.5), k = 1 + Math.floor(rnd() * (n - 1)), now = { blue: mix.slice(0, k), red: mix.slice(k) }, to = C.balance(ps, now);
+    assert.ok(gapOf(to, ps) <= gapOf(now, ps) + 1e-9, 'never worse');
+  }
+  // A big field is still quick
+  const t = performance.now();
+  C.balance(Array.from({ length: 60 }, (_, id) => ({ id, hcp: (id * 37 % 540) / 10 }))); assert.ok(performance.now() - t < 1500);
+}
 console.log('cup ok');
