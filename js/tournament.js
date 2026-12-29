@@ -9,18 +9,19 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261229b';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261229b';
-import { teeTag } from './tee-pill.js?v=20261229b';
-import { boardHtml, signed } from './board.js?v=20261229b';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261229c';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261229c';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261229c';
+import { teeTag } from './tee-pill.js?v=20261229c';
+import { boardHtml, signed } from './board.js?v=20261229c';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261229b';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261229b';
-import { createCup } from './ryder.js?v=20261229b';
-import { RYDER_RULES } from './ryder-setup.js?v=20261229b';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261229b';
+} from './standings.js?v=20261229c';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261229c';
+import { createCup } from './ryder.js?v=20261229c';
+import { RYDER_RULES } from './ryder-setup.js?v=20261229c';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261229c';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -122,12 +123,12 @@ export function createTournaments(app) {
   const own = (rec, o) => { if (rec.live && editable(rec.live.t, rec.live.t.rounds[o.round - 1])) ((rec.live.scores ??= {})[o.round] ??= {})[o.group] = { ...o.card, at: Date.now() }; };
 
   // ── Page frame ─────────────────────────────────────────────────
-  function page({ key, title, meta = '', course = null, step = 0, pill = '', action = '', lead = '', body, foot = '', nav = false, back, on = {}, segs = {}, wire }) {
-    const el = $('screen-tourn'), top = shown === key ? el.querySelector('.su-body')?.scrollTop ?? 0 : 0;
+  function page({ key, title, meta = '', course = null, step = 0, stepName = '', pill = '', action = '', lead = '', body, foot = '', nav = false, back, on = {}, segs = {}, wire }) {
+    const el = $('screen-tourn'), was = beforeDraw(el), same = shown === key && el.classList.contains('active'), top = shown === key ? el.querySelector('.su-body')?.scrollTop ?? 0 : 0;
     shown = key;
     el.innerHTML = `<header class="app-head su-head"><div class="su-head-row"><button type="button" class="head-back" data-a="back" aria-label="Back">‹</button>
         <div class="head-id"><div class="head-title">${esc(title)}</div><div class="head-meta">${esc(meta)}${course ? ` ${teeTag(app.teeOf(course))}` : ''}</div></div>${action}${pill ? `<span class="live-pill${pill === 'LIVE' || pill === 'FINAL' ? '' : ' is-quiet'}">${pill}</span>` : ''}</div>
-        ${step ? `<div class="su-steps" aria-hidden="true">${[1, 2, 3, 4, 5, 6].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>` : ''}${lead}</header>
+        ${step ? stepBar(step, stepName) : ''}${lead}</header>
       <div class="su-body${nav ? ' has-nav' : ''}">${body}</div>${foot}`;
     el.onclick = e => {
       const s = e.target.closest('[data-seg] button');
@@ -140,6 +141,7 @@ export function createTournaments(app) {
     if (!el.classList.contains('active')) app.showScreen('screen-tourn');
     app.showNav(nav);
     el.querySelector('.su-body').scrollTop = top;
+    redrawn(el, was, { same });
   }
   const busyPage = (title, back) => page({ key: 'busy', title, back, nav: true, body: '<p class="su-lead tn-wait">Loading…</p>' });
   const failPage = (title, e, retry, back) => page({ key: 'fail', title, back, nav: true, body: `<div class="empty-card"><b>${e.code === 'offline' ? 'No connection' : 'Couldn’t open this'}</b><p>${esc(e.message)}</p><button type="button" class="btn btn-primary btn-full" data-a="retry">Try again</button></div>`, on: { retry } });
@@ -154,8 +156,9 @@ export function createTournaments(app) {
     startCup: draft => cup.wizard(draft), startPlain: seed => startWizard(ctx, { seed }),
     askIndex(name, now, done) {
       sheet({
-        title: name, html: `<label class="su-field"><span>Handicap index</span><input id="ti-index" type="text" inputmode="decimal" autocomplete="off" value="${esc(now)}"></label><p class="su-err" id="ti-err"></p>`,
-        buttons: [{ label: 'Save handicap', main: true, stay: true, run: () => { const v = app.parseIndex($('ti-index').value); if (v == null) { $('ti-err').textContent = 'Enter an index up to 54, such as 12.4.'; return; } closeSheet(); done(v); } }, { label: 'Cancel', quiet: true }],
+        title: name, html: `<label class="su-field"><span>Handicap index</span><input id="ti-index" type="text" inputmode="decimal" autocomplete="off" value="${esc(now)}"></label><p class="su-why" data-why id="ti-err"></p>`,
+        wire: el => { const x = $('ti-index'), say = () => gate(el, app.parseIndex(x.value) == null ? 'Enter an index up to 54, such as 12.4' : ''); x.addEventListener('input', say); say(); },
+        buttons: [{ label: 'Save handicap', main: true, stay: true, run: () => { const v = app.parseIndex($('ti-index').value); if (v == null) return; closeSheet(); done(v); } }, { label: 'Cancel', quiet: true }],
       });
     },
     shots({ settings, round, groups, players, back, title }) {
@@ -190,7 +193,7 @@ export function createTournaments(app) {
         <button type="button" class="tn-link" data-a="ask">Can’t find it? Request a course</button>`,
       on: { ask: () => app.requestCourse(), add: () => app.addCourse(id => { const c = app.courses().find(x => x.id === id); if (c) done(c); else draw(); }) },
       wire: el => app.courseList(el.querySelector('#tc-list'), {
-        courses: app.courses, q, onQ: v => { q = v; }, row: (c, name) => courseRow(c, name, home, prov(c)), pick: c => app.checkFirst(c, () => done(c)),
+        courses: app.courses, q, onQ: v => { q = v; }, row: (c, _, miles) => courseRow(c, miles, prov(c)), pins: () => ({ home, recent: app.recents?.().courses }), pick: c => app.checkFirst(c, () => done(c)),
       }),
     });
     view = from; draw();

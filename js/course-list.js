@@ -5,7 +5,7 @@
 // phone. It is never sent anywhere and never saved. Only the chosen sort is remembered.
 // ================================================================
 
-import { coordsOf, MINE } from './course-sync.js?v=20261229b';
+import { coordsOf, MINE } from './course-sync.js?v=20261229c';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -54,6 +54,24 @@ export function orderCourses(courses, here = null) {
 
 export const matches = (c, q) => [c.name, c.location, c.town, c.country].filter(Boolean).join(' ').toLowerCase().includes(String(q ?? '').trim().toLowerCase());
 
+const COUNTRIES = /^(england|wales|scotland|(northern |republic of )?ireland|united kingdom|uk|spain|portugal|france|italy|usa|united states)$/i;
+/** The town alone, from a place saved as "Los Belones, Cartagena, Spain". */
+export function townOf(c) {
+  if (c.town) return String(c.town).trim();
+  const all = String(c.location ?? '').split(',').map(s => s.trim()).filter(Boolean), some = all.filter(s => !COUNTRIES.test(s) && !/shire$/i.test(s));
+  return some[some.length - 1] ?? all[0] ?? '';
+}
+/**
+ * What goes above the A–Z list: [{ title, rows }]. home: a course id. recent: ids, latest first.
+ * Near you is only there once this phone's position is known.
+ */
+export function pinned(courses, { home = null, recent = [], here = null } = {}) {
+  const by = id => courses.find(c => c.id === id), row = course => { const at = here && whereIs(course, courses); return { course, miles: at ? milesBetween(here, at) : null }; };
+  const mine = by(home), played = recent.filter(id => id !== home).map(by).filter(Boolean).slice(0, 3), up = new Set([mine, ...played]);
+  const near = here ? orderCourses(courses, here).filter(r => r.miles != null && r.miles <= 30 && !up.has(r.course)).slice(0, 3) : [];
+  return [{ title: 'Home course', rows: mine ? [row(mine)] : [] }, { title: 'Recent', rows: played.map(row) }, { title: 'Near you', rows: near }].filter(s => s.rows.length);
+}
+
 /** A course's name for a row, with how far it is when that is known. */
 export const nameHtml = (c, miles) => `${esc(c.name)}${miles == null ? '' : `&nbsp;· <span class="cl-mi">${milesText(miles)}</span>`}`;
 
@@ -62,7 +80,7 @@ const SORT_KEY = 'lb-course-sort', FRESH = 5 * 60000;
 let sort = (() => { try { return localStorage.getItem(SORT_KEY) === 'near' ? 'near' : 'az'; } catch { return 'az'; } })();
 let here = null, hereAt = 0;      // memory only
 let state = '';                   // '' | 'busy' | 'failed' | 'ask'
-let turn = 0;
+let turn = 0, looked = false;
 const lists = new Map();          // element -> its list
 const redrawAll = () => { for (const [el, l] of lists) el.isConnected ? l.draw() : lists.delete(el); };
 const keepSort = s => { sort = s; try { localStorage.setItem(SORT_KEY, s); } catch {} };
@@ -98,6 +116,14 @@ async function resume() {
   else if (allowed === 'denied') { state = 'failed'; redrawAll(); }
 }
 
+/** Where this phone is, for Near you: only when location is already allowed, so nobody is ever asked by opening a list. */
+async function quietly() {
+  if (looked || here || sort === 'near' || !navigator.geolocation) return;
+  looked = true;
+  const allowed = await navigator.permissions?.query({ name: 'geolocation' }).then(p => p.state, () => null);
+  if (allowed === 'granted') navigator.geolocation.getCurrentPosition(p => { if (!here) { here = { latitude: p.coords.latitude, longitude: p.coords.longitude }; hereAt = Date.now(); redrawAll(); } }, () => {}, { timeout: 8000, maximumAge: FRESH });
+}
+
 const NOTES = {
   busy: '<p class="cl-note">Finding where you are…</p>',
   failed: '<p class="cl-note">Location unavailable — showing A–Z. You can allow location in your browser settings. <button type="button" data-cl-near>Retry</button></p>',
@@ -108,10 +134,11 @@ const NOTES = {
  * Fills el with the sort buttons, search box and list.
  * courses(): what to list. row(course, nameHtml, miles): one row's HTML; give it data-course="<id>" for pick.
  * pick(course): a row was tapped. wire(listEl): after each draw. q / onQ: the search text, if the page keeps it.
+ * pins(): { home, recent } to show above the A–Z list, until something is typed.
  * search: false leaves the search box to the page. card: the class around the rows.
  * Returns { draw }, to call when the courses have changed.
  */
-export function courseList(el, { courses, row, pick, wire, q = '', onQ, search = true, card = 'su-card', none = 'No courses found.' }) {
+export function courseList(el, { courses, row, pick, wire, q = '', onQ, pins, search = true, card = 'su-card', none = 'No courses found.' }) {
   el.innerHTML = `<div class="su-seg cl-sort" role="group" aria-label="Sort courses">
       <button type="button" data-cl="az">A–Z</button><button type="button" data-cl="near">Nearest</button></div>
     <div data-cl-note aria-live="polite"></div>
@@ -123,18 +150,20 @@ export function courseList(el, { courses, row, pick, wire, q = '', onQ, search =
     const near = sort === 'near' && here, on = state === 'busy' || state === 'ask' || near ? 'near' : 'az';
     el.querySelectorAll('[data-cl]').forEach(b => { b.classList.toggle('active', b.dataset.cl === on); b.setAttribute('aria-pressed', String(b.dataset.cl === on)); });
     note.innerHTML = NOTES[state] ?? '';
-    const rows = orderCourses(courses(), near ? here : null).filter(r => !search || matches(r.course, q));
-    list.innerHTML = rows.length ? `<div class="${card}">${rows.map(r => row(r.course, nameHtml(r.course, r.miles), r.miles)).join('')}</div>` : none && `<p class="cl-none">${none}</p>`;
+    const rows = orderCourses(courses(), near ? here : null).filter(r => !search || matches(r.course, q)), html = some => `<div class="${card}">${some.map(r => row(r.course, nameHtml(r.course, r.miles), r.miles)).join('')}</div>`;
+    const top = pins && !near && !q.trim() ? pinned(courses(), { ...pins(), here }) : [];
+    list.innerHTML = rows.length ? `${top.map(s => `<div class="su-label"><span>${s.title}</span></div>${html(s.rows)}`).join('')}${top.length ? '<div class="su-label"><span>All courses</span></div>' : ''}${html(here && !near ? rows.map(r => { const at = whereIs(r.course, courses()); return { ...r, miles: at ? milesBetween(here, at) : null }; }) : rows)}` : none && `<p class="cl-none">${none}</p>`;
     wire?.(list);
   }
   el.onclick = e => {
     const s = e.target.closest('[data-cl]'), c = pick && e.target.closest('[data-course]');
     if (s) chooseSort(s.dataset.cl);
     else if (e.target.closest('[data-cl-near]')) chooseSort('near');
-    else if (c) pick(courses().find(x => String(x.id) === c.dataset.course));
+    else if (c) { c.dataset.tapped = '1'; pick(courses().find(x => String(x.id) === c.dataset.course)); }
   };
   lists.set(el, { draw });
   resume();
+  if (pins) quietly();
   draw();
   return { draw };
 }

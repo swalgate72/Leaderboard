@@ -8,15 +8,16 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261229b';
-import { teeTag } from './tee-pill.js?v=20261229b';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261229b';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261229c';
+import { teeTag } from './tee-pill.js?v=20261229c';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261229c';
 import {
   TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, sitting, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
-} from './cup.js?v=20261229b';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261229b';
-import { createPairer, sectionOf, whyNot } from './pairs.js?v=20261229b';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, RYDER_RULES } from './ryder-setup.js?v=20261229b';
+} from './cup.js?v=20261229c';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261229c';
+import { createPairer, sectionOf, whyNot } from './pairs.js?v=20261229c';
+import { dragOrder } from './setup-ui.js?v=20261229c';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, RYDER_RULES } from './ryder-setup.js?v=20261229c';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg } = T;
@@ -61,7 +62,7 @@ export function createCup(T) {
     const m = matchState(rec.live, r, g), names = firstNames(rec.live.players);
     const cell = k => {
       const lead = m.side === k, text = m.state === 'waiting' ? '' : !m.side ? 'TIED' : lead ? m.text : '';
-      return `<span class="sky-side is-${k}${lead ? ' is-up' : ''}${m.state === 'final' && m.side && !lead ? ' is-lost' : ''}"><em>${text}</em><b>${sideIds(g, k).map(id => `<span>${esc(names(id))}</span>`).join('')}</b></span>`;
+      return `<span class="sky-side is-${k}${lead ? ' is-up' : ''}${m.state === 'final' && m.side && !lead ? ' is-lost' : ''}"><em>${text}</em><b>${sideIds(g, k).map(id => `<span>${esc(names(id))}${team(rec, k).captain?.id === id ? ` ${captBadge()}` : ''}</span>`).join('')}</b></span>`;
     };
     const mid = m.state === 'final' ? 'F' : m.thru || '–';
     const say = `Match ${no(g)}. ${esc(nameList(rec, sideIds(g, 'blue')))} against ${esc(nameList(rec, sideIds(g, 'red')))}. ${m.state === 'waiting' ? 'Not started' : `${m.side ? `${esc(team(rec, m.side).name)} ${m.award ? 'won' : m.text}` : 'Tied'}, ${m.state === 'final' ? 'finished' : `through ${m.thru}`}`}`;
@@ -113,7 +114,7 @@ export function createCup(T) {
       page({
         key: `match-${n}-${id}`, title: `Match ${no(g)}`, meta: `Round ${n}, ${cupGame(r.game).title}`, back,
         body: `<div class="sky is-one">${rowHtml(rec, r, g).replace('data-a="match"', 'disabled')}</div>
-          ${g.award ? `<div class="su-note is-lime"><b>${g.award.to === 'half' ? 'Awarded as a half' : `Point awarded to ${esc(team(rec, g.award.to).name)}`}</b><span>${esc(g.award.note || 'By the organiser')}</span></div>` : ''}
+          ${g.award ? `<div class="su-note is-mint"><b>${g.award.to === 'half' ? 'Awarded as a half' : `Point awarded to ${esc(team(rec, g.award.to).name)}`}</b><span>${esc(g.award.note || 'By the organiser')}</span></div>` : ''}
           ${v.length ? `${label('Hole by hole')}<div class="cup-holes">${holes}</div><p class="su-lead su-gap">${dotKey(rec)}</p>` : '<p class="su-lead su-gap">No holes played yet.</p>'}
           ${open && !from ? `${st?.scorer && st.state !== 'in' ? `<p class="su-lead su-gap">${esc(st.scorer)} is scoring this match.</p>` : ''}
             ${!g.award && (st?.state !== 'in' || org) ? `<button type="button" class="su-second tn-wide" data-a="score">${here?.group === id && here.roundId && !here.lost ? (here.done ? 'Fix a score' : 'Carry on scoring') : st?.state === 'in' ? 'Fix a score on this phone' : 'Score this match'}</button>` : ''}
@@ -188,7 +189,7 @@ export function createCup(T) {
         ${r ? `<div class="tn-hero on-dark"><small>Round ${r.n}${r.date ? `, ${dayText(r.date)}` : ''}</small><h2>${cupGame(r.game).title}</h2><p>${r.course ? `${esc(r.course.name)} ${teeTag(app.teeOf(r.course))} ${holesText(r.holes)}` : 'Course to be picked'}</p>${act}</div>` : ''}
         ${org && loose.length ? `<div class="su-note is-amber"><b>${plural(loose.length, 'player')} without a team</b><span>${esc(list(loose.slice(0, 4).map(p => p.name)))}${loose.length > 4 ? ' and others' : ''}</span></div>` : ''}
         ${label('Rounds', `${half(cupPoints(t).total)} points in all`)}<div class="su-card">${t.rounds.map(x => sessionRow(rec, x)).join('')}</div>
-        ${label('Teams')}<div class="cup-names">${TEAMS.map(k => `<div class="is-${k}"><b>${esc(team(rec, k).name)}</b><small>${esc(teamIds(t, k).map(name).join(', ')) || 'Nobody yet'}${team(rec, k).captain ? `<br>Captain: ${esc(team(rec, k).captain.name)}` : ''}</small></div>`).join('')}</div>
+        ${label('Teams')}<div class="cup-names">${TEAMS.map(k => `<div class="is-${k}"><b>${esc(team(rec, k).name)}</b><small>${esc(teamIds(t, k).map(name).join(', ')) || 'Nobody yet'}${team(rec, k).captain ? `<br>${captBadge()} ${esc(team(rec, k).captain.name)}` : ''}</small></div>`).join('')}</div>
         ${t.desc ? `<p class="su-lead su-gap">${esc(t.desc)}</p>` : ''}
         <div class="su-two"><button type="button" class="su-pill" data-a="share">Share code</button>${org ? '<button type="button" class="su-pill" data-a="controls">Organiser controls</button>' : '<button type="button" class="su-pill" data-a="rules">Rules</button>'}</div>
         ${!rec.me ? '<button type="button" class="tn-link" data-a="joinNow">Join as a player</button>' : ''}<button type="button" class="tn-link" data-a="leave">Remove from this phone</button>`,
@@ -219,7 +220,7 @@ export function createCup(T) {
 
       if (isIn(rec, r, k)) {
         const ids = sentHere(rec, r, k) && (as === 'captain' || d.by === 'organiser') ? d.ids : null;
-        page({ ...head, body: `${status}<div class="su-note is-lime"><b>${esc(x.name)} are in</b><span>Nobody can see these until ${esc(them.name)} are in too. Then everyone sees every match at once.</span></div>
+        page({ ...head, body: `${status}<div class="su-note is-mint"><b>${esc(x.name)} are in</b><span>Nobody can see these until ${esc(them.name)} are in too. Then everyone sees every match at once.</span></div>
           ${ids ? `${label('Order of play')}<div class="su-card">${Array.from({ length: ids.length / g.size }, (_, i) => `<div class="su-row">${badge(i + 1, true)}<span class="su-id"><b>${esc(ids.slice(i * g.size, (i + 1) * g.size).map(name).join(' & '))}</b></span></div>`).join('')}</div>` : ''}
           <p class="su-lead su-gap">${isOrg(rec) ? 'To change them, unlock them on Captains and pairings.' : 'To change them, ask the organiser to unlock them.'}</p>` });
         return;
@@ -285,18 +286,6 @@ export function createCup(T) {
     }
   }
   const move = (d, a, b, done) => { if (b < 0 || b >= d.ids.length || a === b) return; const [id] = d.ids.splice(a, 1); d.ids.splice(b, 0, id); done(); };
-  // Drag a row by its handle. The arrows do the same job for anyone who can't.
-  function dragOrder(box, done) {
-    box?.querySelectorAll('.cup-grip').forEach(grip => grip.addEventListener('pointerdown', e => {
-      const row = grip.closest('.cup-line'), rows = [...box.querySelectorAll('.cup-line')], from = Number(row.dataset.i), y0 = e.clientY, mids = rows.map(r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; });
-      let to = from;
-      e.preventDefault(); grip.setPointerCapture(e.pointerId); row.classList.add('is-drag');
-      const go = m => { const y = mids[from] + m.clientY - y0; row.style.transform = `translateY(${m.clientY - y0}px)`; to = mids.filter((v, i) => (i < from ? v < y : i > from && v < y)).length; rows.forEach((r, i) => { if (r !== row) r.style.transform = i > from && i <= to ? `translateY(-${row.offsetHeight + 7}px)` : i < from && i >= to ? `translateY(${row.offsetHeight + 7}px)` : ''; }); };
-      const end = () => { grip.removeEventListener('pointermove', go); rows.forEach(r => { r.style.transform = ''; }); row.classList.remove('is-drag'); done(from, to); };
-      grip.addEventListener('pointermove', go); grip.addEventListener('pointerup', end, { once: true }); grip.addEventListener('pointercancel', () => { to = from; end(); }, { once: true });
-    }));
-  }
-
   // ================================================================
   // THE REVEAL: a pop-up for everyone, and a Home card until it is seen
   // ================================================================
@@ -377,7 +366,7 @@ export function createCup(T) {
       key: `caps-${rec.code}`, title: 'Captains and pairings', meta: r ? `Round ${r.n}, ${cupGame(r.game).title}, ${matches(matchCount(t, r))}` : t.name, back: () => controls(rec),
       body: `${TEAMS.map(k => {
         const x = team(rec, k), here = capOf(rec) === k, done = r && isIn(rec, r, k);
-        return `<div class="su-card cup-captain is-${k}"><div class="su-row"><span class="su-id"><b>${esc(x.name)}</b><small>${x.captain ? `Captain: ${esc(x.captain.name)}${here ? ', on this phone' : ''}` : 'No captain yet'}</small></span>${r ? tag(done ? 'Pairings in' : 'Waiting', done ? '' : 'amber') : ''}</div>
+        return `<div class="su-card cup-captain is-${k}"><div class="su-row"><span class="su-id"><b>${esc(x.name)}</b><small>${x.captain ? `${captBadge()} ${esc(x.captain.name)}${here ? ', on this phone' : ''}` : 'No captain yet'}</small></span>${r ? tag(done ? 'Pairings in' : 'Waiting', done ? '' : 'amber') : ''}</div>
           <div class="tn-bar">${here && r && !done ? `<button type="button" class="su-pill is-dark" data-a="mine" data-v="${k}">Pick as captain</button>` : ''}${!here ? `<button type="button" class="su-pill is-dark" data-a="link" data-v="${k}">Send captain link</button>` : ''}
             ${r && !done && !here ? `<button type="button" class="su-pill" data-a="for" data-v="${k}">Pick for them</button>` : ''}${done ? `<button type="button" class="su-pill" data-a="unlock" data-v="${k}">Unlock</button>` : ''}${!here ? `<button type="button" class="su-pill" data-a="me" data-v="${k}">I’m this captain</button>` : ''}</div></div>`;
       }).join('')}

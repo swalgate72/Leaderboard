@@ -70,7 +70,9 @@ for (const id of ['betterball', 'csm', 'daytona', 'scramble2', 'shamble2', 'four
       if (h.team) { assert.equal(got.badge, `Pair handicap ${h.units[k].hcp}${n(k)}`); assert.equal(bare.badge, `Pair handicap ${h.units[k].hcp}`); return; }
       assert.deepEqual(got.subs, [a, b].map(i => `Plays off ${h.playing[i]}${n(i)}`), `${id} ${mode}`);
       assert.deepEqual(bare.subs, [a, b].map(i => `Plays off ${h.playing[i]}`));
-      assert.equal(got.badge, id === 'shamble2' ? `Combined ${h.playing[a] + h.playing[b]}` : '');
+      const sum = h.playing[a] + h.playing[b], gap = 2 * sum - h.playing.reduce((x, y) => x + y, 0);
+      assert.equal(bare.badge, `Combined ${sum}`);
+      assert.equal(got.badge, `Combined ${sum}, ${gap ? `${Math.abs(gap)} ${gap > 0 ? 'higher' : 'lower'}` : 'level'}`);
     });
   }
 }

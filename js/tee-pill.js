@@ -74,19 +74,38 @@ function look(tee) {
   return { cls: contrast(a, '#FFFFFF') < 1.3 ? ' is-pale' : '', style: `--tee:${a};--tee-ink:${inkOn(a)}` };
 }
 
+// "Red (Women)" is just "Red" when the course has only one Red. Where the colour is there twice, the words stay:
+// they are the only thing telling two ratings apart.
+const plainName = n => String(n ?? '').replace(/\s*\((?:men|women|ladies|gents|mens|womens|men's|women's|ladies')\)\s*$/i, '').trim();
+export function teeWord(tee, tees = []) {
+  const plain = plainName(tee?.name);
+  return plain && tees.filter(t => plainName(t.name).toLowerCase() === plain.toLowerCase()).length === 1 ? plain : tee?.name ?? '';
+}
+
 /** A tee to tap. on: true or false in a choice of tees; leave it out for a button that opens one. */
-export function teePill(tee, { on, attrs = '', cls = '' } = {}) {
+export function teePill(tee, { on, attrs = '', cls = '', tees = [] } = {}) {
   const l = look(tee);
-  return `<button type="button" class="tee-pill${l.cls}${on ? ' is-on' : ''}${cls && ` ${cls}`}" style="${l.style}"${on === undefined ? '' : ` aria-pressed="${!!on}"`}${attrs && ` ${attrs}`}><span class="tee-name">${on ? TICK : ''}${esc(tee?.name)}</span></button>`;
+  return `<button type="button" class="tee-pill${l.cls}${on ? ' is-on' : ''}${cls && ` ${cls}`}" style="${l.style}"${on === undefined ? '' : ` aria-pressed="${!!on}"`}${attrs && ` ${attrs}`}><span class="tee-name">${on ? TICK : ''}${esc(teeWord(tee, tees))}</span></button>`;
 }
 /** A tee to read, inside a line of text. */
-export function teeTag(tee, { on = false } = {}) {
+export function teeTag(tee, { on = false, tees = [] } = {}) {
   if (!tee?.name) return '';
   const l = look(tee);
-  return `<span class="tee-pill is-tag${l.cls}${on ? ' is-on' : ''}" style="${l.style}"><span class="tee-name">${on ? TICK : ''}${esc(tee.name)}</span></span>`;
+  return `<span class="tee-pill is-tag${l.cls}${on ? ' is-on' : ''}" style="${l.style}"><span class="tee-name">${on ? TICK : ''}${esc(teeWord(tee, tees))}</span></span>`;
 }
 /** A row of tees to choose one from. on: the position chosen, or null. Each button carries data-v. */
-export const teePicker = (key, tees, on) => `<div class="tee-pick" role="group" aria-label="Tees" data-seg="${esc(key)}">${tees.map((t, i) => teePill(t, { on: i === on, attrs: `data-v="${i}"` })).join('')}</div>`;
+export const teePicker = (key, tees, on) => `<div class="tee-pick" role="group" aria-label="Tees" data-seg="${esc(key)}">${tees.map((t, i) => teePill(t, { on: i === on, tees, attrs: `data-v="${i}"` })).join('')}</div>`;
+
+/** A dot for each colour of tee a course has, for lists. The names are there for anyone who can't see them. */
+export function teeDots(tees = []) {
+  const seen = new Set(), some = tees.filter(t => { const k = readColour(t.color, t.name).hexes.join('/') || `blank ${plainName(t.name)}`; return !seen.has(k) && seen.add(k); });
+  return some.length ? `<span class="tee-dots" role="img" aria-label="Tees: ${esc([...new Set(some.map(t => plainName(t.name)))].join(', '))}">${some.map(t => { const l = look(t); return `<i class="${l.cls.trim()}" style="${l.style}"></i>`; }).join('')}</span>` : '';
+}
+/** A stripe in the colours of the tees being played. */
+export function teeBand(tees = []) {
+  const all = [...new Map(tees.map(t => [t?.name, look(t)])).values()];
+  return `<div class="tee-band" aria-hidden="true">${all.map(l => `<i class="${l.cls.trim()}" style="${l.style}"></i>`).join('')}</div>`;
+}
 
 /** Gives a drop-down the colour of the tee it shows. */
 export function paintSelect(sel, tee) {

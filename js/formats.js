@@ -17,27 +17,29 @@ export const ALLOWANCES = [85, 90, 95, 100];
 // sizes     how many can play
 // modes     scoring choices offered in Options (none when the game has only one way to score)
 // allowance suggested handicap allowance, %
+// tone      the colour of its icon, by how it is won: points, holes, score, or choose
+// best      ends the line "Best for …" in the game list
 export const GAMES = [
-  { id: 'match',      title: 'Match Play',      tab: 'solo',  sizes: [2],          format: 'match',      allowance: 100, line: 'Win more holes than your opponent', win: 'Most holes' },
-  { id: 'wolf',       title: 'Wolf',            tab: 'solo',  sizes: [3, 4],       format: 'wolf',       allowance: 90,  line: 'Pick a partner or go alone', win: 'Most points' },
-  { id: 'rowan',      title: 'Rowan',           tab: 'solo',  sizes: [3],          format: 'rowan',      allowance: 90,  line: 'The leader takes on the other two', win: 'Finish ahead' },
-  { id: 'split6',     title: 'Split 6',         tab: 'solo',  sizes: [3],          format: 'split6',     allowance: 100, line: 'Six points shared out on every hole', win: 'Most points' },
-  { id: 'stableford', title: 'Stableford',      tab: 'solo',  sizes: [1, 2, 3, 4], format: 'stableford', allowance: 95,  line: 'Points on every hole', win: 'Most points' },
-  { id: 'stroke',     title: 'Stroke Play',     tab: 'solo',  sizes: [1, 2, 3, 4], format: 'stroke',     allowance: 95,  line: 'Every shot counts', win: 'Lowest score' },
-  { id: 'skins',      title: 'Skins',           tab: 'solo',  sizes: [2, 3, 4],    format: 'skins',      allowance: 100, line: 'Win a hole outright to take the skin', win: 'Most skins' },
-  { id: 'itc',        title: 'In the Chair',    tab: 'solo',  sizes: [2, 3, 4],    format: 'itc',        allowance: 90,  line: 'Take the chair, then win again to score', win: 'Most points' },
+  { id: 'match',      title: 'Match Play',      tab: 'solo',  sizes: [2],          format: 'match',      allowance: 100, line: 'Win more holes than your opponent', win: 'Most holes', tone: 'holes', best: 'a head-to-head' },
+  { id: 'wolf',       title: 'Wolf',            tab: 'solo',  sizes: [3, 4],       format: 'wolf',       allowance: 90,  line: 'Pick a partner or go alone', win: 'Most points', tone: 'points', best: 'plenty of banter' },
+  { id: 'rowan',      title: 'Rowan',           tab: 'solo',  sizes: [3],          format: 'rowan',      allowance: 90,  line: 'The leader takes on the other two', win: 'Finish ahead', tone: 'points', best: 'three evenly matched' },
+  { id: 'split6',     title: 'Split 6',         tab: 'solo',  sizes: [3],          format: 'split6',     allowance: 100, line: 'Six points shared out on every hole', win: 'Most points', tone: 'points', best: 'a close threeball' },
+  { id: 'stableford', title: 'Stableford',      tab: 'solo',  sizes: [1, 2, 3, 4], format: 'stableford', allowance: 95,  line: 'Points on every hole', win: 'Most points', tone: 'points', best: 'any mix of handicaps' },
+  { id: 'stroke',     title: 'Stroke Play',     tab: 'solo',  sizes: [1, 2, 3, 4], format: 'stroke',     allowance: 95,  line: 'Every shot counts', win: 'Lowest score', tone: 'score', best: 'testing your whole card' },
+  { id: 'skins',      title: 'Skins',           tab: 'solo',  sizes: [2, 3, 4],    format: 'skins',      allowance: 100, line: 'Win a hole outright to take the skin', win: 'Most skins', tone: 'holes', best: 'a few big moments' },
+  { id: 'itc',        title: 'In the Chair',    tab: 'solo',  sizes: [2, 3, 4],    format: 'itc',        allowance: 90,  line: 'Take the chair, then win again to score', win: 'Most points', tone: 'points', best: 'swings in the lead' },
 
-  { id: 'betterball', title: 'Better Ball',     tab: 'pairs', sizes: [4],          format: 'betterball', allowance: 85,  modes: TEAM_MODES, line: 'Best score in each pair counts', win: 'Choose scoring' },
-  { id: 'daytona',    title: 'Daytona',         tab: 'pairs', sizes: [4],          format: 'daytona',    allowance: 90,  line: 'Put two scores together as one number', win: 'Most points' },
-  { id: 'shamble2',   title: 'Shamble 2 vs 2',  tab: 'pairs', sizes: [4],          format: 'shamble',    allowance: 85,  line: 'Best drive, then your own ball', win: 'Most points' },
-  { id: 'csm',        title: 'Combined Score',  tab: 'pairs', sizes: [4],          format: 'csm',        allowance: 95,  modes: TEAM_MODES, line: 'Both scores in each pair count', win: 'Choose scoring' },
-  { id: 'scramble2',  title: 'Scramble 2 vs 2', tab: 'pairs', sizes: [4],          format: 'texas',      allowance: 100, modes: TEAM_MODES, line: 'Each pair plays from its best shot', win: 'Choose scoring' },
-  { id: 'foursomes',  title: 'Foursomes',       tab: 'pairs', sizes: [4],          format: 'foursomes',  allowance: 100, modes: TEAM_MODES, line: 'One ball per pair, alternate shots', win: 'Choose scoring' },
-  { id: 'greensomes', title: 'Greensomes',      tab: 'pairs', sizes: [4],          format: 'greensomes', allowance: 100, modes: TEAM_MODES, line: 'Both drive, pick one, then alternate', win: 'Choose scoring' },
+  { id: 'betterball', title: 'Better Ball',     tab: 'pairs', sizes: [4],          format: 'betterball', allowance: 85,  modes: TEAM_MODES, line: 'Best score in each pair counts', win: 'Choose scoring', tone: 'choose', best: 'a first pairs game' },
+  { id: 'daytona',    title: 'Daytona',         tab: 'pairs', sizes: [4],          format: 'daytona',    allowance: 90,  line: 'Put two scores together as one number', win: 'Most points', tone: 'points', best: 'a livelier pairs game' },
+  { id: 'shamble2',   title: 'Shamble 2 vs 2',  tab: 'pairs', sizes: [4],          format: 'shamble',    allowance: 85,  line: 'Best drive, then your own ball', win: 'Most points', tone: 'points', best: 'sharing big drives' },
+  { id: 'csm',        title: 'Combined Score',  tab: 'pairs', sizes: [4],          format: 'csm',        allowance: 95,  modes: TEAM_MODES, line: 'Both scores in each pair count', win: 'Choose scoring', tone: 'choose', best: 'steady partners' },
+  { id: 'scramble2',  title: 'Scramble 2 vs 2', tab: 'pairs', sizes: [4],          format: 'texas',      allowance: 100, modes: TEAM_MODES, line: 'Each pair plays from its best shot', win: 'Choose scoring', tone: 'choose', best: 'mixed abilities' },
+  { id: 'foursomes',  title: 'Foursomes',       tab: 'pairs', sizes: [4],          format: 'foursomes',  allowance: 100, modes: TEAM_MODES, line: 'One ball per pair, alternate shots', win: 'Choose scoring', tone: 'choose', best: 'a quicker round' },
+  { id: 'greensomes', title: 'Greensomes',      tab: 'pairs', sizes: [4],          format: 'greensomes', allowance: 100, modes: TEAM_MODES, line: 'Both drive, pick one, then alternate', win: 'Choose scoring', tone: 'choose', best: 'an easier Foursomes' },
 
-  { id: 'scramble',   title: 'Scramble',        tab: 'teams', sizes: [2, 3, 4],    format: 'texas',      allowance: 100, modes: ['stableford', 'stroke'], line: 'Everyone plays from the best shot', win: 'Choose scoring' },
-  { id: 'shamble',    title: 'Shamble',         tab: 'teams', sizes: [2, 3, 4],    format: 'shamble',    allowance: 85,  line: 'Best drive, then your own ball', win: 'Best 2 count' },
-  { id: 'best2',      title: 'Best 2',          tab: 'teams', sizes: [3, 4],       format: 'best2',      allowance: 85,  line: 'Own ball, the two best scores count', win: 'Best 2 count' },
+  { id: 'scramble',   title: 'Scramble',        tab: 'teams', sizes: [2, 3, 4],    format: 'texas',      allowance: 100, modes: ['stableford', 'stroke'], line: 'Everyone plays from the best shot', win: 'Choose scoring', tone: 'choose', best: 'beginners and big hitters' },
+  { id: 'shamble',    title: 'Shamble',         tab: 'teams', sizes: [2, 3, 4],    format: 'shamble',    allowance: 85,  line: 'Best drive, then your own ball', win: 'Best 2 count', tone: 'points', best: 'relaxed team golf' },
+  { id: 'best2',      title: 'Best 2',          tab: 'teams', sizes: [3, 4],       format: 'best2',      allowance: 85,  line: 'Own ball, the two best scores count', win: 'Best 2 count', tone: 'points', best: 'groups who all want to play' },
 ];
 
 export const gameById    = id => GAMES.find(g => g.id === id) ?? null;
