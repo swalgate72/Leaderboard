@@ -8847,7 +8847,7 @@ function _standing(gs) {
     const unit   = stroke ? 'shot' : 'pt';
     if (a === b) return { title: played ? `Level on ${a}${stroke ? ' net' : a === 1 ? ' pt' : ' pts'}` : 'All level', sub: thru };
     const side = (stroke ? a < b : a > b) ? 0 : 1;
-    return { title: `${_sideName(gs, side)} ${done ? 'won' : 'lead'} by ${_pl(Math.abs(a - b), unit)}`, sub: `${stroke ? 'Net ' : ''}${side ? b : a} to ${side ? a : b}${stroke ? '' : ' on points'}. ${thru}`, side };
+    return { title: `${_sideName(gs, side)} ${done ? 'won' : 'lead'} by ${_pl(Math.abs(a - b), unit)}`, sub: thru, side };
   }
   if (isBestTwoTeam(gs))      return { title: `Team total ${_pl(gs.groupTotal ?? 0, 'pt')}`, sub: `${thru}, ${gs.names.length > 2 ? 'best 2' : 'both'} scores count` };
   if (_isTeamScramble(gs)) {
