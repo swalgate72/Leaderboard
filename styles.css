@@ -3540,6 +3540,7 @@ html.light .holes-btn.active {
 .gh-title { font-size: 17px; font-weight: 900; letter-spacing: -.4px; line-height: 1.15; }
 .gh-meta { margin-top: 2px; font-size: 12px; color: #c8e8d5; }
 .gh-title, .gh-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gh-meta.is-long { white-space: normal; }
 .gh-code {
   flex: none; padding: 5px 8px; border: 1px solid rgba(255,255,255,.3); border-radius: 999px;
   background: rgba(255,255,255,.12); color: #fff; font: 800 11px/1 var(--font-ui); letter-spacing: .08em; cursor: pointer;
@@ -4539,7 +4540,6 @@ button.history-card { width: 100%; color: inherit; font-family: inherit; text-al
 .cc-name { margin: 0; font: 800 20px/1.2 var(--font-ui); overflow-wrap: anywhere; }
 .cc-where { margin: 3px 0 0; font-size: 14px; color: var(--text-muted); }
 #cc-body .card-text { margin: 10px 0 12px; }
-.cc-tees button { flex: 1 1 30%; overflow-wrap: anywhere; }
 .cc-table { width: 100%; margin-top: 12px; border-collapse: collapse; table-layout: fixed; font: 600 12.5px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; }
 .cc-table th, .cc-table td { padding: 7px 0; border-top: 1px solid var(--border); text-align: center; }
 .cc-table th:first-child { width: 34px; text-align: left; color: var(--text-muted); font-weight: 700; }
@@ -4742,3 +4742,30 @@ button.history-card { width: 100%; color: inherit; font-family: inherit; text-al
 @keyframes in-point { from { transform: translateY(-5px); } to { transform: translateY(3px); } }
 @media (prefers-reduced-motion: reduce) { .in-point { animation: none; } }
 @media (min-width: 700px) { .in-card { justify-content: center; } }
+
+/* ── Tees: js/tee-pill.js ─────────────────────────────────────────
+   Colour comes from the course. The ring and tick say which is chosen, so nothing rests on colour alone. */
+.tee-pick { display: flex; flex-wrap: wrap; gap: 12px; padding: 5px; }
+.tee-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 60px; min-height: 44px; padding: 6px 13px; border: 1.5px solid rgba(0,0,0,.28); border-radius: 14px; background: var(--tee); color: var(--tee-ink); font: 800 14px/1.15 var(--font-ui); text-align: center; }
+button.tee-pill { cursor: pointer; }
+.tee-pick .tee-pill { flex: 1 1 auto; max-width: 100%; }
+.tee-pill .tee-name { display: inline-flex; align-items: center; justify-content: center; gap: 5px; overflow-wrap: break-word; }
+.tee-pill.is-pale { border-color: #5f7267; }
+.tee-pill.is-blank { border: 1.5px dashed #5f7267; }
+.tee-pill.is-two { background: linear-gradient(120deg, var(--tee) 50%, var(--tee2) 50%) border-box; }
+.tee-pill.is-two .tee-name { padding: 4px 8px; border-radius: 8px; background: #fff; }
+.tee-pill.is-on { box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--ink); }
+.tee-pill:focus-visible { outline: 3px solid var(--accent); outline-offset: 6px; }
+.tee-tick { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.tee-pill.is-tag { min-width: 0; min-height: 0; max-width: 100%; padding: 2px 9px; border-radius: 999px; font-size: 12px; line-height: 1.3; vertical-align: middle; }
+.tee-pill.is-tag.is-two { padding: 2px 12px; }
+.tee-pill.is-tag.is-two .tee-name { padding: 0 6px; border-radius: 6px; }
+.on-dark .tee-pill.is-tag { border-color: rgba(255,255,255,.8); }
+.su-who-tee { display: inline-block; margin: 3px 6px 0 0; }
+#setup-sheet .su-id .tee-pill { margin: 3px 0 6px; }
+.su-row > .tee-pill { flex: none; max-width: 48%; }
+.head-meta > .tee-pill { margin: 3px 0; }
+.tee-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+select.is-tee { background-color: var(--tee) !important; color: var(--tee-ink) !important; border: 1.5px solid #5f7267 !important; font-weight: 800; }
+select.is-tee.is-two { background: linear-gradient(120deg, var(--tee) 13px, var(--tee2) 13px 26px, #fff 26px) !important; padding-left: 40px !important; }
+select.is-tee option { background: #fff; color: #000; }

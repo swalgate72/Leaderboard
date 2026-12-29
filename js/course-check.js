@@ -4,6 +4,8 @@
 // player's answer (looks right, something's wrong, or use it for now).
 // Also the badge every page shows for one.
 // ================================================================
+import { teePill } from './tee-pill.js?v=20261229a';
+
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PHOTO_MAX = 880 * 1024;   // characters; the server takes up to 900 KB
 
@@ -78,7 +80,7 @@ export function createCourseCheck({ api, refresh, toast, latest }) {
       const t = course.tees[tee];
       box.innerHTML = `<h3 class="cc-name">${esc(course.name)}</h3>${course.location ? `<p class="cc-where">${esc(course.location)}</p>` : ''}${badgeHtml}
         <p class="card-text">${course.checked ? 'You said this card looks right. We are validating it now.' : 'Please check this against the club’s scorecard. Until we have validated it, only you and players in games you set up on it can see it.'}</p>
-        <div class="su-seg cc-tees">${course.tees.map((x, i) => `<button type="button" data-tee="${i}" class="${i === tee ? 'active' : ''}" aria-pressed="${i === tee}">${esc(x.name)}</button>`).join('')}</div>
+        <div class="tee-pick cc-tees">${course.tees.map((x, i) => teePill(x, { on: i === tee, attrs: `data-tee="${i}"` })).join('')}</div>
         ${teeCard(t)}
         <div class="stack cc-acts">${course.checked ? '' : '<button type="button" class="btn btn-primary btn-full" data-ok>Looks right</button>'}
           <button type="button" class="btn btn-ghost btn-full" data-wrong>Something’s wrong</button>

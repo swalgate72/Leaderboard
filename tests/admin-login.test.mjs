@@ -171,6 +171,11 @@ assert.equal((await muse.call('POST', '/admin-api/courses/positions', { position
 await muse.call('PUT', '/admin-api/courses/c_ok', { ...course('Approved'), tees: (await live()).tees, town: 'Theale' }); assert.deepEqual(await place(), [51.4, -0.8, 3]);
 await boss.call('PUT', '/admin-api/courses/c_ok', { ...await live(), latitude: 51.5, longitude: -0.9 }); assert.deepEqual(await place(), [51.5, -0.9, 3]);
 await boss.call('PUT', '/admin-api/courses/c_ok', { ...await live(), latitude: null, longitude: null }); assert.deepEqual(await place(), [undefined, undefined, 3]);
+// Tee colours: a new one reaches phones without calling the card corrected, and an assistant's is checked
+{ const paint = async (who, color, x = {}) => { const c = await live(); return (await who.call('PUT', '/admin-api/courses/c_ok', { ...c, ...x, tees: c.tees.map((t, i) => (i ? t : { ...t, color })) })).d.version; }, seen = async () => (await browser().call('GET', '/courses/catalogue')).d, rev = (await seen()).rev;
+  assert.equal(await paint(boss, 'navy'), 3); assert.equal((await seen()).courses[0].tees[0].color, 'navy'); assert.notEqual((await seen()).rev, rev);
+  assert.equal(await paint(muse, 'yellow/red'), 3); assert.equal((await live()).tees[0].color, 'yellow/red');
+  await paint(muse, 'tartan/red'); assert.notEqual((await live()).tees[0].color, 'tartan/red'); assert.equal((await live()).version, 3); }
 // and save or correct a provisional one, which still waits for the admin
 r = await muse.call('POST', `/admin-api/course-requests/${req}/course`, { course: course('Theale') }); assert.ok(r.status < 300); assert.equal(all('SELECT status FROM course_requests')[0].status, 'provisional'); assert.equal(all('SELECT saved_by FROM course_versions WHERE course_id <> \'c_ok\'')[0].saved_by, 'assistant');
 assert.equal((await muse.call('POST', `/admin-api/course-requests/${req}/approve`)).status, 403);

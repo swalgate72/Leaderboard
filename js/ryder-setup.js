@@ -4,11 +4,12 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES } from './formats.js?v=20261228d';
-import { esc, plural, list, openRules } from './setup.js?v=20261228d';
-import { holesOf } from './standings.js?v=20261228d';
-import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261228d';
-import { label, seg, footer, newId, dayText, holesText, firstNames, snapCourse, roundsPart, addPage, clearDraft } from './tourn-setup.js?v=20261228d';
+import { ALLOWANCES } from './formats.js?v=20261229a';
+import { esc, plural, list, openRules } from './setup.js?v=20261229a';
+import { teeTag } from './tee-pill.js?v=20261229a';
+import { holesOf } from './standings.js?v=20261229a';
+import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261229a';
+import { label, seg, footer, newId, dayText, holesText, firstNames, snapCourse, roundsPart, addPage, clearDraft } from './tourn-setup.js?v=20261229a';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -210,7 +211,7 @@ export function startCupWizard(ctx, { draft }) {
       body: `<h2 class="tn-name">${esc(d.name)}</h2>${d.desc ? `<p class="su-lead">${esc(d.desc)}</p>` : ''}
         <div class="cup-names">${TEAMS.map(k => { const x = d.cup.teams[k]; return `<div class="is-${k}"><b>${esc(x.name)}</b><small>${plural(x.players.length, 'player')}<br>${x.captain ? `Captain: ${esc(x.captain.name)}` : 'No captain yet'}</small></div>`; }).join('')}</div>
         ${pointsCard(t)}
-        <dl class="su-card tn-facts su-gap">${d.rounds.map((r, i) => row(`Round ${i + 1}`, `${r.course ? `${esc(r.course.name)}, ${esc(r.course.tee.name)}, ${holesText(r.holes)}` : 'Course to be picked'}${r.date ? `<br>${dayText(r.date)}` : ''}`)).join('')}
+        <dl class="su-card tn-facts su-gap">${d.rounds.map((r, i) => row(`Round ${i + 1}`, `${r.course ? `${esc(r.course.name)}<br>${teeTag(ctx.app.teeOf(r.course))}<br>${holesText(r.holes)}` : 'Course to be picked'}${r.date ? `<br>${dayText(r.date)}` : ''}`)).join('')}
           ${row('Handicaps', s.pct ? `${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}, off the lowest in the match` : 'Scratch, no shots')}</dl>
         ${loose.length ? `<div class="su-note is-amber"><b>${plural(loose.length, 'player')} without a team</b><span>${esc(list(loose.map(p => p.name)))}. You can put them in a team after you publish.</span></div>` : ''}
         ${noCap.length ? `<div class="su-note is-amber"><b>${esc(list(noCap.map(k => d.cup.teams[k].name)))} ${noCap.length > 1 ? 'have' : 'has'} no captain</b><span>You can choose one later, or pick the pairings yourself.</span></div>` : ''}
