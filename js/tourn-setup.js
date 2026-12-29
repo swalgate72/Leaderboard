@@ -5,12 +5,13 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261229b';
-import { pairStats, esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261229b';
-import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261229b';
-import { teePicker, teeTag } from './tee-pill.js?v=20261229b';
-import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261229b';
-import { shortNames } from '../scoring.js?v=20261229b';
+import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261229c';
+import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20261229c';
+import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20261229c';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20261229c';
+import { teePicker, teeTag } from './tee-pill.js?v=20261229c';
+import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261229c';
+import { shortNames } from '../scoring.js?v=20261229c';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -34,62 +35,68 @@ export const readDraft  = () => { try { const d = JSON.parse(localStorage.getIte
 export const clearDraft = () => { try { localStorage.removeItem(DRAFT); } catch {} };
 const saveDraft = d => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
 
-export const label = (text, right = '') => `<div class="su-label"><span>${text}</span>${right ? `<span>${right}</span>` : ''}</div>`;
-export const seg = (key, items, value, extra = '') => `<div class="su-seg" data-seg="${key}"${extra}>${items.map(([v, t]) => `<button type="button" data-v="${esc(v)}" class="${String(v) === String(value) ? 'active' : ''}" aria-pressed="${String(v) === String(value)}">${esc(t)}</button>`).join('')}</div>`;
-export const footer = (text, { why = '', note = '', a = 'next' } = {}) => `<footer class="su-foot"><button type="button" class="su-next" data-a="${a}"${why ? ' disabled' : ''}>${esc(text)}</button>${why || note ? `<small>${esc(why || note)}</small>` : ''}</footer>`;
+export { label, seg, footer };
 const optRow = (title, text, value, a) => `<div class="su-row"><span class="su-id"><b>${title}</b><small>${text}</small></span><button type="button" class="su-pill" data-a="${a}">${esc(value)}</button></div>`;
 
 // ── Rounds: course, tees, holes and date ─────────────────────────
-// locked(r) → a round that has started can't be changed
-export function roundsPart(ctx, d, redraw, { locked = () => false, max = 8, extra = () => '' } = {}) {
-  const { app, sheet, closeSheet } = ctx;
+// Each round is one line that opens. Later rounds follow round 1's course and tees until they are given their own.
+// locked(r) → a round that has started can't be changed. title(r) names a round by more than its number.
+export function roundsPart(ctx, d, redraw, { locked = () => false, max = 8, extra = () => '', title = () => '' } = {}) {
+  const { app } = ctx;
   const live = r => app.courses().find(c => c.id === r.course?.id || (r.course?.sharedId && c.sharedId === r.course.sharedId));
   const teesOf = r => live(r)?.tees ?? (r.course ? [r.course.tee] : []);
   const prov = r => (app.provisional(r.course) ? app.badge : '');
   // The course has been corrected since this round was set up
   const newer = r => r.course && (live(r)?.version ?? 0) > (r.course.version ?? 1) && live(r).tees.some(t => t.name === r.course.tee.name);
-  const pick = i => ctx.pickCourse(c => {
-    const set = r => { r.course = c ? snapCourse(c, c.tees[app.lastTee(c)] ?? c.tees[0]) : null; };
-    if (d.same) d.rounds.filter(r => !locked(r)).forEach(set); else set(d.rounds[i]);
-    redraw();
-  });
-  const each = (i, fn) => { (d.same ? d.rounds.filter(r => !locked(r)) : [d.rounds[i]]).forEach(fn); redraw(); };
-  const html = `
-    ${d.rounds.length > 1 ? `${seg('same', [['1', 'Same course'], ['', 'Different courses']], d.same ? '1' : '')}` : ''}
-    ${d.rounds.map((r, i) => {
-      if (locked(r)) return `<div class="su-card tn-round"><div class="su-row"><span class="su-id"><b>Round ${i + 1}, ${esc(r.course?.name ?? 'no course')}</b><small>${r.status === 'closed' ? 'Closed' : 'Started, so it can’t be changed'}</small></span></div></div>`;
-      const wrong = courseProblem(r);
-      return `<div class="su-card tn-round">
-        <div class="su-row"><span class="su-id"><b>Round ${i + 1}${r.course ? `, ${esc(r.course.name)}` : ''}</b><small>${r.course ? '' : i ? 'Course not picked yet' : 'Pick a course to carry on'}</small>${prov(r)}</span>
-          <button type="button" class="su-pill${r.course ? '' : ' is-dark'}" data-a="course" data-v="${i}">${r.course ? 'Change' : 'Pick course'}</button></div>
+  // d.own holds the numbers of the rounds with a course of their own
+  d.own ??= d.same ? [] : d.rounds.map(r => r.n).slice(1);
+  const follows = i => i > 0 && !locked(d.rounds[i]) && !d.own.includes(d.rounds[i].n);
+  const spread = () => d.rounds.forEach((r, i) => { if (follows(i)) r.course = d.rounds[0].course; });
+  const change = (i, fn) => { fn(d.rounds[i]); spread(); redraw(); };
+  if (d.open === undefined || d.open >= d.rounds.length) { const at = d.rounds.findIndex(r => !locked(r) && !r.course); d.open = at >= 0 ? at : d.rounds.findIndex(r => !locked(r)); }
+  const pick = i => ctx.pickCourse(c => change(i, r => { r.course = c ? snapCourse(c, c.tees[app.lastTee(c)] ?? c.tees[0]) : null; }));
+  const where = (r, i) => (!r.course ? (i ? 'Course not picked yet' : 'Pick a course to carry on') : follows(i) ? 'Same course and tees as round 1' : `${esc(r.course.name)}, ${esc(r.course.tee.name)} tees`);
+  const html = `${d.rounds.map((r, i) => {
+      const name = `Round ${i + 1}${title(r) ? `, ${esc(title(r))}` : ''}`;
+      if (locked(r)) return `<div class="su-card tn-round" data-flip="r:${r.n}"><div class="su-row"><span class="tn-no">${i + 1}</span><span class="su-id"><b>${name}</b><small>${esc(r.course?.name ?? 'No course')}. ${r.status === 'closed' ? 'Closed' : 'Started, so it can’t be changed'}</small></span></div></div>`;
+      const wrong = courseProblem(r), on = d.open === i, { offset, count } = holesOf(r), tees = teesOf(r);
+      return `<div class="su-card tn-round${on ? ' is-open' : ''}" data-flip="r:${r.n}" data-out>
+        <button type="button" class="su-row" data-a="open" data-v="${i}" aria-expanded="${on}"><span class="tn-no${on ? ' is-on' : ''}">${i + 1}</span><span class="su-id"><b>${name}</b><small>${on ? '' : `${where(r, i)}<br>`}${holesText(r.holes).replace(/^./, x => x.toUpperCase())}${r.date ? `, ${dayText(r.date)}` : ''}</small></span>${!on && (wrong || (!i && !r.course)) ? '<em class="tn-tag is-amber">Check</em>' : ''}<svg class="su-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
+        ${on ? `<div class="tn-round-in" data-flip="in:${r.n}">
         ${extra(r, i)}
-        ${r.course ? teePicker(`tee${i}`, teesOf(r), teesOf(r).findIndex(t => t.name === r.course.tee.name)) : ''}
+        ${i ? `<button type="button" class="su-row su-toggle" role="switch" aria-checked="${follows(i)}" data-a="follow" data-v="${i}"><span class="su-id"><b>Same course and tees as round 1</b><small>${d.rounds[0].course ? `${esc(d.rounds[0].course.name)}, ${esc(d.rounds[0].course.tee.name)} tees` : 'Not picked yet'}</small></span><i></i></button>` : ''}
+        ${follows(i) ? '' : r.course ? `${courseCard(live(r) ?? r.course, { tees: [app.teeOf(r.course)], badge: prov(r), attrs: `data-a="course" data-v="${i}"` })}
+          ${teePicker(`tee${i}`, tees, tees.findIndex(t => t.name === r.course.tee.name))}${teeFacts(r.course.tee, offset, count, `r${i}`)}` : `<button type="button" class="su-add" data-a="course" data-v="${i}">Pick a course</button>`}
         ${seg(`holes${i}`, [['18', '18 holes'], ['front9', 'Front 9'], ['back9', 'Back 9']], r.holes)}
         <label class="su-field tn-date"><span>Date, optional</span><input type="date" data-date="${i}" value="${esc(r.date ?? '')}"></label>
         ${wrong ? `<div class="su-note is-amber"><b>Check this course</b><span>${esc(wrong.text)}</span></div>` : ''}
-        ${newer(r) ? `<div class="su-note is-lime"><b>This course has been corrected</b><span>This round still has the card from before.</span></div><button type="button" class="su-second tn-wide" data-a="newCard" data-v="${i}">Use the corrected card</button>` : ''}
-        ${i > 0 && i === d.rounds.length - 1 ? `<button type="button" class="tn-link" data-a="dropRound" data-v="${i}">Take out round ${i + 1}</button>` : ''}
+        ${newer(r) ? `<div class="su-note is-mint"><b>This course has been corrected</b><span>This round still has the card from before.</span></div><button type="button" class="su-second tn-wide" data-a="newCard" data-v="${i}">Use the corrected card</button>` : ''}
+        ${i > 0 && i === d.rounds.length - 1 ? `<button type="button" class="tn-link" data-a="dropRound" data-v="${i}">Take out round ${i + 1}</button>` : ''}</div>` : ''}
       </div>`;
     }).join('')}
     ${d.rounds.length < max ? '<button type="button" class="su-second tn-wide" data-a="addRound">Add a round</button>' : ''}
     ${d.rounds.length > 1 ? '<p class="su-lead su-gap">You can leave a later course blank and pick it when that round starts.</p>' : ''}`;
-  const segs = { same: v => { d.same = !!v; if (d.same) { const a = d.rounds.find(r => !locked(r)); d.rounds.filter(r => !locked(r)).forEach(r => { r.course = a.course; r.holes = a.holes; }); } redraw(); } };
+  const segs = {};
   d.rounds.forEach((_, i) => {
-    segs[`tee${i}`] = v => { const c = live(d.rounds[i]) ?? d.rounds[i].course, t = teesOf(d.rounds[i])[Number(v)]; each(i, r => { r.course = snapCourse(c, t); }); };
-    segs[`holes${i}`] = v => each(i, r => { r.holes = v === '18' ? 18 : v; });
+    segs[`tee${i}`] = v => { const c = live(d.rounds[i]) ?? d.rounds[i].course, t = teesOf(d.rounds[i])[Number(v)]; change(i, r => { r.course = snapCourse(c, t); }); };
+    segs[`holes${i}`] = v => change(i, r => { r.holes = v === '18' ? 18 : v; });
   });
   return {
     html, segs,
     on: {
+      open: v => { d.open = d.open === Number(v) ? -1 : Number(v); redraw(); },
+      follow: v => { const { n } = d.rounds[Number(v)]; d.own = d.own.includes(n) ? d.own.filter(x => x !== n) : [...d.own, n]; spread(); redraw(); },
       course: v => pick(Number(v)),
-      newCard: v => { const { course } = d.rounds[Number(v)], c = live({ course }); each(Number(v), r => { if (r.course?.id === course.id) r.course = snapCourse(c, c.tees.find(t => t.name === r.course.tee.name) ?? c.tees[0]); }); },
-      addRound: () => { const last = d.rounds[d.rounds.length - 1]; d.rounds.push({ n: d.rounds.length + 1, status: 'open', holes: last.holes, date: null, course: d.same ? last.course : null, groups: [] }); redraw(); },
-      dropRound: () => { d.rounds.pop(); redraw(); },
+      newCard: v => { const { course } = d.rounds[Number(v)], c = live({ course }); d.rounds.filter(r => !locked(r) && r.course?.id === course.id).forEach(r => { r.course = snapCourse(c, c.tees.find(t => t.name === r.course.tee.name) ?? c.tees[0]); }); redraw(); },
+      addRound: () => { newRound(d); d.open = d.rounds.length - 1; spread(); redraw(); },
+      dropRound: () => { const { n } = d.rounds.pop(); d.own = d.own.filter(x => x !== n); d.open = d.rounds.length - 1; redraw(); },
     },
     wire: el => el.querySelectorAll('[data-date]').forEach(x => x.addEventListener('change', () => { d.rounds[Number(x.dataset.date)].date = x.value || null; ctx.saved?.(); })),
-    why: !d.rounds[0].course ? 'Pick a course for round 1' : d.rounds.some(r => courseProblem(r)?.blocked) ? 'One of these courses can’t be scored yet' : '',
+    why: !d.rounds[0].course ? 'Pick a course for round 1 to continue' : d.rounds.some(r => courseProblem(r)?.blocked) ? 'One of these courses can’t be scored yet' : '',
   };
 }
+// One more round, like the last, on round 1's course until it is given its own
+const newRound = d => { const last = d.rounds[d.rounds.length - 1]; d.rounds.push({ n: d.rounds.length + 1, status: 'open', holes: last.holes, date: null, course: d.rounds[0].course, groups: [] }); };
 
 /**
  * Set one group's tee time. The groups after it follow ten minutes apart, as long as they are
@@ -114,21 +121,21 @@ export const biggestGroup = d => Math.max(0, ...(d.groups?.length ? d.groups : d
 // Groups can be any size up to four, and different from each other.
 // pairs: 'keep' shows partners together and moves whole pairs, once they have played a round
 // moved() is called when somebody has changed place; more: groups can be added and empty ones removed
-export function groupsPart(ctx, st, redraw, { players, game = null, pairs = '', locked = new Set(), times = true, bar = null, add = false, more = false, moved = () => {} }) {
-  const size = MAX_ON_PHONE, notes = groupNotes(st.groups, game), tell = notes.filter(n => !n.soft), soft = notes.filter(n => n.soft);
+export function groupsPart(ctx, st, redraw, { players, game = null, pairs = '', locked = new Set(), times = true, bar = null, add = false, more = false, quiet = false, moved = () => {} }) {
+  const size = MAX_ON_PHONE, notes = quiet ? [] : groupNotes(st.groups, game), tell = notes.filter(n => !n.soft), soft = notes.filter(n => n.soft);
   const name = firstNames(players), byId = new Map(players.map(p => [p.id, p])), g = st.groups;
   const placed = new Set(g.flatMap(x => x.players)), loose = players.filter(p => !placed.has(p.id)).map(p => p.id);
   const whole = pairs === 'keep', unit = id => { if (!whole) return [id]; const at = g.find(x => x.players.includes(id)); return at ? pairsOf(at.players).find(p => p.includes(id)) : [id]; };
   const on = id => st.picked && unit(st.picked).includes(id);
-  const chip = id => `<button type="button" class="tn-chip${on(id) ? ' is-on' : ''}" data-a="chip" data-v="${id}" aria-pressed="${!!on(id)}"><b>${esc(name(id))}</b> <small>${ctx.app.fmtIndex(byId.get(id)?.adj ?? byId.get(id)?.hcp)}</small></button>`;
+  const chip = id => `<button type="button" class="tn-chip${on(id) ? ' is-on' : ''}" data-flip="p:${esc(byId.get(id)?.name)}" data-a="chip" data-v="${id}" aria-pressed="${!!on(id)}"><b>${esc(name(id))}</b> <small>${ctx.app.fmtIndex(byId.get(id)?.adj ?? byId.get(id)?.hcp)}</small></button>`;
   const space = gid => (st.picked || add ? `<button type="button" class="tn-chip is-space" data-a="space" data-v="${gid}">${st.picked ? 'Move here' : 'Add player'}</button>` : '');
   const html = `
-    ${st.picked ? `<div class="su-note is-lime"><b>${esc(list(unit(st.picked).map(name)))} picked. Tap who to swap with.</b><span>Or tap Move here. Groups can be different sizes.</span>
+    ${st.picked ? `<div class="su-note is-mint"><b>${esc(list(unit(st.picked).map(name)))} picked. Tap who to swap with.</b><span>Or tap Move here. Groups can be different sizes.</span>
       <div class="tn-bar">${bar ? bar(st.picked) : ''}${placed.has(st.picked) ? '<button type="button" class="su-pill" data-a="out">Leave out of the groups</button>' : ''}</div></div>` : ''}
     ${loose.length ? `${label('Not in a group', st.picked ? '' : 'Tap a player, then Move here')}<div class="su-card tn-group"><div class="tn-chips">${loose.map(chip).join('')}</div></div>${label('Groups')}` : ''}
     ${g.map(x => {
       const shut = locked.has(x.id), left = size - x.players.length, no = x.id.slice(1);
-      const cells = pairs ? [0, 1].map(s => `<div><small class="tn-pairname">Pair ${s + 1}</small>${x.players.slice(s * 2, s * 2 + 2).map(chip).join('')}${!shut && left > 0 && x.players.length < s * 2 + 2 && x.players.length >= s * 2 ? space(x.id) : ''}</div>`).join('') : x.players.map(chip).join('') + (!shut && left > 0 ? space(x.id) : '');
+      const cells = pairs ? [0, 1].map(s => `<div class="su-side${pairTone(s)}"><small class="tn-pairname">${PAIR_NAMES[s]}</small>${x.players.slice(s * 2, s * 2 + 2).map(chip).join('')}${!shut && left > 0 && x.players.length < s * 2 + 2 && x.players.length >= s * 2 ? space(x.id) : ''}</div>`).join('') : x.players.map(chip).join('') + (!shut && left > 0 ? space(x.id) : '');
       return `<div class="su-card tn-group${shut ? ' is-shut' : ''}"><div class="tn-group-top"><b>Group ${no}</b>
         ${times && !shut ? `<label><input type="time" data-time="${x.id}" value="${esc(x.time ?? '')}" aria-label="Tee time for group ${no}"></label>` : `<span>${esc(x.time ?? '')}</span>`}
         <em class="tn-tag${tell.some(n => n.id === x.id) ? ' is-amber' : ''}">${shut ? 'Started' : x.players.length ? plural(x.players.length, 'player') : 'Empty'}</em></div>
@@ -182,7 +189,7 @@ export function pairsPart(ctx, st, changed, { players, settings, round, locked =
   const name = firstNames(players), byId = new Map(players.map(p => [p.id, p])), hcps = ids => ids.map(id => handicapFor(byId.get(id), settings, round));
   const { offset, count } = holesOf(round), si = round.course?.tee?.si?.slice(offset, offset + count) ?? null;
   const pairer = createPairer({
-    get: secs, first: name, sheet: ctx.sheet, pairName: i => `Pair ${i + 1}`,
+    get: secs, first: name, sheet: ctx.sheet, pairName: i => PAIR_NAMES[i], tone: i => pairTone(i),
     player: id => ({ name: byId.get(id).name, sub: `Handicap ${ctx.app.fmtIndex(byId.get(id).adj ?? byId.get(id).hcp)}` }),
     stats: () => (p, s) => pairStats(settings, hcps(p), { other: s.pairs.length === 2 ? hcps(s.pairs.find(q => q !== p)) : null, si }),
     set: next => {
@@ -201,40 +208,56 @@ export function pairsPart(ctx, st, changed, { players, settings, round, locked =
   };
 }
 
+// ── Friends as cards with an Add button, as in a round ───────────
+const byPlays = app => [...app.friends()].sort((a, b) => (b.playCount ?? 0) - (a.playCount ?? 0) || String(a.name).localeCompare(String(b.name)));
+const noIndex = x => x.hcp == null || x.hcp === '';
+const asPlayer = x => ({ name: x.name.trim().slice(0, 40), hcp: Number(x.hcp) || 0 });
+const friendRow = (app, x, action) => personRow({ name: x.name, sub: noIndex(x) ? 'Handicap not set' : `Handicap ${app.fmtIndex(x.hcp)}`, action });
+/** The friends played with most, to add with one tap. add(player) takes one. */
+export function quickAdd(ctx, taken, add) {
+  const has = new Set(taken.map(n => n.trim().toLowerCase())), some = byPlays(ctx.app).filter(x => !has.has(String(x.name).trim().toLowerCase())).slice(0, 4);
+  return {
+    html: some.length ? `${label('Quick add')}<div class="su-card">${some.map((x, i) => friendRow(ctx.app, x, `<button type="button" class="su-pill is-dark" data-a="quick" data-v="${i}" aria-label="Add ${esc(x.name)}">Add</button>`)).join('')}</div>` : '',
+    on: { quick: v => { const x = some[Number(v)]; if (noIndex(x)) ctx.askIndex(x.name, '', h => add(asPlayer({ ...x, hcp: h }))); else add(asPlayer(x)); } },
+  };
+}
+
 // ── Adding players: friends or a guest ───────────────────────────
 // done(players) gets the people picked, as { name, hcp }
 export function addPage(ctx, { taken, back, done, title = 'Add players', one = false, guest = false }) {
   const { app } = ctx, st = { tab: app.friends().length && !guest ? 'friends' : 'guest', q: '', name: '', index: '', picked: new Set() };
   const has = n => taken().some(t => t.trim().toLowerCase() === String(n).trim().toLowerCase());
-  const friends = [...app.friends()].sort((a, b) => (b.playCount ?? 0) - (a.playCount ?? 0) || String(a.name).localeCompare(String(b.name)));
-  const missing = x => x.hcp == null || x.hcp === '';
+  const friends = byPlays(app);
+  const why = () => {
+    if (st.tab !== 'guest') return st.picked.size ? '' : 'Add a friend to continue';
+    const name = st.name.trim().replace(/\s+/g, ' ');
+    return !name ? 'Type the guest’s name to add them' : has(name) ? 'That name is already in. Add an initial.' : app.parseIndex(st.index) == null ? 'Add a handicap index up to 54, such as 12.4' : '';
+  };
+  const guestLabel = () => (st.name.trim() ? `Add ${st.name.trim().split(' ')[0]}` : 'Add guest');
   const draw = () => {
     const guest = st.tab === 'guest';
     ctx.page({
-      key: `add-${st.tab}`, title, meta: guest ? 'A guest needs no account' : 'Tap everyone who is playing', back,
-      body: `${seg('tab', [['friends', 'Friends'], ['guest', 'Guest']], st.tab)}
+      key: 'add', title, meta: guest ? 'A guest needs no account' : 'Add everyone who is playing', back,
+      body: `${seg('tab', [['friends', 'Friends'], ['guest', 'Guest']], st.tab)}<div class="su-panel" data-flip="tab:${st.tab}">
         ${guest ? `<label class="su-field"><span>Guest name</span><input id="tg-name" type="text" autocomplete="off" autocapitalize="words" maxlength="40" value="${esc(st.name)}"></label>
-          <label class="su-field"><span>Handicap index</span><input id="tg-index" type="text" inputmode="decimal" autocomplete="off" value="${esc(st.index)}"></label><p class="su-err" id="tg-err"></p>`
+          <label class="su-field"><span>Handicap index</span><input id="tg-index" type="text" inputmode="decimal" autocomplete="off" value="${esc(st.index)}"></label>`
     : friends.length ? `<label class="su-field"><input id="tg-q" type="search" placeholder="Search friends" autocomplete="off" value="${esc(st.q)}" aria-label="Search friends"></label>
-          <div class="su-card" id="tg-list">${friends.map((x, i) => (has(x.name) ? `<div class="su-row"><span class="su-id"><b>${esc(x.name)}</b><small>Already added</small></span></div>`
-      : `<button type="button" class="su-row tn-tick" role="checkbox" aria-checked="${st.picked.has(i)}" data-a="tick" data-v="${i}"><i></i><span class="su-id"><b>${esc(x.name)}</b><small>${missing(x) ? 'Handicap not set' : `Handicap ${app.fmtIndex(x.hcp)}`}</small></span></button>`)).join('')}</div>`
-      : '<div class="empty-card"><b>No friends yet</b><p>Add a guest, or share the code later and players can add themselves.</p></div>'}`,
-      foot: guest ? footer('Add guest') : footer(st.picked.size ? `Add ${plural(st.picked.size, 'player')}` : 'Add players', { why: st.picked.size ? '' : 'Tap a friend first' }),
+          <div class="su-card" id="tg-list">${friends.map((x, i) => friendRow(app, x, has(x.name) ? '<em>Already in</em>' : `<button type="button" class="su-pill${st.picked.has(i) ? ' is-in' : ' is-dark'}" data-a="tick" data-v="${i}" aria-pressed="${st.picked.has(i)}" aria-label="Add ${esc(x.name)}">${st.picked.has(i) ? 'Added ✓' : 'Add'}</button>`)).join('')}</div>`
+      : '<div class="empty-card"><b>No friends yet</b><p>Add a guest, or share the code later and players can add themselves.</p></div>'}</div>`,
+      foot: footer(guest ? guestLabel() : st.picked.size ? `Add ${plural(st.picked.size, 'player')}` : 'Add players', { why: why() }),
       segs: { tab: v => { st.tab = v; draw(); } },
       on: {
         tick: v => {
           const i = Number(v), x = friends[i];
           if (st.picked.has(i)) { st.picked.delete(i); draw(); return; }
           const go = () => { if (one) st.picked.clear(); st.picked.add(i); draw(); };
-          if (!missing(x)) { go(); return; }
+          if (!noIndex(x)) { go(); return; }
           ctx.askIndex(x.name, '', h => { friends[i] = { ...x, hcp: h }; go(); });
         },
         next: () => {
-          if (!guest) { done([...st.picked].map(i => ({ name: friends[i].name.trim().slice(0, 40), hcp: Number(friends[i].hcp) || 0 }))); return; }
-          const name = st.name.trim().replace(/\s+/g, ' '), hcp = app.parseIndex(st.index), err = document.getElementById('tg-err');
-          if (!name) { err.textContent = 'Enter a name.'; return; }
-          if (has(name)) { err.textContent = `${name} is already in. Add an initial to tell them apart.`; return; }
-          if (hcp == null) { err.textContent = 'Enter an index up to 54, such as 12.4.'; return; }
+          if (why()) return;
+          if (!guest) { done([...st.picked].map(i => asPlayer(friends[i]))); return; }
+          const name = st.name.trim().replace(/\s+/g, ' '), hcp = app.parseIndex(st.index);
           app.saveGuest(name, hcp); done([{ name, hcp }]);
         },
       },
@@ -242,8 +265,9 @@ export function addPage(ctx, { taken, back, done, title = 'Add players', one = f
         const q = el.querySelector('#tg-q'), rows = el.querySelectorAll('#tg-list .su-row');
         const filter = () => rows.forEach((r, i) => { r.style.display = app.nameMatches(friends[i].name, st.q) ? '' : 'none'; });
         q?.addEventListener('input', () => { st.q = q.value; filter(); }); if (q) filter();
-        el.querySelector('#tg-name')?.addEventListener('input', e => { st.name = e.target.value; });
-        el.querySelector('#tg-index')?.addEventListener('input', e => { st.index = e.target.value; });
+        const say = () => { el.querySelector('.su-next').textContent = guestLabel(); gate(el, why()); };
+        el.querySelector('#tg-name')?.addEventListener('input', e => { st.name = e.target.value; say(); });
+        el.querySelector('#tg-index')?.addEventListener('input', e => { st.index = e.target.value; say(); });
       },
     });
   };
@@ -308,14 +332,24 @@ export function shotsHtml(app, s, round, group, players) {
   if (!who.length) return '';
   if (isPairsGame(g) && who.length < 4) return '<p class="su-lead">Needs four players before shots can be worked out.</p>';
   const { offset, count } = holesOf(round), units = shotsByHole({ ...s, size: who.length }, who.map(p => handicapFor(p, s, round)), round.course.tee.si.slice(offset, offset + count), offset);
-  return `<div class="su-card su-shots">${units.map(u => `<div><div class="su-shots-top"><b>${esc(list(u.players.map(i => name(who[i].id))))}</b><b>${plural(u.total, 'shot')}</b></div>
-    ${count < 18 ? `<p>Playing handicap ${u.hcp}, over 18 holes</p>` : ''}    ${Object.entries(u.on).sort((a, b) => b[0] - a[0]).map(([n, h]) => `<p class="is-got"><b>${plural(Number(n), 'shot')}</b> on ${h.join(', ')}</p>`).join('') || '<p>No shots on any hole</p>'}</div>`).join('')}</div>`;
+  return `<div class="su-card su-shots">${units.map((u, k) => `<div class="${isPairsGame(g) ? pairTone(units.length > 2 ? Math.floor(k / 2) : k).trim() : ''}"><div class="su-shots-top"><b>${esc(list(u.players.map(i => name(who[i].id))))}</b><b>${plural(u.total, 'shot')}</b></div>
+${count < 18 ? `<p>Playing handicap ${u.hcp}, over 18 holes</p>` : ''}${shotStrip(u, offset, count)}</div>`).join('')}</div>`;
+}
+
+// A round's course, tee, holes and date, for a review
+export function roundText(app, r) {
+  if (!r.course) return `Course to be picked${r.date ? `<br>${dayText(r.date)}` : ''}`;
+  const tees = app.courses().find(c => c.id === r.course.id)?.tees ?? [];
+  return `${esc(r.course.name)}<br>${teeTag(app.teeOf(r.course), { tees })}<br>${holesText(r.holes).replace(/^./, x => x.toUpperCase())}${r.date ? `, ${dayText(r.date)}` : ''}${app.provisional(r.course) ? `<br>${app.badge}` : ''}`;
 }
 
 // ================================================================
 // THE SIX STEPS
 // ================================================================
-const STEPS = ['', 'details', 'format', 'courses and rounds', 'players and groups', 'options', 'review'];
+const STEPS = ['', 'details', 'game', 'rounds', 'players', 'options', 'review'];
+const STEP_TITLES = { 1: 'New tournament', 2: 'Choose a game', 3: 'Rounds and courses', 4: 'Who is playing?', 4.5: 'Pick the pairs', 5: 'Game options', 6: 'Ready to publish?' };
+// Why the details can't be left yet
+export const detailsWhy = d => (!d.name.trim() ? 'Give the tournament a name to continue' : d.starts && d.ends && d.ends < d.starts ? 'The end date is before the start date' : '');
 
 export function startWizard(ctx, { resume = false, seed = {} } = {}) {
   const { app } = ctx;
@@ -345,7 +379,11 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
   const go = step => { if (step > 4) { st.groups.filter(g => !g.players.length).forEach(g => dropGroup(st.groups, g.id)); renumber(); } if (step >= 5) fitDrives(); d.step = step; st.picked = pairing = null; save(); draw(); };
   const regroup = () => { st.groups = makeGroups(d.players.map(p => p.id), MAX_ON_PHONE, game(), st.groups); st.picked = null; save(); };
   const moved = () => { d.moved = true; };
-  const page = p => ctx.page({ title: 'New tournament', meta: `Step ${Math.floor(d.step)} of 6, ${d.step === 4.5 ? 'pairs' : STEPS[Math.floor(d.step)]}`, step: Math.floor(d.step), ...p, key: `new${d.step}` });
+  const page = p => ctx.page({ title: STEP_TITLES[d.step], meta: d.name.trim() || 'New tournament', step: Math.floor(d.step), stepName: d.step === 4.5 ? 'pairs' : STEPS[d.step], ...p, key: `new${d.step}` });
+  // After an Edit from the review, the way forward leads straight back there
+  const jump = v => { const [step, i] = v.split(':').map(Number); if (i >= 0) d.open = i; d.back = true; go(step); };
+  const onward = step => { if (d.back) { d.back = false; go(6); } else go(step); };
+  const ahead = text => (d.back ? 'Back to review' : text), backTo = step => () => { d.back = false; go(step); };
   let publishing = false;
 
   function details() {
@@ -356,67 +394,61 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
         <label class="su-field"><span>Tournament name</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
         <label class="su-field"><span>Description, optional</span><input id="tw-desc" type="text" maxlength="300" autocomplete="off" placeholder="Anything players should know" value="${esc(d.desc)}"></label>
         <div class="su-two"><label class="su-field"><span>Starts, optional</span><input id="tw-starts" type="date" value="${esc(d.starts ?? '')}"></label><label class="su-field"><span>Ends, optional</span><input id="tw-ends" type="date" value="${esc(d.ends ?? '')}"></label></div>
-        <p class="su-err" id="tw-err"></p>
         ${label('How many rounds?')}${seg('rounds', [[1, 1], [2, 2], [3, 3], [4, 4], ...(more ? [[5, 5], [6, 6], [7, 7], [8, 8]] : [['more', 'More']])], d.rounds.length)}`,
-      foot: footer('Next: format'),
+      foot: footer(ahead('Next: game'), { why: detailsWhy(d) }),
       segs: {
         kind: v => { if (v === 'cup') ctx.startCup(d); },
         rounds: v => {
           if (v === 'more') { d.more = true; draw(); return; }
           while (d.rounds.length > v) d.rounds.pop();
-          while (d.rounds.length < v) d.rounds.push({ n: d.rounds.length + 1, status: 'open', holes: d.rounds[0].holes, date: null, course: d.same ? d.rounds[0].course : null, groups: [] });
+while (d.rounds.length < v) newRound(d);
+          if (d.own) d.own = d.own.filter(n => n <= v);
+          delete d.open;
           save(); draw();
         },
       },
       on: {
         next: () => {
-          const err = document.getElementById('tw-err');
-          if (!d.name.trim()) { err.textContent = 'Give the tournament a name.'; document.getElementById('tw-name').focus(); return; }
-          if (d.starts && d.ends && d.ends < d.starts) { err.textContent = 'The end date is before the start date.'; return; }
+          if (detailsWhy(d)) return;
           if (d.starts && !d.rounds[0].date) d.rounds[0].date = d.starts;
-          go(2);
+          onward(2);
         },
       },
-      wire: el => ['name', 'desc', 'starts', 'ends'].forEach(k => el.querySelector(`#tw-${k}`).addEventListener('input', e => { d[k] = k === 'name' || k === 'desc' ? e.target.value : e.target.value || null; save(); })),
+      wire: el => ['name', 'desc', 'starts', 'ends'].forEach(k => el.querySelector(`#tw-${k}`).addEventListener('input', e => { d[k] = k === 'name' || k === 'desc' ? e.target.value : e.target.value || null; save(); gate(el, detailsWhy(d)); })),
     });
   }
 
   function format() {
-    const games = tourneyGames(), tabs = [['solo', 'Individual'], ['pairs', 'Pairs'], ['teams', 'Teams']];
+    const games = tourneyGames(), last = app.recents?.().games.find(id => games.some(g => g.id === id)) ?? null;
     page({
-      back: () => go(1),
-      body: `${tabs.map(([id, title]) => {
-        const some = games.filter(g => g.tab === id);
-        return some.length ? `${label(title)}${some.map(g => `<div class="game-card${g.id === d.settings.game ? ' is-on' : ''}"><button type="button" class="game-go" data-a="game" data-v="${g.id}"><span class="game-top"><b>${g.title}</b></span><span class="game-line">${g.line}</span></button>
-          <button type="button" class="info-btn" data-a="info" data-v="${g.id}" aria-label="${g.title} rules">i</button></div>`).join('')}` : '';
-      }).join('')}
+      back: backTo(1),
+      body: `${gameList({ games, tab: d.tab ?? game()?.tab ?? 'solo', on: d.settings.game, last })}
         <p class="su-lead su-gap">Pairs games are played in fours, two pairs to a group. In the others, groups can be different sizes.</p>`,
-      foot: footer('Next: courses', { why: game() ? '' : 'Pick a format' }),
+      foot: footer(ahead('Next: rounds'), { why: game() ? '' : 'Choose a game to continue' }),
       on: {
         info: v => openRules(gameById(v)),
-        game: v => {
+        tab: v => { d.tab = v; draw(); },
+        game: (v, b) => ticked(b, () => {
+          d.tab = gameById(v).tab;
           if (d.settings.game !== v) {
             const { size: _s, ...def } = gameDefaults(gameById(v)), { game: _g, mode, pct, basis, method, count, minDrives, relief, drives, drives3 } = def;
             Object.assign(d.settings, { game: v, mode: mode ? 'stableford' : null, pct, basis, method, count, minDrives, relief, drives, drives3 });
             if (!ownBall(gameById(v)) && d.settings.change === 'auto') d.settings.change = 'off';
             if (!d.moved) regroup();
           }
-          draw();
-        },
-        next: () => go(3),
+          save(); draw();
+        }),
+        next: () => onward(3),
       },
     });
   }
 
   function courses() {
     const part = roundsPart(wctx, d, () => { save(); draw(); });
-    page({ back: () => go(2), body: part.html, foot: footer('Next: players', { why: part.why }), segs: part.segs, on: { ...part.on, next: () => go(4) }, wire: part.wire });
+    page({ back: backTo(2), body: part.html, foot: footer(ahead('Next: players'), { why: part.why }), segs: part.segs, on: { ...part.on, next: () => onward(4) }, wire: part.wire });
   }
 
-  const addTo = (gid, guest = false) => addPage(ctx, {
-    guest,
-    taken: () => d.players.map(p => p.name), back: draw,
-    done: more => {
+  const enter = (gid, more) => {
       more.forEach(p => {
         const id = newId(); d.players.push({ id, ...p });
         const to = st.groups.find(x => x.id === gid && x.players.length < MAX_ON_PHONE) ?? roomiest(st.groups);
@@ -425,33 +457,36 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
       // Even the groups out while nobody has been moved by hand
       if (!d.moved) regroup();
       save(); draw();
-    },
-  });
+  };
+  const addTo = (gid, guest = false) => addPage(ctx, { guest, taken: () => d.players.map(p => p.name), back: draw, done: more => enter(gid, more) });
   // New people in the same shape of groups the organiser made
   const mixUp = () => { const ids = shuffle(st.groups.flatMap(g => g.players)); let at = 0; st.groups.forEach(g => { g.players = ids.slice(at, at += g.players.length); }); st.picked = null; save(); };
   const renumber = () => st.groups.forEach((g, i) => { g.id = `g${i + 1}`; });   // nothing is published yet, so numbers are free to change
   function players() {
     const n = d.players.length, inG = st.groups.filter(g => g.players.length).length;
     if (!st.groups.length && n) regroup();
+    const quick = quickAdd(ctx, d.players.map(p => p.name), p => enter(null, [p])), solo = n === 1, least = minInGroup(game()), short = groupNotes(st.groups, game()).filter(x => !x.soft && (x.block || n < least));
+    const need = short.map(x => { const has = st.groups.find(g => g.id === x.id).players.length; return `Group ${x.id.slice(1)} needs ${plural(x.block ? 1 : least - has, 'more player')}`; });
     const part = groupsPart(wctx, st, () => { save(); draw(); }, {
-      players: d.players, game: game(), add: addTo, more: n > 1, moved,
+      players: d.players, game: game(), add: addTo, more: n > 1, moved, quiet: solo,
       bar: () => '<button type="button" class="su-pill" data-a="hcp">Handicap</button><button type="button" class="su-pill" data-a="remove">Take out</button>',
     });
     page({
-      back: () => go(3),
+      back: backTo(3),
       body: `<div class="su-two tn-first"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="guest">Add guest</button></div>
         ${n ? label(`${plural(n, 'player')} in ${plural(inG, 'group')}`, n > 1 ? 'Tap a player to move them' : '') : ''}
         ${part.html}
+        ${quick.html}
         ${inG > 1 ? '<button type="button" class="su-second tn-wide" data-a="mix">Mix up the groups</button>' : ''}
-        <p class="su-lead su-gap">Players can also join later with the code.</p>`,
-      foot: footer(pairs() ? 'Next: pairs' : 'Next: options', { why: n ? '' : 'Add at least one player' }),
+        <p class="su-lead su-gap">${solo ? 'Only you so far? Add players here, or carry on and let them join with the code.' : 'Players can also join later with the code.'}</p>`,
+      foot: footer(pairs() && !solo ? 'Next: pairs' : ahead('Next: options'), { why: !n ? 'Add at least one player to continue' : !solo && need.length ? `${need[0]} to continue` : '' }),
       on: {
-        ...part.on, friends: () => addTo(null), guest: () => addTo(null, true),
+        ...part.on, ...quick.on, friends: () => addTo(null), guest: () => addTo(null, true),
         mix: () => { if (d.moved) mixUp(); else { d.players = shuffle(d.players); regroup(); } draw(); },
         hcp: () => { const p = d.players.find(x => x.id === st.picked); ctx.askIndex(p.name, app.fmtIndex(p.hcp), h => { p.hcp = h; st.picked = null; save(); draw(); }); },
         remove: () => { const id = st.picked; d.players = d.players.filter(p => p.id !== id); if (id === d.me) d.me = null; const was = st.groups.find(g => g.players.includes(id)); if (was) { was.players = was.players.filter(p => p !== id); if (!was.players.length) { dropGroup(st.groups, was.id); renumber(); } } if (!d.moved) regroup(); st.picked = null; save(); draw(); },
         dropGroup: id => { dropGroup(st.groups, id); moved(); renumber(); save(); draw(); },
-        next: () => go(pairs() ? 4.5 : 5),
+        next: () => (pairs() && !solo ? go(4.5) : onward(5)),
       },
       wire: part.wire,
     });
@@ -460,9 +495,9 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
   function pairsPage() {
     pairing ??= pairsPart(wctx, st, () => { moved(); save(); draw(); }, { players: d.players, settings: d.settings, round: d.rounds[0] });
     page({
-      title: 'Pick the pairs', meta: `${gameName(d.settings)}, step 4 of 6`, back: () => go(4),
+      meta: gameName(d.settings), back: () => go(4),
       body: `${pairing.html()}${st.groups.length > 1 ? '<p class="su-lead su-gap">Shuffling mixes everyone, across all the groups.</p>' : ''}`,
-      foot: footer('Next: options', { why: pairing.why() }), on: { next: () => go(5) }, wire: pairing.wire,
+      foot: footer(ahead('Next: options'), { why: pairing.why() }), on: { next: () => onward(5) }, wire: pairing.wire,
     });
   }
 
@@ -471,32 +506,31 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
       d.second = !d.second; save(); draw();
       if (d.second) ctx.sheet({ title: 'Second organiser', text: 'After you publish, you get a private link to send them. Anyone with that link has the same controls as you.', buttons: [{ label: 'OK', main: true }] });
     } } }, d, draw);
-    page({ back: () => go(pairs() ? 4.5 : 4), body: part.html, foot: footer('Next: review'), segs: part.segs, on: { ...part.on, next: () => { d.settings.ld = playable(d.settings.ld); d.settings.ntp = playable(d.settings.ntp); go(6); } } });
+    page({ back: backTo(pairs() && d.players.length > 1 ? 4.5 : 4), body: part.html, foot: footer(ahead('Next: review')), segs: part.segs, on: { ...part.on, next: () => { d.settings.ld = playable(d.settings.ld); d.settings.ntp = playable(d.settings.ntp); d.back = false; go(6); } } });
   }
   const playable = holes => holes.filter(h => d.rounds.some(r => { const { offset, count } = holesOf(r); return h > offset && h <= offset + count; }));
 
   function review() {
     const s = d.settings, n = d.players.length, inG = st.groups.filter(g => g.players.length), notes = groupNotes(inG, game()), stop = notes.filter(x => x.block), warn = notes.filter(x => !x.soft), placed = new Set(inG.flatMap(g => g.players)), loose = d.players.filter(p => !placed.has(p.id));
-    const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
     const prizes = [s.ld.length ? `Longest drive on ${list(s.ld.map(String))}` : '', s.ntp.length ? `Nearest the pin on ${list(s.ntp.map(String))}` : ''].filter(Boolean);
     page({
-      back: () => go(5),
-      body: `<h2 class="tn-name">${esc(d.name)}</h2>${d.desc ? `<p class="su-lead">${esc(d.desc)}</p>` : ''}
-        <dl class="su-card tn-facts">
-          ${row('Format', `${esc(gameName(s))}, ${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}`)}
-          ${d.rounds.map((r, i) => row(`Round ${i + 1}`, `${r.course ? `${esc(r.course.name)}<br>${teeTag(ctx.app.teeOf(r.course))}<br>${holesText(r.holes)}${ctx.app.provisional(r.course) ? `<br>${ctx.app.badge}` : ''}` : 'Course to be picked'}${r.date ? `<br>${dayText(r.date)}` : ''}`)).join('')}
-          ${row('Players', `${placed.size} in ${plural(inG.length, 'group')}${inG.length > 1 ? ` (${inG.map(g => g.players.length).join(', ')})` : ''}${loose.length ? `<br>${loose.length} not in a group` : ''}`)}
-          ${d.rounds.length > 1 ? row('Handicaps', { off: 'Stay the same all through', hand: 'Changed by hand between rounds', auto: 'Changed automatically between rounds' }[s.change]) : ''}
-          ${row('Ties', s.ties === 'share' ? 'Share the place' : 'Countback')}
-          ${row('Results', s.lock === 'closed' ? 'Locked when a round is closed' : 'Locked when the tournament finishes')}
-          ${prizes.length ? row('Prizes', prizes.join('<br>')) : ''}
-        </dl>
+      back: backTo(5),
+      body: `${d.desc ? `<p class="su-lead">${esc(d.desc)}</p>` : ''}<div class="su-card">
+          ${answer('Name', esc(d.name) + (d.starts || d.ends ? `<br>${[d.starts, d.ends].filter(Boolean).map(dayText).join(' to ')}` : ''), 1)}
+          ${answer('Game', `${esc(gameName(s))}`, 2)}
+          ${d.rounds.map((r, i) => answer(`Round ${i + 1}`, roundText(ctx.app, r), `3:${i}`)).join('')}
+          ${answer('Players', `${placed.size} in ${plural(inG.length, 'group')}${inG.length > 1 ? ` (${inG.map(g => g.players.length).join(', ')})` : ''}${loose.length ? `<br>${loose.length} not in a group` : ''}`, 4)}
+          ${pairs() && d.players.length > 1 ? answer('Pairs', plural(st.paired.length, 'pair'), 4.5) : ''}
+          ${answer('Handicaps', `${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}${d.rounds.length > 1 ? `<br>${{ off: 'Stay the same all through', hand: 'Changed by hand between rounds', auto: 'Changed automatically between rounds' }[s.change]}` : ''}`, 5)}
+          ${answer('Ties and results', `${s.ties === 'share' ? 'Tied players share the place' : 'Ties go to countback'}<br>${s.lock === 'closed' ? 'Locked when a round is closed' : 'Locked when the tournament finishes'}`, 5)}
+          ${answer('Prizes', prizes.join('<br>') || 'None', 5)}
+        </div>
         ${notesHtml(warn)}${loose.length ? `<div class="su-note is-amber"><b>${plural(loose.length, 'player')} without a group</b><span>${esc(list(loose.map(p => p.name)))}. You can put them in a group after you publish.</span></div>` : ''}
         ${warn.length || loose.length ? '<button type="button" class="su-second tn-wide" data-a="groups">Change the groups</button>' : ''}
         ${d.rounds[0].course ? '<button type="button" class="su-second tn-wide" data-a="shots">See handicaps and shots by hole</button>' : ''}
         <p class="su-err" id="tw-pub"></p>`,
       foot: footer(publishing ? 'Publishing…' : 'Publish tournament', { why: stop.length ? `Group${stop.length > 1 ? 's' : ''} ${list(stop.map(x => x.id.slice(1)))} can’t be scored with an odd number` : '', note: 'You get a code and link to share' }),
-      on: { groups: () => go(4), shots: () => ctx.shots({ settings: s, round: d.rounds[0], groups: inG, players: d.players, back: draw, title: 'Handicaps, round 1' }), next: publish },
+      on: { edit: jump, groups: () => jump('4'), shots: () => ctx.shots({ settings: s, round: d.rounds[0], groups: inG, players: d.players, back: draw, title: 'Handicaps, round 1' }), next: publish },
     });
   }
   async function publish(_, btn) {
@@ -516,6 +550,8 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
   function draw() {
     if (d.step > 2 && !game()) d.step = 2;
     if (d.step > 3 && !d.rounds[0].course) d.step = 3;
+    // The game or the players were changed from the review, so the pairs are no longer all made
+    if (d.step > 4.5 && pairs() && whyNot(st.groups.filter(g => g.players.length).map(g => sectionOf(g.id, g.players, st.paired)), String)) { d.back = d.step === 6; d.step = 4.5; }
     ({ 1: details, 2: format, 3: courses, 4: players, 4.5: pairsPage, 5: options, 6: review }[d.step] ?? details)();
   }
   draw();

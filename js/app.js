@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261229b';
+window.APP_BUILD = '20261229c';
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
 // If the scorer hasn't chosen their tee yet, open their card first and run `fn` after Confirm/Cancel
@@ -51,12 +51,12 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261229b';
+} from '../provider.js?v=20261229c';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261229b';
-import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261229b';
-import { courseList } from './course-list.js?v=20261229b';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261229b';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261229c';
+import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261229c';
+import { courseList } from './course-list.js?v=20261229c';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261229c';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -73,16 +73,16 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261229b';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261229b';
-import { packRound, slimState } from './round-link.js?v=20261229b';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261229b';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261229b';
-import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261229b';
-import { scanQr, leaderboardCode } from './scan.js?v=20261229b';
-import { createUpdater } from './update.js?v=20261229b';
-import { createInstall } from './install.js?v=20261229b';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261229b';
+} from '../scoring.js?v=20261229c';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261229c';
+import { packRound, slimState } from './round-link.js?v=20261229c';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20261229c';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261229c';
+import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261229c';
+import { scanQr, leaderboardCode } from './scan.js?v=20261229c';
+import { createUpdater } from './update.js?v=20261229c';
+import { createInstall } from './install.js?v=20261229c';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261229c';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -91,12 +91,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261229b';
+} from './cloud.js?v=20261229c';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261229b';
+} from './cloud-backup.js?v=20261229c';
 
 
 // ================================================================
@@ -3970,6 +3970,7 @@ async function showHome() {
   showScreen('screen-home');
   renderLogos();
   setActiveBottomNav('nav-play');
+  _paintLastCount(); _seedRecents();
   // Signal that the app is ready (used by the ?join= URL handler)
   window.dispatchEvent(new Event('lb-app-ready'));
 
@@ -4390,7 +4391,8 @@ function _openCoursePick(wrap) {
   none.onclick = () => choose('');
   courseList(document.getElementById('course-pick-list'), {
     courses: () => allCourses, pick: c => choose(c.id),
-    row: (c, name) => courseRow(c, name, currentProfile?.home_course_id, _isProv(c) ? badgeHtml : ''),
+    row: (c, _, miles) => courseRow(c, miles, _isProv(c) ? badgeHtml : ''),
+    pins: () => ({ home: currentProfile?.home_course_id, recent: _recents().courses }),
   });
   modal.classList.add('open');
 }
@@ -4505,6 +4507,34 @@ function _lastTee(course) {
   try { name = localStorage.getItem(`lb-last-tee-${course?.id}`); } catch {}
   return Math.max(0, (course?.tees ?? []).findIndex(t => t.name === name));
 }
+// What was played lately, latest first: { courses: [ids], games: [ids], size }. Put above the lists in setup.
+const RECENTS = 'lb-recents';
+function _recents() {
+  try { const r = JSON.parse(localStorage.getItem(RECENTS)); return { courses: r?.courses ?? [], games: r?.games ?? [], size: r?.size ?? null }; } catch { return { courses: [], games: [], size: null }; }
+}
+function _played({ course = null, game = null, size = null }) {
+  const r = _recents(), first = (a, x) => (x ? [x, ...a.filter(y => y !== x)].slice(0, 6) : a);
+  try { localStorage.setItem(RECENTS, JSON.stringify({ courses: first(r.courses, course), games: first(r.games, game), size: size ?? r.size })); } catch {}
+}
+// The first time, from the rounds already in History
+async function _seedRecents() {
+  try {
+    if (localStorage.getItem(RECENTS) || !currentUser) return;
+    const rounds = (await roundsLoadHistory(currentUser.id)).slice(0, 12).reverse();
+    if (localStorage.getItem(RECENTS)) return;   // a round started meanwhile
+    rounds.forEach(r => { const gs = r.game_state; _played({ course: allCourses.find(c => c.name === r.course_name)?.id, game: gs && gameOfRound(gs)?.id, size: gs && !gs.tourn && gs.names?.length <= 4 ? gs.names?.length : null }); });
+    _paintLastCount();
+  } catch (e) { console.warn('[setup] no recent rounds', e); }
+}
+function _paintLastCount() {
+  const n = _recents().size;
+  document.querySelectorAll('.home-count').forEach(b => {
+    const on = Number(b.dataset.count) === n;
+    b.classList.toggle('is-last', on);
+    b.querySelector('em')?.remove();
+    if (on) b.insertAdjacentHTML('beforeend', '<em>Last time</em>');
+  });
+}
 // Keep a guest for next time. The round doesn't wait for this.
 async function _keepGuest(name, hcp) {
   if (allFriends.some(f => f.name?.trim().toLowerCase() === name.toLowerCase())) return;
@@ -4530,7 +4560,10 @@ const setupFlow = createSetup({
   save:  screen => { saveSetupState(screen); saveSetupDraft(); },
   clear: () => { clearSetupState(); clearSetupDraft(); },
   draft: readSetupDraft,
-  lastTee: _lastTee, saveGuest: _keepGuest,
+  lastTee: _lastTee, saveGuest: _keepGuest, recents: _recents,
+  codeOk: text => !!normaliseInviteCode(text),
+  useCode: (text, statusEl, onAdded) => { _onFriendAdded = onAdded; return openInviteConfirm(normaliseInviteCode(text), { statusEl }); },
+  scanFriend: (statusEl, onAdded) => { _onFriendAdded = onAdded; openScanner('friend', { statusEl }); },
   inviteFriend: onAdded => { _onFriendAdded = onAdded; openFriendInviteModal(); },
   addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
   start: plan => teeOff(plan),
@@ -4544,7 +4577,7 @@ const tourneyFlow = createTournaments({
   courses: () => allCourses, friends: () => allFriends,
   me: () => (currentProfile && _myDisplayName() ? { name: _myDisplayName(), hcp: Number(currentProfile.hcp) || 0 } : null),
   homeCourse: () => allCourses.find(c => c.id === currentProfile?.home_course_id) ?? null,
-  lastTee: _lastTee, saveGuest: _keepGuest,
+  lastTee: _lastTee, saveGuest: _keepGuest, recents: _recents,
   fmtIndex: _hcpcFmtIndex, parseIndex: _hcpcParseIndex, nameMatches: _friendNameMatches,
   addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
   provisional: c => _isProv(c), badge: badgeHtml, checkFirst: _checkFirst, requestCourse: () => openCourseRequest(), courseList,
@@ -8196,7 +8229,7 @@ async function teeOff(plan = null) {
   }
 
   // Remember last used tee for this course
-  if (!plan?.tournament) { try { localStorage.setItem(`lb-last-tee-${setup.courseId}`, tee.name); } catch {} }
+  if (!plan?.tournament) { try { localStorage.setItem(`lb-last-tee-${setup.courseId}`, tee.name); } catch {} _played({ course: setup.courseId, game: setup.flow?.game, size: setup.flow?.size }); }
 
   // Use gameHandicap (set by HCP picker) if available, then Course HCP, then Index
   const hcpArr = setup.players.map(p =>
@@ -9503,7 +9536,8 @@ function renderScoreHeader() {
     const st = _standing(gs);
     title = st.title; sub = st.sub;
   }
-  const overall = tourneyFlow.forRound(gs);
+  const overall = tourneyFlow.forRound(gs), ahead = _pairColours(gs) && title ? _standing(gs).side : null;
+  ['a', 'b'].forEach((k, i) => el.classList.toggle(`is-${k}`, !overall && ahead === i));
   el.classList.toggle('is-tourn', !!overall);
   ['blue', 'red'].forEach(k => el.classList.toggle(`is-${k}`, overall?.side === k));
   document.getElementById('screen-game').classList.toggle('is-cup', !!gs.tourn?.cup);
@@ -9516,6 +9550,8 @@ function renderScoreHeader() {
   el.innerHTML = title ? `<b>${_esc(title)}</b><small>${_esc(sub)}</small>` : '';
   el.style.display = title ? '' : 'none';
 }
+// Two pairs, each with its own colour. A Ryder Cup match has the teams' colours instead.
+const _pairColours = gs => !gs.tourn?.cup && isPairsGame(gameOfRound(gs)) && gs.names?.length === 4;
 
 // ----------------------------------------------------------------
 // HOLE PANEL
@@ -9784,6 +9820,8 @@ function renderHolePanel() {
   if (gameState.tourn?.cup) {   // Blue's card first, then Red's
     const cards = [...inputsEl.children].filter(el => el.querySelector('.gi-name'));
     cards.forEach((el, i) => el.classList.add(i < cards.length / 2 ? 'is-side-blue' : 'is-side-red'));
+  } else if (_pairColours(gameState)) {   // the colours the pairs were given in setup
+    inputsEl.querySelectorAll('.pair-card[data-side], .gi-team[data-pair]').forEach(el => el.classList.add(el.dataset.side === '0' || el.dataset.pair === 'A' ? 'is-side-a' : 'is-side-b'));
   }
   if (!roomy && !_wolfChoosing()) {
     const hint = document.createElement('div');
@@ -17705,7 +17743,7 @@ function _syncCourses({ force = false } = {}) {
 function _followCourses(done) {
   for (const [from, to] of Object.entries(done.moved)) {
     if (currentProfile?.home_course_id === from) currentProfile = { ...currentProfile, home_course_id: to };
-    try { const t = localStorage.getItem('lb-last-tee-' + from); if (t) localStorage.setItem('lb-last-tee-' + to, t); localStorage.removeItem('lb-last-tee-' + from); } catch {}
+    try { const t = localStorage.getItem('lb-last-tee-' + from); if (t) localStorage.setItem('lb-last-tee-' + to, t); localStorage.removeItem('lb-last-tee-' + from); const old = localStorage.getItem(RECENTS); if (old?.includes(`"${from}"`)) localStorage.setItem(RECENTS, old.replaceAll(`"${from}"`, `"${to}"`)); } catch {}
   }
   const calcTee = _hcpc.courseId in done.was ? done.was[_hcpc.courseId][_hcpc.teeIdx] : null;
   if (calcTee) {
@@ -18074,7 +18112,7 @@ window.addEventListener('pagehide', () => {
 // UPDATES — js/update.js finds, fetches and applies a new build. This part
 // says when the app can be left, and puts the same page back afterwards.
 // ================================================================
-const APP_BUILD = '20261229b';
+const APP_BUILD = '20261229c';
 const RETURN_KEY = 'lb-update-return';
 let _booted = false;        // sign-in has finished, so there is a page to come back to
 let _holeTouched = false;   // something on the hole's scoring panel has been tapped

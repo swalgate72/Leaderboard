@@ -121,6 +121,7 @@ const HOLD = 160, SLOP = 8, HOP = 230, SMASH = 480;
  * o.player(id)     { name, sub }: the full name, and the line under it
  * o.stats(secs)    → (pair, section) => { badge, subs: [for each player] }: handicaps once paired
  * o.pairName(i, section), o.first(id) the short name, o.sheet the pop-up
+ * o.tone(i)        the class that colours a pair, when each has its own colour
  * o.ordered        pairs are in order of play. o.must() ids who should not sit out. o.colour 'blue' | 'red'
  * o.full           what to say when there is no room for another pair
  * The same buttons are used all the way through, so everyone can be followed as they move.
@@ -134,6 +135,8 @@ export function createPairer(o) {
   let manual = false, picked = null, busy = false, mixing = null, drag = null, swallow = false, note = '', glide = 0;
 
   const secs = () => mixing ?? o.get();
+  // Once there is a pair, anyone can be dragged, however the pairs were made
+  const canDrag = () => !busy && (manual || o.get().some(s => !s.locked && s.pairs.length));
   const tile = id => {
     if (!tiles.has(id)) tiles.set(id, Object.assign(document.createElement('button'), { type: 'button', className: 'pk-tile' }));
     const el = tiles.get(id); el.dataset.id = id; return el;
@@ -144,14 +147,17 @@ export function createPairer(o) {
     const all = secs(), paired = all.some(s => s.pairs.length), left = unpaired(all).length;
     hint.textContent = text ?? (note || (picked != null ? (pairOf(all, picked) ? `Tap who should take ${o.first(picked)}’s place.` : `${o.first(picked)} picked. Tap who to pair with.`)
       : manual && left ? 'Press and hold a player, slide onto another to pair them.'
-      : paired && !busy ? `Tap a pair to split it${o.ordered ? ', move it' : ''} or swap a player.${manual ? ' Or drag someone onto another player.' : ''}` : busy ? '' : 'Pair everyone by chance, or put them together yourself.'));
+      : paired && !busy ? `Tap a pair to split it${o.ordered ? ', move it' : ''} or swap a player, or drag someone onto the player they should swap with.` : busy ? '' : 'Pair everyone by chance, or put them together yourself.'));
   }
 
   function render() {
     const all = secs(), stats = o.stats(all), keep = new Set();
     pills.clear();
-    root.classList.toggle('is-manual', manual);
-    acts[1].setAttribute('aria-pressed', manual);
+    const done = all.some(s => s.pairs.length) && !unpaired(all).length && !busy;
+    root.classList.toggle('is-manual', canDrag());
+    root.classList.toggle('is-done', done);
+    acts[0].textContent = done ? 'Shuffle again' : 'Shuffle and pair automatically';
+    acts[1].setAttribute('aria-pressed', manual && !done);
     acts.forEach(b => { b.disabled = busy; });
     list.replaceChildren(...all.map(s => {
       const box = Object.assign(document.createElement('section'), { className: `pk-sec${s.locked ? ' is-locked' : ''}${s.title ? ' has-title' : ''}` });
@@ -166,7 +172,7 @@ export function createPairer(o) {
         return el;
       };
       s.pairs.forEach((p, i) => {
-        const x = stats(p, s) ?? {}, pill = Object.assign(document.createElement('div'), { className: 'pk-pill' });
+        const x = stats(p, s) ?? {}, pill = Object.assign(document.createElement('div'), { className: `pk-pill${o.tone?.(i) ?? ''}` });
         pill.setAttribute('role', 'group'); pill.setAttribute('aria-label', o.pairName(i, s));
         pill.innerHTML = `<div class="pk-top"><b>${esc(o.pairName(i, s))}</b>${x.badge ? `<em>${esc(x.badge)}</em>` : ''}</div><div class="pk-two"><i class="pk-bg"></i></div>`;
         pill.lastElementChild.append(dress(p[0], x.subs?.[0], 'left'), dress(p[1], x.subs?.[1], 'right'));
@@ -278,10 +284,10 @@ export function createPairer(o) {
     o.sheet({
       title: pair.map(x => o.player(x).name).join(' & '),
       buttons: [
-        { label: 'Split this pair', main: true, run: () => change(split(o.get(), id)) },
         ...(others ? pair.map(x => ({ label: `Swap ${o.first(x)} for someone else`, run: () => { picked = x; render(); } })) : []),
         ...(o.ordered && at > 0 ? [{ label: 'Play earlier', run: () => change(shift(o.get(), id, -1)) }] : []),
         ...(o.ordered && at < sec.pairs.length - 1 ? [{ label: 'Play later', run: () => change(shift(o.get(), id, 1)) }] : []),
+        { label: 'Split this pair', danger: true, run: () => change(split(o.get(), id)) },
         { label: 'Cancel', quiet: true },
       ],
     });
@@ -303,7 +309,7 @@ export function createPairer(o) {
   root.addEventListener('pointerdown', e => {
     cancelAnimationFrame(glide); swallow = false;
     const el = e.target.closest('.pk-tile');
-    if (!el || !manual || busy || drag || el.disabled || e.button) return;
+    if (!el || !canDrag() || busy || drag || el.disabled || e.button) return;
     const box = scroller();
     drag = { id: el.dataset.id, el, pid: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, box, top: box?.scrollTop ?? 0, long: e.pointerType === 'touch' && box && box.scrollHeight > box.clientHeight + 4, over: null, speed: 0, at: e.timeStamp };
     drag.timer = setTimeout(lift, HOLD);
