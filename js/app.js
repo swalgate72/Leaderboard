@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261229c';
+window.APP_BUILD = '20261229d';
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
 // If the scorer hasn't chosen their tee yet, open their card first and run `fn` after Confirm/Cancel
@@ -51,12 +51,12 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261229c';
+} from '../provider.js?v=20261229d';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261229c';
-import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261229c';
-import { courseList } from './course-list.js?v=20261229c';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261229c';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261229d';
+import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261229d';
+import { courseList } from './course-list.js?v=20261229d';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261229d';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -73,16 +73,16 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261229c';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261229c';
-import { packRound, slimState } from './round-link.js?v=20261229c';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20261229c';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261229c';
-import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261229c';
-import { scanQr, leaderboardCode } from './scan.js?v=20261229c';
-import { createUpdater } from './update.js?v=20261229c';
-import { createInstall } from './install.js?v=20261229c';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261229c';
+} from '../scoring.js?v=20261229d';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261229d';
+import { packRound, slimState } from './round-link.js?v=20261229d';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20261229d';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261229d';
+import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261229d';
+import { scanQr, leaderboardCode } from './scan.js?v=20261229d';
+import { createUpdater } from './update.js?v=20261229d';
+import { createInstall } from './install.js?v=20261229d';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261229d';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -91,12 +91,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261229c';
+} from './cloud.js?v=20261229d';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261229c';
+} from './cloud-backup.js?v=20261229d';
 
 
 // ================================================================
@@ -4516,13 +4516,18 @@ function _played({ course = null, game = null, size = null }) {
   const r = _recents(), first = (a, x) => (x ? [x, ...a.filter(y => y !== x)].slice(0, 6) : a);
   try { localStorage.setItem(RECENTS, JSON.stringify({ courses: first(r.courses, course), games: first(r.games, game), size: size ?? r.size })); } catch {}
 }
-// The first time, from the rounds already in History
+// Filled in from the rounds in History: games and the number of players only the first time
 async function _seedRecents() {
   try {
-    if (localStorage.getItem(RECENTS) || !currentUser) return;
-    const rounds = (await roundsLoadHistory(currentUser.id)).slice(0, 12).reverse();
-    if (localStorage.getItem(RECENTS)) return;   // a round started meanwhile
-    rounds.forEach(r => { const gs = r.game_state; _played({ course: allCourses.find(c => c.name === r.course_name)?.id, game: gs && gameOfRound(gs)?.id, size: gs && !gs.tourn && gs.names?.length <= 4 ? gs.names?.length : null }); });
+    if (!currentUser) return;
+    const first = !localStorage.getItem(RECENTS), rounds = (await roundsLoadHistory(currentUser.id)).slice(0, 40);
+    // Courses in History that are not in the list yet go after the ones that are, so rounds joined on a code or restored count too
+    const plain = n => String(n ?? '').toLowerCase().replace(/\b(golf|club|course|the)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const idOf = r => { const n = r.course_name ?? r.game_state?.courseName; return n ? (allCourses.find(c => c.name === n) ?? allCourses.find(c => plain(c.name) === plain(n)))?.id : null; };
+    const was = _recents(), courses = [...new Set([...was.courses.filter(id => allCourses.some(c => c.id === id)), ...rounds.map(idOf).filter(Boolean)])].slice(0, 6);
+    if (allCourses.length && courses.join() !== was.courses.join()) localStorage.setItem(RECENTS, JSON.stringify({ ...was, courses }));
+    if (!first || was.games.length) return;
+    rounds.slice(0, 12).reverse().forEach(r => { const gs = r.game_state; _played({ game: gs && gameOfRound(gs)?.id, size: gs && !gs.tourn && gs.names?.length <= 4 ? gs.names?.length : null }); });
     _paintLastCount();
   } catch (e) { console.warn('[setup] no recent rounds', e); }
 }
@@ -8229,7 +8234,8 @@ async function teeOff(plan = null) {
   }
 
   // Remember last used tee for this course
-  if (!plan?.tournament) { try { localStorage.setItem(`lb-last-tee-${setup.courseId}`, tee.name); } catch {} _played({ course: setup.courseId, game: setup.flow?.game, size: setup.flow?.size }); }
+  if (!plan?.tournament) { try { localStorage.setItem(`lb-last-tee-${setup.courseId}`, tee.name); } catch {} }
+  _played(plan?.tournament ? { course: allCourses.find(c => c.id === course.id || (course.sharedId && c.sharedId === course.sharedId))?.id } : { course: setup.courseId, game: setup.flow?.game, size: setup.flow?.size });
 
   // Use gameHandicap (set by HCP picker) if available, then Course HCP, then Index
   const hcpArr = setup.players.map(p =>
@@ -8841,7 +8847,7 @@ function _standing(gs) {
     const unit   = stroke ? 'shot' : 'pt';
     if (a === b) return { title: played ? `Level on ${a}${stroke ? ' net' : a === 1 ? ' pt' : ' pts'}` : 'All level', sub: thru };
     const side = (stroke ? a < b : a > b) ? 0 : 1;
-    return { title: `${_sideName(gs, side)} ${done ? 'won' : 'lead'} by ${_pl(Math.abs(a - b), unit)}`, sub: thru, side };
+    return { title: `${_sideName(gs, side)} ${done ? 'won' : 'lead'} by ${_pl(Math.abs(a - b), unit)}`, sub: `${stroke ? 'Net ' : ''}${side ? b : a} to ${side ? a : b}${stroke ? '' : ' on points'}. ${thru}`, side };
   }
   if (isBestTwoTeam(gs))      return { title: `Team total ${_pl(gs.groupTotal ?? 0, 'pt')}`, sub: `${thru}, ${gs.names.length > 2 ? 'best 2' : 'both'} scores count` };
   if (_isTeamScramble(gs)) {
@@ -9428,7 +9434,9 @@ function _refreshHoleSummary() {
         const card = document.querySelector(`.pair-card[data-side="${side}"]`);
         if (!card) return;
         card.classList.toggle('is-winning', side === 0 ? e.result > 0 : e.result < 0);
-        card.querySelector('.pair-total').textContent = `${useNet ? `Net ${tot[side]}` : _pl(tot[side], 'pt')} this hole`;
+        const now = useNet ? `Net ${tot[side]}` : _pl(tot[side], 'pt'), sum = totals && (totals === 'stroke' ? gameState.teamNets : gameState.teamPts)?.[side];
+        // On totals, the big figure is the one the banner is worked out from, and this hole's score is under it
+        card.querySelector('.pair-total').innerHTML = !totals ? `${now} this hole` : `Total ${totals === 'stroke' ? `${sum ?? 0} net` : _pl(sum ?? 0, 'pt')}<small>${now} this hole</small>`;
         [side * 2, side * 2 + 1].forEach(pi => {
           const c = card.querySelector(`[data-counts="${pi}"]`);
           if (c) c.hidden = fmt !== 'betterball' || counting[side] !== pi;
@@ -18112,7 +18120,7 @@ window.addEventListener('pagehide', () => {
 // UPDATES — js/update.js finds, fetches and applies a new build. This part
 // says when the app can be left, and puts the same page back afterwards.
 // ================================================================
-const APP_BUILD = '20261229c';
+const APP_BUILD = '20261229d';
 const RETURN_KEY = 'lb-update-return';
 let _booted = false;        // sign-in has finished, so there is a page to come back to
 let _holeTouched = false;   // something on the hole's scoring panel has been tapped

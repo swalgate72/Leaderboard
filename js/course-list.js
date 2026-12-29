@@ -5,7 +5,7 @@
 // phone. It is never sent anywhere and never saved. Only the chosen sort is remembered.
 // ================================================================
 
-import { coordsOf, MINE } from './course-sync.js?v=20261229c';
+import { coordsOf, MINE } from './course-sync.js?v=20261229d';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -69,7 +69,7 @@ export function pinned(courses, { home = null, recent = [], here = null } = {}) 
   const by = id => courses.find(c => c.id === id), row = course => { const at = here && whereIs(course, courses); return { course, miles: at ? milesBetween(here, at) : null }; };
   const mine = by(home), played = recent.filter(id => id !== home).map(by).filter(Boolean).slice(0, 3), up = new Set([mine, ...played]);
   const near = here ? orderCourses(courses, here).filter(r => r.miles != null && r.miles <= 30 && !up.has(r.course)).slice(0, 3) : [];
-  return [{ title: 'Home course', rows: mine ? [row(mine)] : [] }, { title: 'Recent', rows: played.map(row) }, { title: 'Near you', rows: near }].filter(s => s.rows.length);
+  return [{ title: 'Home course', note: mine && recent[0] === home ? 'Played last' : '', rows: mine ? [row(mine)] : [] }, { title: 'Recent', rows: played.map(row) }, { title: 'Near you', rows: near }].filter(s => s.rows.length);
 }
 
 /** A course's name for a row, with how far it is when that is known. */
@@ -151,8 +151,8 @@ export function courseList(el, { courses, row, pick, wire, q = '', onQ, pins, se
     el.querySelectorAll('[data-cl]').forEach(b => { b.classList.toggle('active', b.dataset.cl === on); b.setAttribute('aria-pressed', String(b.dataset.cl === on)); });
     note.innerHTML = NOTES[state] ?? '';
     const rows = orderCourses(courses(), near ? here : null).filter(r => !search || matches(r.course, q)), html = some => `<div class="${card}">${some.map(r => row(r.course, nameHtml(r.course, r.miles), r.miles)).join('')}</div>`;
-    const top = pins && !near && !q.trim() ? pinned(courses(), { ...pins(), here }) : [];
-    list.innerHTML = rows.length ? `${top.map(s => `<div class="su-label"><span>${s.title}</span></div>${html(s.rows)}`).join('')}${top.length ? '<div class="su-label"><span>All courses</span></div>' : ''}${html(here && !near ? rows.map(r => { const at = whereIs(r.course, courses()); return { ...r, miles: at ? milesBetween(here, at) : null }; }) : rows)}` : none && `<p class="cl-none">${none}</p>`;
+    const top = pins && !near && !q.trim() ? pinned(courses(), { ...pins(), here }) : [], up = new Set(top.flatMap(s => s.rows.map(r => r.course))), rest = rows.filter(r => !up.has(r.course));
+    list.innerHTML = rows.length ? `${top.map(s => `<div class="su-label"><span>${s.title}</span>${s.note ? `<span>${s.note}</span>` : ''}</div>${html(s.rows)}`).join('')}${top.length && rest.length ? '<div class="su-label"><span>All other courses</span></div>' : ''}${!rest.length ? '' : html(here && !near ? rest.map(r => { const at = whereIs(r.course, courses()); return { ...r, miles: at ? milesBetween(here, at) : null }; }) : rest)}` : none && `<p class="cl-none">${none}</p>`;
     wire?.(list);
   }
   el.onclick = e => {

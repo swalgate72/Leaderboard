@@ -9,19 +9,19 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261229c';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261229c';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261229c';
-import { teeTag } from './tee-pill.js?v=20261229c';
-import { boardHtml, signed } from './board.js?v=20261229c';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261229d';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261229d';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261229d';
+import { teeTag } from './tee-pill.js?v=20261229d';
+import { boardHtml, signed } from './board.js?v=20261229d';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261229c';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261229c';
-import { createCup } from './ryder.js?v=20261229c';
-import { RYDER_RULES } from './ryder-setup.js?v=20261229c';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261229c';
+} from './standings.js?v=20261229d';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261229d';
+import { createCup } from './ryder.js?v=20261229d';
+import { RYDER_RULES } from './ryder-setup.js?v=20261229d';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261229d';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';

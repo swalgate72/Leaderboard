@@ -4,12 +4,12 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES } from './formats.js?v=20261229c';
-import { openRules } from './setup.js?v=20261229c';
-import { esc, plural, list, avatar, answer, num, gate, personRow, shuffleMotion } from './setup-ui.js?v=20261229c';
-import { holesOf } from './standings.js?v=20261229c';
-import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261229c';
-import { label, seg, footer, newId, firstNames, roundsPart, addPage, quickAdd, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20261229c';
+import { ALLOWANCES } from './formats.js?v=20261229d';
+import { openRules } from './setup.js?v=20261229d';
+import { esc, plural, list, avatar, answer, num, gate, personRow, shuffleMotion } from './setup-ui.js?v=20261229d';
+import { holesOf } from './standings.js?v=20261229d';
+import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261229d';
+import { label, seg, footer, newId, firstNames, roundsPart, addPage, quickAdd, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20261229d';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -91,7 +91,7 @@ export function renameTeam(ctx, cup, k, done) {
 }
 
 /** Putting everyone in teams at once: as level as can be, or by chance. The chips shuffle first, as in Pick the pairs. */
-export function dealTeams(cup, players, redraw) {
+export function dealTeams(cup, players, redraw, say = () => {}) {
   const both = TEAMS.every(k => cup.teams[k].players.length);
   let busy = false;
   const deal = async make => {
@@ -109,7 +109,10 @@ export function dealTeams(cup, players, redraw) {
   return {
     html: `<div class="su-two cup-deal"><button type="button" class="su-pill${both ? '' : ' is-dark'}" data-a="balance">${both ? 'Balance again' : 'Balance teams'}</button><button type="button" class="su-pill" data-a="draw">${both ? 'Draw again' : 'Random draw'}</button></div>`,
     on: {
-      balance: () => deal(() => balance(players)),
+      balance: () => {
+        const to = balance(players, { blue: cup.teams.blue.players, red: cup.teams.red.players });
+        if (to.same) say(`Already evenly matched${to.gap >= 0.05 ? `. ${to.gap.toFixed(1)} apart is as close as it gets` : ''}.`); else deal(() => to);
+      },
       draw: () => deal(() => { const ids = shuffle(players.map(p => p.id)), n = Math.ceil(ids.length / 2); return { blue: ids.slice(0, n), red: ids.slice(n) }; }),
     },
   };
@@ -227,7 +230,7 @@ export function startCupWizard(ctx, { draft }) {
     });
   }
   function teams() {
-    const part = teamsPart(ctx, st, redraw, { cup: d.cup, players: d.players }), deal = dealTeams(d.cup, d.players, () => { st.picked = null; redraw(); }), n = k => d.cup.teams[k].players.length;
+    const part = teamsPart(ctx, st, redraw, { cup: d.cup, players: d.players }), deal = dealTeams(d.cup, d.players, () => { st.picked = null; redraw(); }, app.toast), n = k => d.cup.teams[k].players.length;
     page({
       back: backTo(3),
       body: `${st.picked ? '' : '<p class="su-lead">Let the app do it, or tap a player and then a team. Teams can be different sizes.</p>'}${deal.html}${part.html}

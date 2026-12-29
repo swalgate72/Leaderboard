@@ -8,16 +8,16 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261229c';
-import { teeTag } from './tee-pill.js?v=20261229c';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261229c';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261229d';
+import { teeTag } from './tee-pill.js?v=20261229d';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261229d';
 import {
   TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, sitting, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
-} from './cup.js?v=20261229c';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261229c';
-import { createPairer, sectionOf, whyNot } from './pairs.js?v=20261229c';
-import { dragOrder } from './setup-ui.js?v=20261229c';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, RYDER_RULES } from './ryder-setup.js?v=20261229c';
+} from './cup.js?v=20261229d';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261229d';
+import { createPairer, sectionOf, whyNot } from './pairs.js?v=20261229d';
+import { dragOrder } from './setup-ui.js?v=20261229d';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, RYDER_RULES } from './ryder-setup.js?v=20261229d';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg } = T;

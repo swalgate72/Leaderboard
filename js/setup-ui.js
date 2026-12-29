@@ -11,7 +11,7 @@
 //  - What changes is seen to change: num() for figures, data-flip for things that move.
 // ================================================================
 
-import { TABS } from './formats.js?v=20261229c';
+import { TABS } from './formats.js?v=20261229d';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -53,11 +53,13 @@ const ICONS = {
   stroke:     line('<path d="M6 5v14M10 5v14M14 5v14M18 5v14M3 16L21 8"/>'),
   skins:      line('<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.500v5.500c0 1.7 3.1 3 7 3s7-1.3 7-3V6.500M5 12v5.500c0 1.7 3.1 3 7 3s7-1.3 7-3V12"/>'),
   itc:        line('<path d="M7 3v10h10M7 13v8M17 13v8M7 17h10"/>'),
-  betterball: line('<circle cx="8.5" cy="12" r="5"/><path d="M15 7.300a5 5 0 1 1 0 9.4"/><path d="M6.5 12l1.5 1.5 2.5-3"/>'),
+  betterball: line('<circle cx="10" cy="10" r="6.5"/><path d="M7 10.200l2.2 2.2L13.200 8"/><circle cx="18.5" cy="18.5" r="2.5" stroke-dasharray="2 1.900"/>'),
   daytona:    line('<path d="M10 5H5v6c3.5-1.5 6 0 6 3.500S8 20 4.5 18.500M19 5c-3 1.5-5 5-5 9.500a3 3 0 1 0 3-3c-1.5 0-2.5.8-3 2"/>'),
   shamble:    line('<path d="M3 18C6 8 12 6 15 10"/><circle cx="17" cy="13" r="2.5"/><path d="M19 19h2M13 19h2"/>'),
-  csm:        line('<circle cx="6.5" cy="12" r="3.5"/><circle cx="17.5" cy="12" r="3.5" /><path d="M12 9.500v5M10.5 12h3" stroke-width="1.8"/>'),
+  csm:        line('<path d="M18 7.500V4H6l7 8-7 8h12v-3.5"/>'),
   scramble:   line('<path d="M4 4l5.5 5.500M20 4l-5.5 5.500M4 20l5.5-5.500M20 20l-5.5-5.5"/><circle cx="12" cy="12" r="1.8"/>'),
+  shamble2:   line('<path d="M3 13C5.5 5 11 4 14 7.500"/><circle cx="8" cy="18" r="2.5"/><circle cx="17.5" cy="13.5" r="2.5"/>'),
+  scramble2:  line('<path d="M3 12h5M5.5 9.500L8 12l-2.5 2.5M21 12h-5M18.5 9.500L16 12l2.5 2.5"/><circle cx="12" cy="12" r="1.8"/><path d="M12 3v3.500M12 17.500V21"/>'),
   foursomes:  line('<path d="M5 9h13l-3.5-4M19 15H6l3.5 4"/>'),
   greensomes: line('<path d="M5 20C5 12 12 14 12 7M19 20c0-8-7-6-7-13M9 6.500L12 3l3 3.5"/>'),
   best2:      line('<path d="M4 20v-9h4v9M10 20V5h4v15"/><path d="M16 20v-5h4v5" stroke-dasharray="2 2.5"/>'),

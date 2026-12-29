@@ -10,16 +10,16 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261229c';
-import { teePill, teeTag, teePicker, teeDots, teeBand } from './tee-pill.js?v=20261229c';
-import { createPairer, sectionOf, membersOf, unpaired, whyNot } from './pairs.js?v=20261229c';
-import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261229c';
+} from './formats.js?v=20261229d';
+import { teePill, teeTag, teePicker, teeDots, teeBand } from './tee-pill.js?v=20261229d';
+import { createPairer, sectionOf, membersOf, unpaired, whyNot } from './pairs.js?v=20261229d';
+import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261229d';
 
 import {
   esc, plural, list, initials, chevron, PAIR_NAMES, pairTone, stepBar, stepText, label, seg, footer, gate, avatar, personRow, answer, num, gameList, ticked, shotStrip,
   beforeDraw, redrawn, carry, teeOffCheer, dragOrder,
-} from './setup-ui.js?v=20261229c';
-import { townOf, milesText } from './course-list.js?v=20261229c';
+} from './setup-ui.js?v=20261229d';
+import { townOf, milesText } from './course-list.js?v=20261229d';
 
 export { esc, plural, list, initials, chevron };
 const WORDS = ['no', 'one', 'two', 'three', 'four'];
@@ -662,10 +662,12 @@ export function createSetup(app) {
   const warning = w => `<div class="su-note is-amber"><b>Check this course</b><span>${esc(w.text)}</span></div>`;
   const longDate = iso => new Date(`${iso}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   function pickTee(i) {
-    const p = setup.players[i], c = course();
+    const p = setup.players[i], c = course(), { offset, count } = app.holeRange(setup.holes), over = a => (a ?? []).slice(offset, offset + count).reduce((x, y) => x + (Number(y) || 0), 0);
+    // As on the course page: the length and par of the holes being played
+    const teeLine = t => { const y = over(t.yards), par = over(t.par); return [y ? `${y.toLocaleString('en-GB')} yards` : '', par ? `par ${par}` : ''].filter(Boolean).join(', ').replace(/^p/, 'P'); };
     sheet({
       title: `Tees for ${first(i)}`,
-      html: `<div class="su-card">${c.tees.map((t, k) => `<button type="button" class="su-row" data-k="${k}" aria-pressed="${teeOf(p) === k}"><span class="su-id"><b>${teeTag(t, { on: teeOf(p) === k, tees: c.tees })}</b><small>Course handicap ${whole(app.exactHandicap(p, k))}</small></span>${teeOf(p) === k ? '<em>Chosen</em>' : ''}</button>`).join('')}</div>`,
+      html: `<div class="su-card">${c.tees.map((t, k) => `<button type="button" class="su-row" data-k="${k}" aria-pressed="${teeOf(p) === k}"><span class="su-id"><b>${teeTag(t, { on: teeOf(p) === k, tees: c.tees })}</b><small>${teeLine(t) ? `${teeLine(t)}<br>` : ''}Course handicap ${whole(app.exactHandicap(p, k))}</small></span>${teeOf(p) === k ? '<em>Chosen</em>' : ''}</button>`).join('')}</div>`,
       buttons: [{ label: 'Cancel', quiet: true }],
       wire: el => on(el, '[data-k]', b => {
         const k = Number(b.dataset.k);
