@@ -32,7 +32,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261229a';
+const CACHE_NAME = 'leaderboard-v20261229b';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -70,33 +70,34 @@ const ESSENTIAL_URLS = [
   '/',
   '/index.html',
   '/privacy.html',
-  '/styles.css?v=20261229a',
+  '/styles.css?v=20261229b',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261229a',
-  '/js/board.js?v=20261229a',
-  '/js/round-link.js?v=20261229a',
-  '/js/formats.js?v=20261229a',
-  '/js/setup.js?v=20261229a',
-  '/js/standings.js?v=20261229a',
-  '/js/tourn-setup.js?v=20261229a',
-  '/js/tournament.js?v=20261229a',
-  '/js/cup.js?v=20261229a',
-  '/js/ryder.js?v=20261229a',
-  '/js/ryder-setup.js?v=20261229a',
-  '/js/scan.js?v=20261229a',
-  '/js/update.js?v=20261229a',
-  '/js/install.js?v=20261229a',
-  '/js/cloud.js?v=20261229a',
-  '/js/course-sync.js?v=20261229a',
-  '/js/course-list.js?v=20261229a',
-  '/js/tee-pill.js?v=20261229a',
-  '/js/course-check.js?v=20261229a',
-  '/js/cloud-backup.js?v=20261229a',
-  '/scoring.js?v=20261229a',
+  '/js/app.js?v=20261229b',
+  '/js/board.js?v=20261229b',
+  '/js/round-link.js?v=20261229b',
+  '/js/formats.js?v=20261229b',
+  '/js/setup.js?v=20261229b',
+  '/js/pairs.js?v=20261229b',
+  '/js/standings.js?v=20261229b',
+  '/js/tourn-setup.js?v=20261229b',
+  '/js/tournament.js?v=20261229b',
+  '/js/cup.js?v=20261229b',
+  '/js/ryder.js?v=20261229b',
+  '/js/ryder-setup.js?v=20261229b',
+  '/js/scan.js?v=20261229b',
+  '/js/update.js?v=20261229b',
+  '/js/install.js?v=20261229b',
+  '/js/cloud.js?v=20261229b',
+  '/js/course-sync.js?v=20261229b',
+  '/js/course-list.js?v=20261229b',
+  '/js/tee-pill.js?v=20261229b',
+  '/js/course-check.js?v=20261229b',
+  '/js/cloud-backup.js?v=20261229b',
+  '/scoring.js?v=20261229b',
   '/game.js?v=20260704l',
-  '/db.js?v=20261229a',
-  '/provider.js?v=20261229a',
-  '/local.js?v=20261229a',
+  '/db.js?v=20261229b',
+  '/provider.js?v=20261229b',
+  '/local.js?v=20261229b',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not

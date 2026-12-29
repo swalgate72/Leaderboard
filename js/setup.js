@@ -10,9 +10,10 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261229a';
-import { teePill, teeTag, teePicker } from './tee-pill.js?v=20261229a';
-import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261229a';
+} from './formats.js?v=20261229b';
+import { teePill, teeTag, teePicker } from './tee-pill.js?v=20261229b';
+import { createPairer, sectionOf, membersOf, unpaired, whyNot } from './pairs.js?v=20261229b';
+import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261229b';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -82,6 +83,20 @@ export function shotsByHole(flow, from, si, offset = 0) {
     });
     return { players: u.players, hcp: u.hcp, shots: u.shots, total, on, none };
   });
+}
+
+/**
+ * What to show on a pair while pairs are being picked: { badge, subs: [one for each player] }.
+ * two = the pair's handicaps. other = the pair they play, once known, and si the holes: then shots can be shown too.
+ */
+export function pairStats(flow, two, { other = null, si = null } = {}) {
+  if (isGross(flow)) return {};
+  const f = { ...flow, size: 4 }, all = [...two, ...(other ?? two)], h = flowHandicaps(f, all, si?.length ?? 18);
+  const got = other && si && h.relative ? shotsByHole(f, all, si).map(u => (u.total ? plural(u.total, 'shot') : 'no shots')) : null;
+  const more = i => (got ? `, ${got[i]}` : '');
+  if (h.team) return { badge: `Pair handicap ${h.units[0].hcp}${more(0)}` };
+  const shamble = isShamble(gameById(flow.game)) || flow.cupGame === 'shamble';
+  return { badge: shamble ? `Combined ${h.playing[0] + h.playing[1]}` : '', subs: [0, 1].map(i => `Plays off ${h.playing[i]}${more(i)}`) };
 }
 
 // What is wrong with a tee's card, in words, or ''. blocked = cannot be scored at all.
@@ -161,7 +176,7 @@ export function createSetup(app) {
   const { setup } = app;
   const $ = id => document.getElementById(id);
   let add = null;       // the add-a-player page: { replace: index | null, tab, name, index, q }
-  let picked = null;    // the player tapped on the pairs page
+  let pairer = null;    // the pairs being picked
   let coursePick = false, courseQ = '';
   let starting = false;
 
@@ -203,7 +218,7 @@ export function createSetup(app) {
     setup.texasDrivesTotal = isScramble(g) ? f.drives : null;
     setup.texasDrivesPar3  = isScramble(g) ? f.drives3 : null;
     setup.players.forEach((p, i) => { p.groupNumber = 1; p.isScorer = i === 0; });
-    setup.pairs = isPairsGame(g) && full() ? [0, 1].map(s => ({ name: list([first(s * 2), first(s * 2 + 1)]), playerIndices: [s * 2, s * 2 + 1], groupNumber: 1 })) : [];
+    setup.pairs = isPairsGame(g) && allPaired() ? [0, 1].map(s => ({ name: list([first(s * 2), first(s * 2 + 1)]), playerIndices: [s * 2, s * 2 + 1], groupNumber: 1 })) : [];
   }
   function save() { if (game()) { mirror(); app.save('screen-setup'); } }
 
@@ -245,7 +260,7 @@ export function createSetup(app) {
     if (saved && saved !== setup) { const { format, ...rest } = saved; Object.assign(setup, rest); }
     if (!setup.flow || !game()) return false;
     if (setup.courseId && !course()) setup.courseId = null;
-    add = picked = null; coursePick = false;
+    add = pairer = null; coursePick = false;
     render();
     return true;
   }
@@ -256,7 +271,7 @@ export function createSetup(app) {
     if (!rest.flow) return false;
     Object.assign(setup, rest); showGames(); return true;
   }
-  const settled = () => !starting && !add && !coursePick && picked == null;
+  const settled = () => !starting && !add && !coursePick && (pairer?.idle() ?? true);
 
   // ── Changing how many are playing ───────────────────────────────
   function askSize() {
@@ -304,7 +319,7 @@ export function createSetup(app) {
   function setSize(size, remove) {
     const f = flow(), onList = $('screen-games').classList.contains('active');
     setup.players = setup.players.filter((_, i) => !remove.includes(i));
-    f.size = size; f.back = null; picked = null; add = null;
+    f.size = size; f.back = null; pairer = null; add = null;
     const g = game();
     if (g && !g.sizes.includes(size)) { f.game = null; f.tab = 'solo'; app.clear(); showGames(); return; }
     if (g && ['pairs', 'wolf', 'course', 'options', 'review'].includes(f.step)) f.step = 'players';
@@ -341,7 +356,7 @@ export function createSetup(app) {
     const f = flow();
     if (f.game !== g.id) Object.assign(f, gameDefaults(g));
     f.step = 'players'; f.tab = g.tab; f.back = null;
-    add = picked = null; coursePick = false;
+    add = pairer = null; coursePick = false;
     render();
   }
 
@@ -361,8 +376,11 @@ export function createSetup(app) {
 
   function render({ keepScroll = false } = {}) {
     const f = flow(), el = $('screen-setup');
+    // A setup saved before pairs were made by hand has them in the order of its players
+    if (isPairsGame(game()) && !f.paired) f.paired = full() && !['players', 'pairs'].includes(f.step) ? [everyone().slice(0, 2), everyone().slice(2, 4)] : [];
     // Never show a step whose earlier answers are missing
     if (!STEPS[f.step] || (f.step !== 'players' && !full())) f.step = 'players';
+    else if (isPairsGame(game()) && f.step !== 'players' && !allPaired()) f.step = 'pairs';
     else if (['options', 'review'].includes(f.step)) {
       const { offset, count } = app.holeRange(setup.holes);
       if (cardProblem(course()?.tees?.[setup.teeIdx], offset, count)?.blocked) f.step = 'course';
@@ -374,7 +392,7 @@ export function createSetup(app) {
     const p = page();
     const top = keepScroll ? el.querySelector('.su-body')?.scrollTop ?? 0 : 0;
     el.innerHTML = `
-      ${head({ title: p.title ?? st.title, meta: `${plural(f.size, 'player')}, ${game().title}`, step: st.n, name: st.name, action: `<button type="button" class="info-btn is-lime" data-info aria-label="${game().title} rules">i</button>` })}
+      ${head({ title: p.title ?? st.title, meta: p.meta ?? `${plural(f.size, 'player')}, ${game().title}`, step: st.n, name: st.name, action: `<button type="button" class="info-btn is-lime" data-info aria-label="${game().title} rules">i</button>` })}
       <div class="su-body">${p.body}</div>
       ${p.foot ?? ''}`;
     on(el, '[data-info]', () => openRules(game(), mySettings()));
@@ -387,7 +405,7 @@ export function createSetup(app) {
   const redraw = () => render({ keepScroll: true });
 
   // Go to a step. After an Edit from Review, Next leads straight back there.
-  function go(step) { flow().step = step; picked = null; render(); }
+  function go(step) { flow().step = step; pairer = null; render(); }
   function next(step) { const f = flow(); if (f.back) { f.back = null; go('review'); } else go(step); }
   const nextLabel = text => (flow().back ? 'Back to review' : text);
   const back = step => () => { flow().back = null; go(step); };
@@ -507,33 +525,31 @@ export function createSetup(app) {
   }
 
   // ── Step 3: pairs ───────────────────────────────────────────────
+  // f.paired holds the pairs made so far, by name. The players are kept in that order, pair by pair,
+  // because that is how a round reads them. Swapping a player or going back leaves the other pair alone.
+  const everyone = () => setup.players.map(p => p.name);
+  const pairSecs = () => [sectionOf('all', everyone(), flow().paired)];
+  const allPaired = () => full() && !unpaired(pairSecs()).length;
   function pairsPage() {
-    const other = picked == null ? [] : [0, 1, 2, 3].filter(i => (i < 2) !== (picked < 2));
-    // Scramble pairs play off one handicap, so show it while the pairs are being picked
-    const f = flow(), hcps = isScramble(game()) ? flowHandicaps(f, from()).units.map(u => u.hcp) : null;
-    const card = s => `<div class="su-card su-pair"><b>Pair ${'AB'[s]}</b>${hcps ? `<em>Pair handicap ${hcps[s]}</em>` : ''}<div>${[s * 2, s * 2 + 1].map(i => `
-      <button type="button" data-p="${i}" class="${picked === i ? 'is-on' : ''}" aria-pressed="${picked === i}"><b>${esc(first(i))}</b><small>Handicap ${app.fmtIndex(setup.players[i].hcpIndex)}</small></button>`).join('')}</div></div>`;
-    return {
-      back: back('players'),
-      body: `<p class="su-lead">Tap a player, then tap who they should swap with.</p>
-        ${card(0)}<div class="su-vs">vs</div>${card(1)}
-        ${picked != null ? `<div class="su-note is-lime"><b>${esc(first(picked))} picked</b><span>Tap ${esc(first(other[0]))} or ${esc(first(other[1]))} to swap.</span></div>` : ''}
-        <div class="su-two"><button type="button" class="su-pill" data-shuffle>Shuffle pairs</button><button type="button" class="su-pill" data-players>Change players</button></div>
-        ${hcps ? `<p class="su-lead su-gap">${f.method === 'weighted' ? '35% of the lower handicap plus 15% of the higher' : 'The average of the two'}, at ${f.pct}%${course() ? '' : ', from the index until you choose a course'}. You can change this in options.</p>` : ''}`,
-      foot: foot(nextLabel('Next: course')),
-      next: () => next('course'),
-      wire: el => {
-        on(el, '[data-p]', b => {
-          const i = Number(b.dataset.p);
-          if (picked == null) picked = i;
-          else if (picked === i) picked = null;
-          else if ((picked < 2) !== (i < 2)) { swap(picked, i); picked = null; }
-          else picked = i;
-          redraw();
-        });
-        on(el, '[data-shuffle]', () => { mix(); picked = null; redraw(); });
-        on(el, '[data-players]', () => go('players'));
+    const f = flow(), g = game(), at = n => setup.players.findIndex(p => p.name === n);
+    pairer ??= createPairer({
+      get: pairSecs, first: n => first(at(n)), sheet, pairName: i => `Pair ${'AB'[i]}`,
+      player: n => ({ name: n, sub: `Handicap ${app.fmtIndex(setup.players[at(n)].hcpIndex)}` }),
+      stats: ([{ pairs }]) => {
+        const { offset, count } = app.holeRange(setup.holes), tee = course()?.tees?.[setup.teeIdx], h = from(), hcp = p => p.map(n => h[at(n)]);
+        const si = tee && !cardProblem(tee, offset, count) ? tee.si.slice(offset, offset + count) : null;
+        return p => pairStats(flow(), hcp(p), { other: pairs.length === 2 ? hcp(pairs.find(q => q !== p)) : null, si });
       },
+      set: ([s]) => { flow().paired = s.pairs; const order = membersOf(s); setup.players.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name)); redraw(); },
+    });
+    return {
+      back: back('players'), meta: gameName(),
+      body: `<div data-pairs></div>
+        <button type="button" class="su-second tn-wide" data-players>Change players</button>
+        <p class="su-lead su-gap">${isScramble(g) ? `Pair handicaps are ${f.method === 'weighted' ? '35% of the lower plus 15% of the higher' : 'the average of the two'}, at ${f.pct}%` : isGross(f) ? 'Gross scores are compared, so nobody gets a shot' : `Playing handicaps are at ${f.pct}%`}${course() || isGross(f) ? '' : ', from the index until you choose a course'}. You can change this in options.</p>`,
+      foot: foot(nextLabel('Next: course'), whyNot(pairSecs(), n => first(at(n)))),
+      next: () => next('course'),
+      wire: el => { pairer.mount(el.querySelector('[data-pairs]')); on(el, '[data-players]', () => go('players')); },
     };
   }
 
