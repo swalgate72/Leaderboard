@@ -34,7 +34,7 @@ export function cleanTee(t) {
   const whole = a => Array.isArray(a) && [9, 18].includes(a.length) && a.every(n => Number.isInteger(Number(n)) && Number(n) > 0);
   if (!t?.name || !whole(t.par) || !whole(t.si) || t.par.length !== t.si.length) return null;
   return {
-    name: String(t.name), color: t.color || '#607168', courseRating: num(t.courseRating), slopeRating: num(t.slopeRating),
+    name: String(t.name), color: t.color || null, courseRating: num(t.courseRating), slopeRating: num(t.slopeRating),
     yards: Array.isArray(t.yards) ? t.par.map((_, i) => num(t.yards[i])) : t.par.map(() => null),   // some older cards hold only a total
     si: t.si.map(Number), par: t.par.map(Number),
   };
@@ -151,5 +151,5 @@ export const isProvisional = (c, courses) => !!c?.provisional && !courses.some(x
 /** The part of a course that goes with a round or a tournament, so later corrections never change it. */
 export const cardOf = (c, tees) => ({
   sharedId: c.sharedId ?? null, name: c.name, version: c.version ?? 1, ...(c.provisional ? { provisional: true } : {}),
-  tees: tees.map(t => ({ name: t.name, par: [...t.par], si: [...t.si], yards: t.yards?.some(y => y) ? [...t.yards] : null, courseRating: t.courseRating ?? null, slopeRating: t.slopeRating ?? null })),
+  tees: tees.map(t => ({ name: t.name, color: t.color ?? null, par: [...t.par], si: [...t.si], yards: t.yards?.some(y => y) ? [...t.yards] : null, courseRating: t.courseRating ?? null, slopeRating: t.slopeRating ?? null })),
 });

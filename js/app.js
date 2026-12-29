@@ -1,7 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261228d';
-const _TEE_COLOURS = { white:'#f2f2f2', yellow:'#f2d21b', gold:'#d4a017', red:'#e0453a', blue:'#3b82f6', black:'#222', green:'#2f9e44', orange:'#f08c00', purple:'#8e5bd1', silver:'#b8b8b8', pink:'#ec6fa8' };
+window.APP_BUILD = '20261229a';
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
 // If the scorer hasn't chosen their tee yet, open their card first and run `fn` after Confirm/Cancel
@@ -52,11 +51,12 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261228d';
+} from '../provider.js?v=20261229a';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261228d';
-import { courseList } from './course-list.js?v=20261228d';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261228d';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261229a';
+import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261229a';
+import { courseList } from './course-list.js?v=20261229a';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261229a';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -73,16 +73,16 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261228d';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261228d';
-import { packRound, slimState } from './round-link.js?v=20261228d';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261228d';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261228d';
-import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261228d';
-import { scanQr, leaderboardCode } from './scan.js?v=20261228d';
-import { createUpdater } from './update.js?v=20261228d';
-import { createInstall } from './install.js?v=20261228d';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261228d';
+} from '../scoring.js?v=20261229a';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261229a';
+import { packRound, slimState } from './round-link.js?v=20261229a';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble } from './formats.js?v=20261229a';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261229a';
+import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261229a';
+import { scanQr, leaderboardCode } from './scan.js?v=20261229a';
+import { createUpdater } from './update.js?v=20261229a';
+import { createInstall } from './install.js?v=20261229a';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261229a';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -91,12 +91,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261228d';
+} from './cloud.js?v=20261229a';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261228d';
+} from './cloud-backup.js?v=20261229a';
 
 
 // ================================================================
@@ -3400,7 +3400,7 @@ async function tryRestoreSetupState() {
         document.getElementById('setup-course-select').value = setup.courseId;
         onCourseSelectChange();
         const teeSel = document.getElementById('setup-tee-select');
-        if (teeSel) teeSel.value = String(setup.teeIdx ?? 0);
+        if (teeSel) { teeSel.value = String(setup.teeIdx ?? 0); paintSelect(teeSel, allCourses.find(c => c.id === setup.courseId)?.tees?.[setup.teeIdx ?? 0]); }
       }
       showScreen('screen-setup-course');
     } else if (saved.screen === 'screen-setup-players') {
@@ -3442,7 +3442,7 @@ async function _restoreSetupFromDraft(draft) {
         document.getElementById('setup-course-select').value = setup.courseId;
         onCourseSelectChange();
         const teeSel = document.getElementById('setup-tee-select');
-        if (teeSel) teeSel.value = String(setup.teeIdx ?? 0);
+        if (teeSel) { teeSel.value = String(setup.teeIdx ?? 0); paintSelect(teeSel, allCourses.find(c => c.id === setup.courseId)?.tees?.[setup.teeIdx ?? 0]); }
       }
       showScreen('screen-setup-course');
     } else if (draft.screen === 'screen-setup-players') {
@@ -4259,6 +4259,7 @@ function _hcpcRenderTees() {
     : '<option value="">--</option>';
   sel.disabled = !tees.length;
   if (tees.length) sel.value = String(_hcpc.teeIdx);
+  paintSelect(sel, tees[_hcpc.teeIdx]);
 }
 function escapeHtmlHcpc(str) {
   return String(str).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -4547,6 +4548,7 @@ const tourneyFlow = createTournaments({
   fmtIndex: _hcpcFmtIndex, parseIndex: _hcpcParseIndex, nameMatches: _friendNameMatches,
   addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
   provisional: c => _isProv(c), badge: badgeHtml, checkFirst: _checkFirst, requestCourse: () => openCourseRequest(), courseList,
+  teeOf: course => teeOfCard(allCourses, course, course.tee.name),
   showScreen, goHome: () => showHome(), homeOn: () => document.getElementById('screen-home').classList.contains('active'),
   showNav: on => { document.getElementById('bottom-nav').style.display = on ? 'flex' : 'none'; if (on) setActiveBottomNav(null); },
   sheet: setupFlow.sheet, closeSheet: setupFlow.closeSheet,
@@ -4737,6 +4739,7 @@ function onCourseSelectChange() {
   const lastIdx  = lastTee ? (course.tees ?? []).findIndex(t => t.name === lastTee) : -1;
   setup.teeIdx   = lastIdx >= 0 ? lastIdx : 0;
   teeSel.value   = String(setup.teeIdx);
+  paintSelect(teeSel, course.tees?.[setup.teeIdx]);
 
   renderSIPreview(course, setup.teeIdx);
 }
@@ -4748,6 +4751,7 @@ document.getElementById('setup-course-select')?.addEventListener('change', () =>
 document.getElementById('setup-tee-select')?.addEventListener('change', e => {
   setup.teeIdx = parseInt(e.target.value, 10);
   const course = allCourses.find(c => c.id === setup.courseId);
+  paintSelect(e.target, course?.tees?.[setup.teeIdx]);
   if (course) renderSIPreview(course, setup.teeIdx);
   if (setup.scoring === 'texas' || setup.scoring === 'groupscramble') renderDrivesGrids();
 });
@@ -4993,8 +4997,7 @@ function renderSetupPlayerList() {
       const pc = (on) => on
         ? 'border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(6,122,69,0.1);'
         : 'border:1px solid var(--border);color:var(--muted);font-weight:600;background:transparent;';
-      const tp = _teesAvail.map((t, ti) => `<button class="sc-tee" data-ti="${ti}"
-        style="${pc(dTee === ti)}font-family:var(--font-ui);font-size:0.8rem;padding:0.4rem 0.7rem;border-radius:999px;cursor:pointer;">${_teeDot(t.name)}${_esc(t.name)}</button>`).join('');
+      const tp = _teesAvail.map((t, ti) => teePill(t, { on: dTee === ti, cls: 'sc-tee', attrs: `data-ti="${ti}"` })).join('');
       const sp = (label, key) => `<button class="sc-src" data-key="${key}"
         style="${pc(dSrc === key)}font-family:var(--font-ui);padding:0.35rem 0;border-radius:10px;cursor:pointer;flex:1;display:flex;flex-direction:column;align-items:center;line-height:1.2;">
         <span style="font-size:0.6rem;letter-spacing:0.06em;text-transform:uppercase;">${label}</span>
@@ -5211,10 +5214,8 @@ document.getElementById('friends-search')   ?.addEventListener('input', _applyFr
 document.getElementById('fp-search')        ?.addEventListener('input', _applyFpSingleFilter);
 document.getElementById('fp-multi-search')  ?.addEventListener('input', e => { _fpMultiQuery = e.target.value; _applyFpMultiFilter(); });
 
-function _teeDot(name) {
-  const key = Object.keys(_TEE_COLOURS).find(k => String(name ?? '').toLowerCase().includes(k));
-  return key ? `<span style="display:inline-block;width:0.7rem;height:0.7rem;border-radius:50%;background:${_TEE_COLOURS[key]};border:1px solid rgba(255,255,255,0.45);margin-right:0.3rem;vertical-align:-1px;"></span>` : '';
-}
+// The tee of a saved round, in its colour
+const _roundTee = gs => (gs?.teeName ? teeTag(teeOfCard(allCourses ?? [], { name: gs.courseName, ...gs.courseCard }, gs.teeName)) : '');
 
 // Add one friend to the game with their chosen tee / handicap source (used by the friends picker)
 async function _addFriendToSetup(f) {
@@ -5263,7 +5264,7 @@ function _setupTeeLabel(p) {
   if (tees.length < 2) return '';
   const ti = (p.teeIdx != null && p.teeCourseId === setup.courseId) ? p.teeIdx : (setup.teeIdx ?? 0);
   const nm = tees[ti]?.name; if (!nm) return '';
-  return `<div style="font-size:0.7rem;color:var(--muted);font-weight:600;margin-top:1px;">${_teeDot(nm)}${_esc(nm)} tee</div>`;
+  return `<div style="font-size:0.7rem;color:var(--muted);font-weight:600;margin-top:1px;">${teeTag(tees[ti])}</div>`;
 }
 
 let _fpExpandedId = null; // profileId of the expanded friend card in the Add from Friends picker
@@ -5313,7 +5314,7 @@ function openFriendsPickerModal() {
           <div style="display:flex;align-items:flex-start;gap:4px;margin-bottom:2px;">${dot}
             <div class="pp-name" style="font-size:14px;flex:1;min-width:0;">${_esc(nameStr)}</div></div>
           <div style="margin-top:auto;font-size:0.75rem;font-weight:800;color:var(--gold);">✓ In game
-            <div style="font-weight:600;color:var(--muted);font-size:0.7rem;">${_teeDot(ap?.teeName)}${_esc(ap?.teeName ?? '')} · HCP ${ap?.gameHandicap ?? ''}</div></div>
+            <div style="font-weight:600;color:var(--muted);font-size:0.7rem;">${teeTag(tees.find(t => t.name === ap?.teeName) ?? { name: ap?.teeName })} HCP ${ap?.gameHandicap ?? ''}</div></div>
         </div>`;
       }
 
@@ -5330,9 +5331,7 @@ function openFriendsPickerModal() {
       const pillCss = (on) => on
         ? 'border:2px solid var(--gold);color:var(--gold);font-weight:800;background:rgba(6,122,69,0.1);'
         : 'border:1px solid var(--border);color:var(--muted);font-weight:600;background:transparent;';
-      const teePills = tees.map((t, ti) => `<button class="fp-tee" data-fi="${fi}" data-ti="${ti}"
-        style="${pillCss(teeOf(f) === ti)}font-family:var(--font-ui);font-size:0.8rem;
-               padding:0.4rem 0.7rem;border-radius:999px;cursor:pointer;">${_teeDot(t.name)}${_esc(t.name)}</button>`).join('');
+      const teePills = tees.map((t, ti) => teePill(t, { on: teeOf(f) === ti, cls: 'fp-tee', attrs: `data-fi="${fi}" data-ti="${ti}"` })).join('');
       const srcPill = (label, key) => `<button class="fp-pill" data-fi="${fi}" data-key="${key}"
         style="${pillCss(src === key)}font-family:var(--font-ui);padding:0.35rem 0;border-radius:10px;
                cursor:pointer;flex:1;display:flex;flex-direction:column;align-items:center;line-height:1.2;">
@@ -5637,7 +5636,7 @@ function renderNewPlayerTeeTable() {
       <div style="display:grid;grid-template-columns:1fr auto;gap:0.3rem 0.5rem;
                   align-items:center;margin-bottom:0.3rem;">
         <div style="font-family:var(--font-ui);font-weight:700;
-                    font-size:1rem;color:var(--white);">${t.name}</div>
+                    font-size:1rem;color:var(--white);">${teeTag(t)}</div>
         <input data-tee="${t.name}" data-type="course" class="np-tee-input"
           type="number" step="1" min="0" max="54" placeholder="--"
           style="text-align:center;padding:0.4rem;border-radius:6px;
@@ -6198,7 +6197,7 @@ function importCourseFromCode(raw) {
     if (sel) sel.value = existing.id;
     populateCourseSelect();
     const teeSel = document.getElementById('setup-tee-select');
-    if (teeSel) teeSel.value = String(setup.teeIdx);
+    if (teeSel) { teeSel.value = String(setup.teeIdx); paintSelect(teeSel, allCourses.find(c => c.id === setup.courseId)?.tees?.[setup.teeIdx]); }
     if (statusEl) { statusEl.textContent = `Selected: ${existing.name}`; statusEl.style.color = 'var(--green,#48bb78)'; }
     const inp = document.getElementById('import-course-input');
     if (inp) inp.value = '';
@@ -7682,7 +7681,7 @@ function buildSetupReview() {
   let html = `
     <div style="display:grid;gap:0.5rem;font-size:1.05rem;font-weight:700;margin-bottom:1rem;">
       ${course ? `<div style="display:flex;justify-content:space-between;"><span style="color:var(--muted2);">Course</span><span style="text-align:right;max-width:60%;">${course.name}</span></div>` : noCourseHtml}
-      ${tee    ? `<div style="display:flex;justify-content:space-between;"><span style="color:var(--muted2);">Tees</span><span>${tee.name}</span></div>` : ''}
+      ${tee    ? `<div style="display:flex;justify-content:space-between;"><span style="color:var(--muted2);">Tees</span><span>${teeTag(tee)}</span></div>` : ''}
       ${reviewDateStr ? `<div style="display:flex;justify-content:space-between;"><span style="color:var(--muted2);">Date</span><span>${reviewDateStr}</span></div>` : ''}
       ${reviewOrganiser ? `<div style="display:flex;justify-content:space-between;"><span style="color:var(--muted2);">Organiser</span><span>${reviewOrganiser}</span></div>` : ''}
       <div style="display:flex;justify-content:space-between;"><span style="color:var(--muted2);">Format</span><span>${fmtLabel(setup.scoring)}</span></div>
@@ -9441,8 +9440,9 @@ function _ownGameSub({ state, entry: e }) {
 function renderGameTopBar() {
   const T = gameState.tourn;
   document.getElementById('game-course-name').textContent = T ? T.name : _gameTitle(gameState);
-  document.getElementById('game-sub').textContent = T ? [T.rounds > 1 ? `Round ${T.round}` : '', `${T.cup ? 'Match' : 'Group'} ${T.group.slice(1)}`, T.cup?.game ?? _gameTitle(gameState), _gameNote(gameState)].filter(Boolean).join(' · ') : [_gameNote(gameState), gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
+  document.getElementById('game-sub').innerHTML = `${_roundTee(gameState)} ${_esc((T ? [T.rounds > 1 ? `Round ${T.round}` : '', `${T.cup ? 'Match' : 'Group'} ${T.group.slice(1)}`, T.cup?.game ?? _gameTitle(gameState), _gameNote(gameState)] : [_gameNote(gameState), gameState.courseName]).filter(Boolean).join(' · '))}`;
 
+  document.getElementById('game-sub').classList.toggle('is-long', (gameState.teeName ?? '').length > 14);   // a long tee name gets a line of its own
   const prov = document.getElementById('game-prov');
   prov.hidden = !_isProv(gameState.courseCard);
   prov.textContent = BADGE;
@@ -11658,9 +11658,9 @@ function _renderLbHead() {
   const pct = gs.allowancePct != null ? `${gs.allowancePct}%` : '';
   const pill = document.getElementById('leaderboard-pill');
   document.getElementById('leaderboard-title').textContent = _gameTitle(gs);
-  document.getElementById('leaderboard-meta').textContent = off
+  document.getElementById('leaderboard-meta').innerHTML = off
     ? `Saved on this phone${_lastSharedAt ? `, last shared ${_lastSharedAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}`
-    : [gs.courseName, gs.teeName, pct].filter(Boolean).join(' · ');
+    : `${_esc([gs.courseName, pct].filter(Boolean).join(' · '))} ${_roundTee(gs)}`;
   pill.textContent = off ? 'OFFLINE' : final ? 'FINAL' : 'LIVE';
   pill.classList.toggle('is-quiet', off || final);
 }
@@ -12695,7 +12695,7 @@ function _buildGameSummaryHtml(gs) {
   const choices = gameChoices(gameOfRound(gs), choicesOf(gs)).join(', ');
   let html = `<div style="display:grid;gap:0.45rem;font-size:1.02rem;font-weight:700;margin-bottom:1rem;">
     ${gs.courseName ? row('Course', _esc(gs.courseName) + (_isProv(gs.courseCard) ? `<br>${badgeHtml}` : '')) : ''}
-    ${gs.teeName ? row('Tees', _esc(gs.teeName)) : ''}
+    ${gs.teeName ? row('Tees', _roundTee(gs)) : ''}
     ${row('Format', _gameTitle(gs) === 'Shamble 2 vs 2' ? 'Shamble 2 vs 2' : fmtLabel(fmt))}
     ${choices ? row('Options', _esc(choices[0].toUpperCase() + choices.slice(1))) : ''}
     ${modeLabel ? row('Scoring', modeLabel) : ''}
@@ -13169,8 +13169,8 @@ let scState = { mode: 'points', groupIdx: 0, groups: [] };
 
 function renderScorecardOverlay() {
   document.getElementById('sc-overlay-title').textContent = 'Scorecard';
-  document.getElementById('sc-overlay-sub').textContent =
-    [_gameTitle(gameState), gameState.courseName, gameState.teeName ? `${gameState.teeName} tees` : ''].filter(Boolean).join(' · ');
+  document.getElementById('sc-overlay-sub').innerHTML =
+    `${_esc([_gameTitle(gameState), gameState.courseName].filter(Boolean).join(' · '))} ${_roundTee(gameState)}`;
 
   // Build per-group state list (own group's slot replaced with live gameState)
   const allStates = gameState.allGroupStates ?? [gameState];
@@ -15855,7 +15855,7 @@ function _renderMyCourses({ fresh = false } = {}) {
                   border:1px solid var(--border);border-radius:10px;">
         <div style="font-family:var(--font-ui);font-weight:700;font-size:1rem;overflow-wrap:anywhere;">${name}</div>
         ${c.provisional ? badgeHtml : ''}
-        <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${_esc(c.tees?.map(t => t.name).join(' · ') ?? '')}</div>
+        <div class="tee-tags">${(c.tees ?? []).map(t => teeTag(t)).join('')}</div>
         <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.5rem;">
           ${c.provisional && c.mine ? btn('ac-check', c, c.checked ? 'See the card' : 'Check the card', 'background:var(--lime);color:#111;') : ''}
           ${btn('ac-edit', c, c.catalogue || c.provisional ? 'Make my own version' : 'Edit')}
@@ -17314,7 +17314,7 @@ function _openCourseWizardFromLibrary(course, libraryId) {
   // Pre-populate tees from library course object
   cwiz.tees = (course.tees ?? []).map(t => ({
     name:         t.name  ?? '',
-    color:        t.color ?? '#888888',
+    color:        t.color ?? null,
     courseRating: t.courseRating ?? null,
     slopeRating:  t.slopeRating  ?? null,
     yards:        t.yards        ?? Array(18).fill(null),
@@ -17339,19 +17339,9 @@ function _openCourseWizardFromLibrary(course, libraryId) {
 }
 
 function renderCwizTeesList() {
-  const TEE_PALETTE = [
-    { name:'Yellow', color:'#f5c518' },
-    { name:'White',  color:'#e8e8e8' },
-    { name:'Red',    color:'#e53e3e' },
-    { name:'Blue',   color:'#4299e1' },
-    { name:'Black',  color:'#cbd8cf' },
-    { name:'Gold',   color:'#d4a843' },
-    { name:'Green',  color:'#48bb78' },
-    { name:'Orange', color:'#ed8936' },
-    { name:'Purple', color:'#9f7aea' },
-    { name:'Silver', color:'#607168' },
-  ];
+  const TEE_PALETTE = Object.entries(TEE_COLOURS).map(([k, hex]) => ({ name: k[0].toUpperCase() + k.slice(1), color: k, hex }));
 
+  const on = (t, p) => readColour(t.color, t.name).names.includes(p.color);
   const listEl = document.getElementById('cwiz-tees-list');
   if (!cwiz.tees.length) {
     listEl.innerHTML = '<div style="font-size:0.72rem;color:var(--muted);">Add at least one tee box</div>'; return;
@@ -17359,7 +17349,7 @@ function renderCwizTeesList() {
   listEl.innerHTML = cwiz.tees.map((t, i) => `
     <div class="tee-block" style="margin-bottom:0.85rem;background:var(--surface2,#f3f7f4);border:1px solid var(--border,rgba(255,255,255,0.12));border-radius:0.6rem;padding:0.6rem 0.7rem;">
       <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;">
-        <div style="width:16px;height:16px;border-radius:50%;background:${t.color};flex-shrink:0;border:2px solid rgba(255,255,255,0.3);"></div>
+        <div style="width:16px;height:16px;border-radius:50%;background:${readColour(t.color, t.name).hexes[0] ?? 'transparent'};flex-shrink:0;border:1.5px solid #5f7267;"></div>
         <input type="text" value="${t.name}" data-name="${i}" placeholder="Tee name (e.g. Yellow, Red…)"
           style="flex:1;background:#fff;border:1px solid #ccc;border-radius:0.4rem;
                  padding:0.35rem 0.6rem;color:#111;font-size:0.9rem;">
@@ -17379,8 +17369,8 @@ function renderCwizTeesList() {
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;" data-palette="${i}">
         ${TEE_PALETTE.map(p => `
-          <button data-swatch="${i}" data-swcolor="${p.color}" data-swname="${p.name}" title="${p.name}"
-            style="width:28px;height:28px;border-radius:50%;background:${p.color};border:3px solid ${t.color===p.color ? '#fff' : 'transparent'};cursor:pointer;flex-shrink:0;"></button>
+          <button data-swatch="${i}" data-swcolor="${p.color}" data-swname="${p.name}" title="${p.name}" aria-label="${p.name}" aria-pressed="${on(t, p)}"
+            style="width:28px;height:28px;border-radius:50%;background:${p.hex};border:1.5px solid #5f7267;${on(t, p) ? 'box-shadow:0 0 0 2px #fff,0 0 0 5px var(--ink);' : ''}cursor:pointer;flex-shrink:0;"></button>
         `).join('')}
       </div>
     </div>`).join('');
@@ -17427,9 +17417,9 @@ document.getElementById('cwiz-location')?.addEventListener('input', e => { cwiz.
 
 document.getElementById('cwiz-add-tee-btn')?.addEventListener('click', () => {
   // Pick a default colour that hasn't been used yet
-  const defaultColors = ['#f5c518','#e8e8e8','#e53e3e','#4299e1','#cbd8cf','#d4a843','#607168'];
-  const usedColors    = new Set(cwiz.tees.map(t => t.color));
-  const color         = defaultColors.find(c => !usedColors.has(c)) ?? '#607168';
+  const defaultColors = ['yellow', 'white', 'red', 'blue', 'black', 'gold', 'green', 'silver'];
+  const usedColors    = new Set(cwiz.tees.flatMap(t => readColour(t.color, t.name).names));
+  const color         = defaultColors.find(c => !usedColors.has(c)) ?? null;
   cwiz.tees.push({ name: '', color });
   renderCwizTeesList(); updateCwizStartBtn();
   // Focus the new name input
@@ -17471,7 +17461,7 @@ function renderCwizHole() {
   siSec.innerHTML = cwiz.tees.map(t => `
     <div style="margin-bottom:0.85rem;">
       <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.4rem;">
-        <div style="width:12px;height:12px;border-radius:50%;background:${t.color};flex-shrink:0;"></div>
+        <div style="width:12px;height:12px;border-radius:50%;background:${readColour(t.color, t.name).hexes[0] ?? 'transparent'};border:1px solid #5f7267;flex-shrink:0;"></div>
         <div style="font-size:0.6rem;letter-spacing:0.2em;text-transform:uppercase;color:var(--muted);">
           ${t.name} Tee -- SI <span style="color:var(--gold);">${cwiz.holes[h].si[t.name] ?? '?'}</span>
         </div>
@@ -17876,14 +17866,13 @@ function _renderExploreResults(courses) {
 
   courseList(list, { courses: () => courses, search: false, none: '', card: 'cl-cards', wire: el => _wireExplore(el, courses), row: (c, name) => {
     const added    = allCourses.some(x => x.sharedId === c.id);
-    const teeNames = (c.tees ?? []).map(t => t.name).join(' · ');
     const location = [c.location, c.town, c.country].filter(Boolean).join(', ');
     return `<div style="padding:0.65rem 0.75rem;background:var(--surface);
                         border:1px solid var(--border);border-radius:10px;">
       <div style="font-family:var(--font-ui);font-weight:700;font-size:1rem;
                   overflow-wrap:anywhere;">${name}</div>
       ${location ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${_esc(location)}</div>` : ''}
-      ${teeNames ? `<div style="font-size:0.75rem;color:var(--muted);margin-top:1px;">${_esc(teeNames)}</div>` : ''}
+      ${c.tees?.length ? `<div class="tee-tags">${c.tees.map(t => teeTag(t)).join('')}</div>` : ''}
       <div style="display:flex;gap:0.5rem;margin-top:0.5rem;">
         <button class="btn btn-ghost explore-add-btn" data-sid="${c.id}"
           style="font-size:0.8rem;padding:0.3rem 0.7rem;flex:1;
@@ -18085,7 +18074,7 @@ window.addEventListener('pagehide', () => {
 // UPDATES — js/update.js finds, fetches and applies a new build. This part
 // says when the app can be left, and puts the same page back afterwards.
 // ================================================================
-const APP_BUILD = '20261228d';
+const APP_BUILD = '20261229a';
 const RETURN_KEY = 'lb-update-return';
 let _booted = false;        // sign-in has finished, so there is a page to come back to
 let _holeTouched = false;   // something on the hole's scoring panel has been tapped

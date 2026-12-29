@@ -18,4 +18,5 @@ for (const f of files) for (const [, path] of read(f).matchAll(/^(?!\s*\/\/).*fr
   const u = new URL(path, new URL(f, 'http://x/')), url = u.pathname + u.search;
   assert.ok(essential.includes(url), `${f} imports ${url}, which sw2.js does not download`);
 }
+for (const [url] of read('admin-courses.html').matchAll(/\/js\/tee-pill\.js\?v=\w+/g)) assert.ok(essential.includes(url), `Course Admin loads ${url}: give admin-courses.html the new build tag too`);
 console.log('build tags ok', build);

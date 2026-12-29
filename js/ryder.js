@@ -8,13 +8,14 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules } from './setup.js?v=20261228d';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf } from './standings.js?v=20261228d';
+import { esc, plural, list, chevron, openRules } from './setup.js?v=20261229a';
+import { teeTag } from './tee-pill.js?v=20261229a';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf } from './standings.js?v=20261229a';
 import {
   TEAMS, other, cupGame, cupPoints, cupScore, cupWinner, matchState, matchCount, need, sitting, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
-} from './cup.js?v=20261228d';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261228d';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, RYDER_RULES } from './ryder-setup.js?v=20261228d';
+} from './cup.js?v=20261229a';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261229a';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, RYDER_RULES } from './ryder-setup.js?v=20261229a';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg } = T;
@@ -183,7 +184,7 @@ export function createCup(T) {
       key: `home-${rec.code}`, title: t.name, nav: true, back: ctx.hub, pill: live ? 'LIVE' : '',
       meta: T.seenText(rec) || `Ryder Cup${r ? `, round ${r.n} of ${t.rounds.length}` : ''}`,
       body: `<div class="sky is-top">${boardTop(rec)}${cupScore(rec.live).live ? `<div class="sky-foot is-mid"><span><small>AS IT STANDS ${standsLine(rec)}</small></span></div>` : ''}</div>
-        ${r ? `<div class="tn-hero on-dark"><small>Round ${r.n}${r.date ? `, ${dayText(r.date)}` : ''}</small><h2>${cupGame(r.game).title}</h2><p>${r.course ? `${esc(r.course.name)}, ${esc(r.course.tee.name)} tees, ${holesText(r.holes)}` : 'Course to be picked'}</p>${act}</div>` : ''}
+        ${r ? `<div class="tn-hero on-dark"><small>Round ${r.n}${r.date ? `, ${dayText(r.date)}` : ''}</small><h2>${cupGame(r.game).title}</h2><p>${r.course ? `${esc(r.course.name)} ${teeTag(app.teeOf(r.course))} ${holesText(r.holes)}` : 'Course to be picked'}</p>${act}</div>` : ''}
         ${org && loose.length ? `<div class="su-note is-amber"><b>${plural(loose.length, 'player')} without a team</b><span>${esc(list(loose.slice(0, 4).map(p => p.name)))}${loose.length > 4 ? ' and others' : ''}</span></div>` : ''}
         ${label('Rounds', `${half(cupPoints(t).total)} points in all`)}<div class="su-card">${t.rounds.map(x => sessionRow(rec, x)).join('')}</div>
         ${label('Teams')}<div class="cup-names">${TEAMS.map(k => `<div class="is-${k}"><b>${esc(team(rec, k).name)}</b><small>${esc(teamIds(t, k).map(name).join(', ')) || 'Nobody yet'}${team(rec, k).captain ? `<br>Captain: ${esc(team(rec, k).captain.name)}` : ''}</small></div>`).join('')}</div>

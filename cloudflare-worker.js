@@ -447,7 +447,7 @@ function mergeCourse(existing, updates) {
   if (problems.length) return { problems };
   const { latitude, longitude, ...rest } = { ...existing, ...updates };
   const cleared = updates?.latitude === null && updates?.longitude === null;
-  const card = c => JSON.stringify([c.name, c.location ?? null, c.town ?? null, c.country ?? null, c.tees]);
+  const card = c => JSON.stringify([c.name, c.location ?? null, c.town ?? null, c.country ?? null, (c.tees ?? []).map(({ color, ...t }) => t)]);   // a colour is not part of the card
   return { course: { ...rest, ...(cleared ? {} : { ...POSITION(existing), ...sent }) }, sameCard: card(existing) === card(rest) };
 }
 
@@ -544,7 +544,8 @@ async function handleAdminEdit(id, request, env) {
 
   const { course, sameCard, problems } = mergeCourse(existing, updates);
   if (problems) return apiErr('invalid_course', problems.join('. '), 422, { problems });
-  const moved = sameCard && JSON.stringify(POSITION(existing)) !== JSON.stringify(POSITION(course));
+  const looks = c => JSON.stringify([POSITION(c), (c.tees ?? []).map(t => t.color ?? null)]);
+  const moved = sameCard && looks(existing) !== looks(course);   // a new position or tee colour is not a corrected card
   const updated = {
     ...course,
     id,                                   // id is immutable
@@ -1324,7 +1325,7 @@ function t2rounds(list) {
       n: i + 1, status: r.status === 'closed' ? 'closed' : 'open',
       holes: ['front9', 'back9'].includes(r.holes) ? r.holes : 18, date: /^\d{4}-\d\d-\d\d$/.test(r.date ?? '') ? r.date : null,
       course: c && tee ? { id: t2text(c.id, 80), name: t2text(c.name, 80), ...(c.sharedId ? { sharedId: t2text(c.sharedId, 40) } : {}), ...(c.version ? { version: parseInt(c.version, 10) || 1 } : {}), ...(c.provisional ? { provisional: true } : {}),
-        tee: { name: t2text(tee.name, 40), par: nums(tee.par), si: nums(tee.si), ...(Array.isArray(tee.yards) ? { yards: nums(tee.yards) } : {}), courseRating: Number(tee.courseRating) || null, slopeRating: Number(tee.slopeRating) || null } } : null,
+        tee: { name: t2text(tee.name, 40), ...(teeColour(tee.color) ? { color: teeColour(tee.color) } : {}), par: nums(tee.par), si: nums(tee.si), ...(Array.isArray(tee.yards) ? { yards: nums(tee.yards) } : {}), courseRating: Number(tee.courseRating) || null, slopeRating: Number(tee.slopeRating) || null } } : null,
       groups: groups.map(g => ({ id: g.id, time: /^\d\d:\d\d$/.test(g.time ?? '') ? g.time : '', players: g.players,
         ...(['blue', 'red', 'half'].includes(g.award?.to) ? { award: { to: g.award.to, note: t2text(g.award.note, 80) } } : {}) })),
       ...(T2_CUP_GAMES[r.game] ? { game: r.game, turns: Object.fromEntries(T2_TEAMS.map(k => [k, Math.max(0, parseInt(r.turns?.[k], 10) || 0)])) } : {}),
@@ -3300,7 +3301,9 @@ const CREQ_ALERTS_DAY = 30;   // Resend's free plan is 100 a day, shared with re
 const CREQ_READY_DAY  = 40;
 const CREQ_REPORTS    = 20;   // open reports kept for one course
 const CREQ_PHOTO_MAX  = 900 * 1024;
-const TEE_COLOURS     = ['white', 'yellow', 'red', 'blue', 'black', 'green', 'gold', 'silver', 'orange', 'purple'];
+const TEE_COLOURS     = ['white', 'yellow', 'red', 'blue', 'navy', 'black', 'green', 'gold', 'silver', 'orange', 'purple', 'bronze', 'pink', 'teal'];   // js/tee-pill.js has the same list
+/** A tee's colour: a name from the list, #rrggbb, or two of them for a mixed tee, as "yellow/red". Anything else is null. */
+const teeColour = v => { const t = (typeof v === 'string' ? v : '').trim().toLowerCase(), p = t.split('/'); return p.length <= 2 && p.every(c => TEE_COLOURS.includes(c) || /^#[0-9a-f]{6}$/.test(c)) ? t : null; };
 
 /** One line of plain text, or '' when empty. */
 const creqText = (v, max) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ')
@@ -3644,7 +3647,7 @@ function checkCourse(input) {
       return v;
     };
     const first = tee.toLowerCase().split(/[\s(/-]/)[0];
-    const color = [t?.color, first].find(c => TEE_COLOURS.includes(c) || /^#[0-9a-f]{6}$/i.test(c ?? '')) ?? null;
+    const color = teeColour(t?.color) ?? (TEE_COLOURS.includes(first) ? first : null);
     return {
       name: tee, color, ...(['male', 'female'].includes(t?.gender) ? { gender: t.gender } : {}),
       par: t?.par, si: t?.si, yards: t?.yards ?? Array(holes === 9 ? 9 : 18).fill(null),

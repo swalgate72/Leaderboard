@@ -82,7 +82,7 @@ address, so only do that when Steve agrees.
 - `latitude` and `longitude`: where the clubhouse is, in decimal degrees (minus is south or west). Send both or neither, as numbers.
   Include them for every course you add, and check the point lands on the course. They let players sort courses by nearest.
   If you leave them out of a correction, the ones we hold stay.
-- `color`: white, yellow, red, blue, black, green, gold, silver, orange or purple. Left out, it is taken from the tee's name.
+- `color`: white, yellow, red, blue, navy, black, green, gold, silver, orange, purple, bronze, pink or teal. For a mixed tee give both, as `"yellow/red"`. Left out, it is taken from the first word of the tee's name. The app fills the tee's button with this colour, so check it matches the markers.
 - `gender`: `male` or `female`, or leave it out.
 - Keep the tees in the same order and with the same names when you correct a card. Put the longest first the first time.
 - `sourceNotes` is where the numbers came from, for Steve. Players never see it.

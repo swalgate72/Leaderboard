@@ -10,8 +10,9 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20261228d';
-import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261228d';
+} from './formats.js?v=20261229a';
+import { teePill, teeTag, teePicker } from './tee-pill.js?v=20261229a';
+import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20261229a';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -594,10 +595,10 @@ export function createSetup(app) {
         ${label('Holes')}${seg('holes', [[18, '18 holes'], ['front9', 'Front 9'], ['back9', 'Back 9']], setup.holes)}
         ${label('Date')}${seg('date', [['today', 'Today'], ['other', other ? longDate(setup.gameDate) : 'Another day']], other || flow().otherDay ? 'other' : 'today')}
         ${other || flow().otherDay ? `<label class="su-field"><input id="wd-date" type="date" value="${esc(setup.gameDate ?? today)}" aria-label="Date of the round"></label>` : ''}
-        ${label('Tees for everyone')}${seg('tee', tees.map((t, i) => [i, t.name]), setup.players.some(p => teeOf(p) !== setup.teeIdx) ? null : setup.teeIdx)}
+        ${label('Tees for everyone')}${teePicker('tee', tees, setup.players.some(p => teeOf(p) !== setup.teeIdx) ? null : setup.teeIdx)}
         ${tees.length > 1 && setup.players.length > 1 ? `${label('Or set tees for one player')}` : ''}
         <div class="su-card">${setup.players.map((p, i) => `<div class="su-row">${avatar(p)}<span class="su-id"><b>${esc(p.name)}</b><small>Course handicap ${whole(courseHcp(p))}</small></span>
-          ${tees.length > 1 && setup.players.length > 1 ? `<button type="button" class="su-pill" data-tee="${i}">${esc(tees[teeOf(p)]?.name ?? '')}</button>` : ''}</div>`).join('')}</div>
+          ${tees.length > 1 && setup.players.length > 1 ? teePill(tees[teeOf(p)], { attrs: `data-tee="${i}" aria-label="${esc(p.name)}: ${esc(tees[teeOf(p)]?.name)} tees, change"` }) : ''}</div>`).join('')}</div>
         ${setup.players.some(p => teePar(tees[teeOf(p)]) !== teePar(tees[setup.teeIdx])) ? `<p class="su-lead">Everyone is scored to par ${teePar(tees[setup.teeIdx])}. Players on a tee with a different par have the difference added to, or taken off, their course handicap.</p>` : ''}
         ${!tees[setup.teeIdx]?.slopeRating ? '<p class="su-lead">These tees have no slope or rating saved, so course handicaps are the index rounded.</p>' : ''}
 `,
@@ -622,7 +623,7 @@ export function createSetup(app) {
     const p = setup.players[i], c = course();
     sheet({
       title: `Tees for ${first(i)}`,
-      html: `<div class="su-card">${c.tees.map((t, k) => `<button type="button" class="su-row" data-k="${k}"><span class="su-id"><b>${esc(t.name)}</b><small>Course handicap ${whole(app.exactHandicap(p, k))}</small></span>${teeOf(p) === k ? '<em>Chosen</em>' : ''}</button>`).join('')}</div>`,
+      html: `<div class="su-card">${c.tees.map((t, k) => `<button type="button" class="su-row" data-k="${k}" aria-pressed="${teeOf(p) === k}"><span class="su-id"><b>${teeTag(t, { on: teeOf(p) === k })}</b><small>Course handicap ${whole(app.exactHandicap(p, k))}</small></span>${teeOf(p) === k ? '<em>Chosen</em>' : ''}</button>`).join('')}</div>`,
       buttons: [{ label: 'Cancel', quiet: true }],
       wire: el => on(el, '[data-k]', b => {
         const k = Number(b.dataset.k);
@@ -758,7 +759,7 @@ export function createSetup(app) {
     };
     const row = (k, v, to) => `<div class="su-row"><span class="su-id"><small>${k}</small><b>${v}</b></span><button type="button" class="su-pill" data-edit="${to}" aria-label="Edit ${k.toLowerCase()}">Edit</button></div>`;
     const teeNames = [...new Set(setup.players.map(p => c.tees[teeOf(p)]?.name))];
-    const teeTxt = teeNames.length > 1 ? setup.players.map((p, i) => `${esc(first(i))} ${esc(c.tees[teeOf(p)]?.name)}`).join(', ') : `${esc(teeNames[0])} tees`;
+    const teeTxt = teeNames.length > 1 ? setup.players.map((p, i) => `<span class="su-who-tee">${esc(first(i))} ${teeTag(c.tees[teeOf(p)])}</span>`).join(' ') : teeTag(c.tees[teeOf(setup.players[0])]);
     const wolf = isWolf(), last = catchUpHoles();
     const extra = [
       ...(wolf || match ? [] : gameChoices(g, f)),
@@ -778,7 +779,7 @@ export function createSetup(app) {
         <div class="su-card">
           ${row('Game', esc(wolf ? `Wolf, ${plural(f.size, 'player')}, ${f.gross ? 'gross' : 'net'} scores${f.blind ? ', Blind Wolf on' : ''}` : gameName()), 'game')}
           ${wolf ? (f.size === 4 ? row(last.length > 1 ? 'Last two holes' : 'Last hole', f.catchUp ? `Fewest points is Wolf on ${last.join(' and ')}` : 'Wolf order carries on', 'options') : '') : pairs ? row('Pairs', `${esc(list([first(0), first(1)]))}<br>vs ${esc(list([first(2), first(3)]))}`, 'pairs') : row(f.size === 1 ? 'Player' : 'Players', esc(list(setup.players.map((_, i) => first(i)))), 'players')}
-          ${row('Course', `${esc(c.name)}${teeNames.length > 1 ? '' : `, ${teeTxt}`}<br>${teeNames.length > 1 ? `${teeTxt}<br>` : ''}${holesTxt()}, ${setup.gameDate && setup.gameDate !== isoToday() ? longDate(setup.gameDate) : 'today'}${prov(c) && `<br>${prov(c)}`}`, 'course')}
+          ${row('Course', `${esc(c.name)}<br>${teeTxt}<br>${holesTxt()}, ${setup.gameDate && setup.gameDate !== isoToday() ? longDate(setup.gameDate) : 'today'}${prov(c) && `<br>${prov(c)}`}`, 'course')}
           ${row(extra ? 'Handicaps and options' : 'Handicaps', `${isGross(f) ? 'No handicap shots' : `${f.pct}% of ${f.basis === 'index' ? 'index' : 'course handicap'}`}${extra ? `<br>${esc(extra[0].toUpperCase() + extra.slice(1))}` : ''}`, 'options')}
         </div>
         ${wrong ? warning(wrong) : ''}

@@ -123,6 +123,9 @@
   .tee-name  { font-weight: 800; font-size: 0.95rem; margin-bottom: 0.25rem; }
   .tee-stats { font-size: 0.82rem; color: var(--muted); line-height: 1.6; }
 
+  .tee-flag  { color: var(--amber); font-size: 0.8rem; line-height: 1.45; margin-top: 0.25rem; }
+  .tee-dot   { display: inline-block; width: 13px; height: 13px; border-radius: 50%; border: 1px solid #cbd5e0; vertical-align: -1px; margin-left: 3px; }
+
   /* ── Hole table ── */
   .hole-table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
@@ -170,7 +173,7 @@
                     border: 1px solid var(--border); border-radius: var(--radius);
                     padding: 0.6rem; display: flex; gap: 0.4rem; flex-wrap: wrap;
                     box-shadow: 0 4px 16px rgba(0,0,0,0.4); width: 180px; }
-  .colour-swatch  { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent;
+  .colour-swatch  { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #5b657d;
                     cursor: pointer; transition: transform .1s; flex-shrink: 0; }
   .colour-swatch:hover   { transform: scale(1.15); }
   .colour-swatch.selected { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
@@ -370,7 +373,7 @@
             <tr><td>tees[].yards</td><td>No</td><td>Yards for each hole, as many as par, not one total. null for a hole you can’t confirm</td></tr>
             <tr><td>tees[].courseRating</td><td>No</td><td>A number such as 70.5, or null</td></tr>
             <tr><td>tees[].slopeRating</td><td>No</td><td>A number from 55 to 155, or null</td></tr>
-            <tr><td>tees[].color</td><td>No</td><td>white, yellow, red, blue, black, green, gold, silver, orange or purple. Taken from the tee’s name if left out</td></tr>
+            <tr><td>tees[].color</td><td>No</td><td>white, yellow, red, blue, navy, black, green, gold, silver, orange, purple, bronze, pink or teal. Two for a mixed tee, as yellow/red. Taken from the tee’s name if left out</td></tr>
             <tr><td>tees[].gender</td><td>No</td><td>male or female</td></tr>
           </table>
           <p>Numbers are plain numbers, not text in quotes. Without a course rating and slope, the app can’t work out a course handicap.</p>
@@ -400,6 +403,7 @@
 
     <div id="approved-section" style="display:none;">
       <div class="section-label">✅ Approved Courses</div>
+      <div id="tee-colour-note" class="tee-flag" style="display:none;margin-bottom:0.6rem;"><span id="tee-colour-text"></span> <label style="white-space:nowrap;"><input type="checkbox" id="tee-colour-only" onchange="renderList($('search').value)"> Show only these</label></div>
       <div id="approved-list"></div>
     </div>
   </div>
@@ -643,7 +647,7 @@ async function submitCourseJson() {
   if (problems.length) { msg.style.color = 'var(--red)'; msg.textContent = 'Not sent. Please fix:\n' + problems.join('\n'); return; }
 
   // Auto-assign colour from tee name — match first word, ignoring "(Men)"/"(Women)" suffix
-  const PALETTE_KEYS = new Set(['white','yellow','red','blue','black','green','gold','silver','orange','purple']);
+  const PALETTE_KEYS = new Set(Object.keys((Tee ??= await import('/js/tee-pill.js?v=20261229a')).TEE_COLOURS));
   if (Array.isArray(data.tees)) {
     data.tees = data.tees.map(t => {
       if (!t.color) {
@@ -1060,10 +1064,13 @@ document.getElementById('tourns-list').addEventListener('click', async e => {
 
 // ── Data ──────────────────────────────────────────────────────────
 let allApproved = [];
+// Tee colours come from the app's own list, so this page and the app always agree
+let Tee = null;
 let allPending  = [];
 
 async function loadCourses() {
   try {
+    Tee ??= await import('/js/tee-pill.js?v=20261229a');
     const [aRes, pRes] = await Promise.all([
       adminFetch('/courses?limit=200'),
       adminFetch('/courses/pending?limit=200'),
@@ -1094,7 +1101,7 @@ function renderList(filter = '') {
 
   const q = filter.toLowerCase().trim();
 
-  const filtered_a = q ? allApproved.filter(c =>
+  const filtered_a = $('tee-colour-only').checked ? allApproved.filter(c => teeProblems(c).length) : q ? allApproved.filter(c =>
     (c.name??'').toLowerCase().includes(q) ||
     (c.location??'').toLowerCase().includes(q) ||
     (c.town??'').toLowerCase().includes(q)
@@ -1121,6 +1128,9 @@ function renderList(filter = '') {
   appEl.innerHTML = '';
   filtered_a.forEach(c => appEl.appendChild(courseRow(c, false)));
   document.getElementById('approved-section').style.display = filtered_a.length ? '' : 'none';
+  const toFix = allApproved.filter(c => teeProblems(c).length);
+  $('tee-colour-note').style.display = toFix.length ? '' : 'none';
+  $('tee-colour-text').textContent = `${toFix.length} ${toFix.length === 1 ? 'course has' : 'courses have'} tee colours to check. Without a colour, the app shows a plain grey tee.`;
 
   if (!filtered_a.length && !filtered_p.length) {
     appEl.innerHTML = '<div class="empty">No courses found.</div>';
@@ -1129,6 +1139,9 @@ function renderList(filter = '') {
 }
 
 function filterCourses(val) { renderList(val); }
+
+// ["Navy: saved as Blue", "Front (Men): no colour"]
+const teeProblems = c => (c.tees ?? []).map(t => [t.name, Tee.colourProblem(t)]).filter(([, p]) => p).map(([n, p]) => `${n}: ${p}`);
 
 function courseRow(c, isPending) {
   const holeCount = holeCountFor(c);
@@ -1148,6 +1161,7 @@ function courseRow(c, isPending) {
         <span>${holeCount} holes</span>
         <span>${dateStr}</span>
       </div>
+      ${teeProblems(c).length ? `<div class="tee-flag">Tee colours: ${esc(teeProblems(c).join(', '))}</div>` : ''}
     </div>
     <button class="btn btn-edit btn-sm" data-id="${esc(c.id)}" data-pending="${isPending}" onclick="openCourse(this.dataset.id, this.dataset.pending==='true')">Edit</button>
   `;
@@ -1243,11 +1257,11 @@ function renderTeeCards(tees) {
     const yards = totalYards(t.yards);
     const card = document.createElement('div');
     card.className = 'tee-card';
-    card.style.borderColor = teeBorderColor(t.color);
+    card.style.borderColor = teeEdge(t);
 
     if (_editMode) {
       const col = t.color ?? '';
-      const colHex = colourHex(col);
+      const [first = '', second = ''] = splitColour(col, t.name);
       card.innerHTML = `
         <div class="edit-section">
           <label>Tee name
@@ -1255,11 +1269,14 @@ function renderTeeCards(tees) {
           </label>
           <label style="position:relative;">
             <button type="button" class="colour-btn" id="cbtn-${ti}" onclick="toggleColourPopover(${ti},this)">
-              <span class="btn-dot" id="cdot-${ti}" style="background:${colHex || 'var(--surface2)'};${!colHex?'border-style:dashed':''}"></span>
-              <span id="clabel-${ti}">${col ? esc(col.charAt(0).toUpperCase()+col.slice(1)) : 'None'}</span>
+              <span class="btn-dot" id="cdot-${ti}" style="background:${teeFill(t)};${Tee.readColour(col, t.name).hexes.length ? '' : 'border-style:dashed'}"></span>
+              <span id="clabel-${ti}">${esc(Tee.colourLabel(first))}</span>
               <span style="margin-left:auto;opacity:.5;font-size:0.75rem;">▾</span>
             </button>
             <div class="colour-popover" id="cp-${ti}" style="display:none;margin-top:0.25rem;"></div>
+          </label>
+          <label>Second colour, for a mixed tee
+            <select id="c2-${ti}"><option value="">None</option>${Object.keys(Tee.TEE_COLOURS).map(k => `<option value="${k}"${k === second ? ' selected' : ''}>${esc(Tee.colourLabel(k))}</option>`).join('')}</select>
           </label>
           <div class="rating-row">
             <label>Course rating
@@ -1274,11 +1291,12 @@ function renderTeeCards(tees) {
           ${yards > 0 ? `<div class="tee-stats">Total yards: <strong>${yards.toLocaleString()}</strong></div>` : ''}
         </div>
       `;
-      _selectedColour[ti] = col;
+      _selectedColour[ti] = first;
     } else {
       const old = oldTeeOf(_approvedVersion, t, ti), was = k => (_isPending && old && String(old[k] ?? '') !== String(t[k] ?? '') ? ` <span class="was">was ${esc(old[k] ?? 'blank')}</span>` : '');
       card.innerHTML = `
-        <div class="tee-name" style="color:${teeTextColor(t.color)}">${esc(t.name ?? 'Tee')} ${colorSwatch(t.color)}${_isPending && _approvedVersion && !old ? ' <span class="was">new tee</span>' : was('name')}</div>
+        <div class="tee-name">${esc(t.name ?? 'Tee')} <span class="tee-dot" style="background:${teeFill(t)}"></span>${_isPending && _approvedVersion && !old ? ' <span class="was">new tee</span>' : was('name')}</div>
+        ${Tee.colourProblem(t) ? `<div class="tee-flag">${esc(Tee.colourProblem(t)[0].toUpperCase() + Tee.colourProblem(t).slice(1))}</div>` : ''}
         <div class="tee-stats">
           ${t.courseRating != null ? `Course rating: <strong>${esc(t.courseRating)}</strong>${was('courseRating')}<br>` : ''}
           ${t.slopeRating  != null ? `Slope rating: <strong>${esc(t.slopeRating)}</strong>${was('slopeRating')}<br>`  : ''}
@@ -1311,7 +1329,7 @@ function toggleColourPopover(ti, btn) {
 
   // Build swatches if empty
   if (!pop.children.length) {
-    COLOURS.forEach(c => {
+    [...Object.entries(Tee.TEE_COLOURS).map(([key, hex]) => ({ key, hex, label: Tee.colourLabel(key) })), { key: '', hex: '', label: 'None' }].forEach(c => {
       const sw = document.createElement('span');
       sw.className = 'colour-swatch' + (c.key === '' ? ' none-swatch' : '') +
                      (c.key === (_selectedColour[ti] ?? '') ? ' selected' : '');
@@ -1329,7 +1347,7 @@ function toggleColourPopover(ti, btn) {
         if (lbl) lbl.textContent = c.label;
         // Update card border
         const card = btn.closest('.tee-card');
-        if (card) card.style.borderColor = c.key ? teeBorderColor(c.key) : 'var(--border)';
+        if (card) card.style.borderColor = teeEdge({ color: c.key });
       };
       pop.appendChild(sw);
     });
@@ -1403,7 +1421,7 @@ function renderHoleTable(course, oldCourse) {
 
     // ── Yards ──
     html += `<tr>`;
-    html += `<td class="row-label" rowspan="${rowspan}" style="border-right:3px solid ${teeBorderColor(tee.color)}">${esc(tee.name ?? 'Tee')}</td>`;
+    html += `<td class="row-label" rowspan="${rowspan}" style="border-right:3px solid ${teeEdge(tee)}">${esc(tee.name ?? 'Tee')}</td>`;
     html += `<td class="row-label">Yards</td>`;
     let fY = 0, bY = 0;
     front.forEach(n => {
@@ -1551,7 +1569,9 @@ async function saveEdits() {
     const cr   = document.getElementById('cr-' + ti)?.value.trim();
     const sr   = document.getElementById('sr-' + ti)?.value.trim();
     const name = document.getElementById('tn-' + ti)?.value.trim();
-    const col  = _selectedColour[ti] ?? t.color ?? '';
+    const c1 = _selectedColour[ti], c2 = document.getElementById('c2-' + ti)?.value ?? '', was = splitColour(t.color, t.name);
+    // Untouched colours stay exactly as they were saved
+    const col = c1 === undefined || (c1 === (was[0] ?? '') && c2 === (was[1] ?? '')) ? t.color ?? '' : [c1, c2].filter(Boolean).join('/');
     return {
       ...t,
       name:         name !== '' && name != null ? name : t.name,
@@ -1660,46 +1680,14 @@ async function deleteCourse() {
 }
 
 // ── Colour palette ────────────────────────────────────────────────
-const COLOURS = [
-  { key: 'white',  hex: '#e2e8f0', label: 'White'  },
-  { key: 'yellow', hex: '#f6e05e', label: 'Yellow' },
-  { key: 'red',    hex: '#fc8181', label: 'Red'    },
-  { key: 'blue',   hex: '#63b3ed', label: 'Blue'   },
-  { key: 'black',  hex: '#4a5568', label: 'Black'  },
-  { key: 'green',  hex: '#68d391', label: 'Green'  },
-  { key: 'gold',   hex: '#d4af37', label: 'Gold'   },
-  { key: 'silver', hex: '#a0aec0', label: 'Silver' },
-  { key: 'orange', hex: '#f6ad55', label: 'Orange' },
-  { key: 'purple', hex: '#b794f4', label: 'Purple' },
-  { key: '',       hex: '',        label: 'None'   },
-];
-
 // Track selected colours per tee index
 const _selectedColour = {};
 
-function buildColourPalette(containerId, ti, currentColour) {
-  _selectedColour[ti] = currentColour ?? '';
-  const wrap = document.getElementById(containerId);
-  if (!wrap) return;
-  wrap.innerHTML = '';
-  COLOURS.forEach(c => {
-    const sw = document.createElement('span');
-    sw.className = 'colour-swatch' + (c.key === '' ? ' none-swatch' : '') +
-                   (c.key === _selectedColour[ti] ? ' selected' : '');
-    sw.title = c.label;
-    if (c.key !== '') sw.style.background = c.hex;
-    else sw.textContent = '×';
-    sw.onclick = () => {
-      _selectedColour[ti] = c.key;
-      wrap.querySelectorAll('.colour-swatch').forEach(s => s.classList.remove('selected'));
-      sw.classList.add('selected');
-      // Update the card border live
-      const card = wrap.closest('.tee-card');
-      if (card) card.style.borderColor = c.key ? teeBorderColor(c.key) : 'var(--border)';
-    };
-    wrap.appendChild(sw);
-  });
-}
+// The one or two colours a tee is saved with: names where they have one, else the shade itself
+const splitColour = (color, name) => { const c = Tee.readColour(color, name); return c.hexes.map((hex, i) => Object.keys(Tee.TEE_COLOURS).find(k => Tee.TEE_COLOURS[k] === hex) ?? hex); };
+const teeFill = t => { const [a, b] = Tee.readColour(t.color, t.name).hexes; return b ? `linear-gradient(120deg, ${a} 50%, ${b} 50%)` : a ?? 'transparent'; };
+// Dark tees would vanish as a line on this dark page
+const teeEdge = t => { const [a] = Tee.readColour(t.color, t.name).hexes; return !a ? 'var(--border)' : Tee.contrast(a, '#1A1A1A') < 1.5 ? '#8792a8' : a; };
 
 // ── Helpers ───────────────────────────────────────────────────────
 function asArray(v) {
@@ -1728,32 +1716,6 @@ function fmtDate(iso) {
 
 function esc(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
-function colorSwatch(color) {
-  if (!color) return '';
-  const map = { yellow:'#f6e05e', red:'#fc8181', blue:'#63b3ed', white:'#e2e8f0', black:'#1a202c', green:'#68d391', gold:'#d4af37' };
-  const hex = esc(map[String(color).toLowerCase()] ?? color);
-  return `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${hex};border:1px solid rgba(255,255,255,0.2);vertical-align:middle;margin-left:3px;"></span>`;
-}
-
-function colourHex(color) {
-  if (!color) return '';
-  const map = { white:'#e2e8f0', yellow:'#f6e05e', red:'#fc8181', blue:'#63b3ed',
-                black:'#4a5568', green:'#68d391', gold:'#d4af37', silver:'#a0aec0',
-                orange:'#f6ad55', purple:'#b794f4' };
-  return map[color?.toLowerCase()] ?? '';
-}
-
-function teeBorderColor(color) {
-  const map = { yellow:'#f6e05e', red:'#fc8181', blue:'#63b3ed', white:'#555', black:'#888',
-                green:'#68d391', gold:'#d4af37', silver:'#a0aec0', orange:'#f6ad55', purple:'#b794f4' };
-  return map[color?.toLowerCase()] ?? '#2e3349';
-}
-
-function teeTextColor(color) {
-  const map = { yellow:'#f6e05e', red:'#fc8181', blue:'#63b3ed', white:'#e2e8f0', black:'#aaa', green:'#68d391', gold:'#d4af37' };
-  return map[color?.toLowerCase()] ?? '#e8eaf0';
 }
 
 // ── Start ────────────────────────────────────────────────────────
