@@ -5,11 +5,12 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261229a';
-import { esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261229a';
-import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261229a';
-import { teePicker, teeTag } from './tee-pill.js?v=20261229a';
-import { shortNames } from '../scoring.js?v=20261229a';
+import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261229b';
+import { pairStats, esc, plural, list, gameDefaults, shotsByHole, cardProblem, openRules } from './setup.js?v=20261229b';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf } from './standings.js?v=20261229b';
+import { teePicker, teeTag } from './tee-pill.js?v=20261229b';
+import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261229b';
+import { shortNames } from '../scoring.js?v=20261229b';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -111,7 +112,7 @@ export const biggestGroup = d => Math.max(0, ...(d.groups?.length ? d.groups : d
 
 // ── Groups: tap a player, then who to swap with, or a space ──────
 // Groups can be any size up to four, and different from each other.
-// pairs: 'show' puts partners together; 'keep' moves whole pairs, once they have played a round
+// pairs: 'keep' shows partners together and moves whole pairs, once they have played a round
 // moved() is called when somebody has changed place; more: groups can be added and empty ones removed
 export function groupsPart(ctx, st, redraw, { players, game = null, pairs = '', locked = new Set(), times = true, bar = null, add = false, more = false, moved = () => {} }) {
   const size = MAX_ON_PHONE, notes = groupNotes(st.groups, game), tell = notes.filter(n => !n.soft), soft = notes.filter(n => n.soft);
@@ -169,6 +170,34 @@ export function groupsPart(ctx, st, redraw, { players, game = null, pairs = '', 
       el.querySelectorAll('[data-time]').forEach(o => { if (o !== x) o.value = g.find(q => q.id === o.dataset.time)?.time ?? ''; });
       ctx.saved?.();
     })),
+  };
+}
+
+// ── Pairs within the groups ──────────────────────────────────────
+// st = { groups, paired }: paired is the pairs made so far, and each group's players are kept pair by pair,
+// which is how every phone reads them. changed() is called after each change, to save and draw again.
+export const pairsAsTheyAre = groups => groups.flatMap(g => pairsOf(g.players)).filter(p => p.length === 2);
+export function pairsPart(ctx, st, changed, { players, settings, round, locked = new Set() }) {
+  const secs = () => st.groups.filter(g => g.players.length).map(g => sectionOf(g.id, g.players, st.paired, { title: `Group ${g.id.slice(1)}`, note: locked.has(g.id) ? 'Started' : g.time ?? '', locked: locked.has(g.id) }));
+  const name = firstNames(players), byId = new Map(players.map(p => [p.id, p])), hcps = ids => ids.map(id => handicapFor(byId.get(id), settings, round));
+  const { offset, count } = holesOf(round), si = round.course?.tee?.si?.slice(offset, offset + count) ?? null;
+  const pairer = createPairer({
+    get: secs, first: name, sheet: ctx.sheet, pairName: i => `Pair ${i + 1}`,
+    player: id => ({ name: byId.get(id).name, sub: `Handicap ${ctx.app.fmtIndex(byId.get(id).adj ?? byId.get(id).hcp)}` }),
+    stats: () => (p, s) => pairStats(settings, hcps(p), { other: s.pairs.length === 2 ? hcps(s.pairs.find(q => q !== p)) : null, si }),
+    set: next => {
+      next.forEach(s => { st.groups.find(g => g.id === s.id).players = membersOf(s); });
+      st.paired = next.flatMap(s => s.pairs);
+      changed();
+    },
+  });
+  return {
+    html: () => {
+      const placed = new Set(st.groups.flatMap(g => g.players)), out = players.filter(p => !placed.has(p.id));
+      return `<div data-pairs></div>${notesHtml(groupNotes(st.groups, gameById(settings.game)).filter(n => !n.soft))}${out.length ? `<p class="su-lead su-gap">${esc(list(out.map(p => name(p.id))))} ${out.length > 1 ? 'are' : 'is'} not in a group.</p>` : ''}`;
+    },
+    why: () => whyNot(secs(), name),
+    wire: el => pairer.mount(el.querySelector('[data-pairs]')),
   };
 }
 
@@ -304,14 +333,16 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
   }
   // A draft from when every group had one size keeps the groups it has
   if (d.size) { d.moved ||= d.groups.length > 1; delete d.size; d.settings.size = MAX_ON_PHONE; }
-  const st = { picked: null, groups: d.groups };
-  const save = () => { d.groups = st.groups; saveDraft(d); };
+  // A draft from before pairs were made by hand has them in the order of each group
+  const st = { picked: null, groups: d.groups, paired: d.paired ?? (d.step > 4.5 ? pairsAsTheyAre(d.groups) : []) };
+  let pairing = null;
+  const save = () => { d.groups = st.groups; d.paired = st.paired; saveDraft(d); };
   ctx.keepDraft = save;
   const wctx = { ...ctx, saved: save };
   const game = () => gameById(d.settings.game), pairs = () => isPairsGame(game());
   // A minimum number of drives each has to fit the biggest team
   const fitDrives = () => { const s = d.settings, most = mostDrives(Math.min(...d.rounds.map(r => holesOf(r).count)), pairs() ? 2 : Math.max(2, biggestGroup({ ...d, groups: st.groups }))); ['drives', 'minDrives'].forEach(k => { if (s[k] > most) s[k] = most; }); };
-  const go = step => { if (step > 4) { st.groups.filter(g => !g.players.length).forEach(g => dropGroup(st.groups, g.id)); renumber(); } if (step >= 5) fitDrives(); d.step = step; st.picked = null; save(); draw(); };
+  const go = step => { if (step > 4) { st.groups.filter(g => !g.players.length).forEach(g => dropGroup(st.groups, g.id)); renumber(); } if (step >= 5) fitDrives(); d.step = step; st.picked = pairing = null; save(); draw(); };
   const regroup = () => { st.groups = makeGroups(d.players.map(p => p.id), MAX_ON_PHONE, game(), st.groups); st.picked = null; save(); };
   const moved = () => { d.moved = true; };
   const page = p => ctx.page({ title: 'New tournament', meta: `Step ${Math.floor(d.step)} of 6, ${d.step === 4.5 ? 'pairs' : STEPS[Math.floor(d.step)]}`, step: Math.floor(d.step), ...p, key: `new${d.step}` });
@@ -427,13 +458,11 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
   }
 
   function pairsPage() {
-    const part = groupsPart(wctx, st, () => { save(); draw(); }, { players: d.players, game: game(), pairs: 'show', times: false, moved });
+    pairing ??= pairsPart(wctx, st, () => { moved(); save(); draw(); }, { players: d.players, settings: d.settings, round: d.rounds[0] });
     page({
-      back: () => go(4),
-      body: `${st.picked ? '' : '<p class="su-lead">Tap a player, then tap who to swap with.</p>'}${part.html}
-        <button type="button" class="su-second tn-wide" data-a="mix">Shuffle all pairs</button>`,
-      foot: footer('Next: options'),
-      on: { ...part.on, mix: () => { mixUp(); moved(); save(); draw(); }, next: () => go(5) },
+      title: 'Pick the pairs', meta: `${gameName(d.settings)}, step 4 of 6`, back: () => go(4),
+      body: `${pairing.html()}${st.groups.length > 1 ? '<p class="su-lead su-gap">Shuffling mixes everyone, across all the groups.</p>' : ''}`,
+      foot: footer('Next: options', { why: pairing.why() }), on: { next: () => go(5) }, wire: pairing.wire,
     });
   }
 

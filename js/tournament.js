@@ -9,18 +9,18 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261229a';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261229a';
-import { teeTag } from './tee-pill.js?v=20261229a';
-import { boardHtml, signed } from './board.js?v=20261229a';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261229b';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261229b';
+import { teeTag } from './tee-pill.js?v=20261229b';
+import { boardHtml, signed } from './board.js?v=20261229b';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261229a';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261229a';
-import { createCup } from './ryder.js?v=20261229a';
-import { RYDER_RULES } from './ryder-setup.js?v=20261229a';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261229a';
+} from './standings.js?v=20261229b';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261229b';
+import { createCup } from './ryder.js?v=20261229b';
+import { RYDER_RULES } from './ryder-setup.js?v=20261229b';
+import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261229b';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -1124,11 +1124,21 @@ export function createTournaments(app) {
     groupEditor(rec, r, { picked: null, groups: r.groups.map(g => ({ ...g, players: [...g.players] })) }, { title: 'Move players' });
   }
   function groupEditor(rec, r, st, { title, pick = false }) {
-    const { t } = rec.live, game = gameById(t.settings.game), pairs = isPairsGame(game) ? (r.n > 1 ? 'keep' : 'show') : '';
+    const { t } = rec.live, game = gameById(t.settings.game), pairs = isPairsGame(game) && r.n > 1 ? 'keep' : '', choosing = isPairsGame(game) && r.n === 1;
     // The same field drawn again keeps to groups no bigger than last time, so threes stay threes
     const last = [...t.rounds].reverse().find(x => x.n < r.n && x.groups.length)?.groups ?? [], sizes = last.map(g => g.players.length);
     const size = sizes.length && sizes.reduce((a, b) => a + b, 0) === rec.live.players.length ? Math.max(...sizes) : MAX_ON_PHONE;
     const locked = startedGroups(rec.live, r);
+    // Pairs are picked on a page of their own, after the groups. The ones already out are kept where they can be.
+    if (choosing) st.paired = pairsAsTheyAre(r.groups);
+    const pairPage = () => {
+      const show = () => {
+        view = { code: rec.code, draw: () => {} };
+        page({ key: 'pairs', title: 'Pick the pairs', meta: `${gameName(t.settings)}, round ${r.n}`, back: () => { st.picked = null; draw(); }, body: pairing.html(), foot: footer('Save pairs', { why: pairing.why() }), on: { next: save }, wire: pairing.wire });
+      };
+      const pairing = pairsPart(ctx, st, show, { players: rec.live.players, settings: t.settings, round: r, locked });
+      show();
+    };
     const draw = () => {
       view = { code: rec.code, draw: () => {} };
       const part = groupsPart(ctx, st, draw, { players: rec.live.players, game, pairs, locked, more: true });
@@ -1136,25 +1146,28 @@ export function createTournaments(app) {
         key: 'groups', title, meta: t.name, back: () => controls(rec),
         body: `${pick ? `${seg('how', [['same', 'Same groups'], ['pos', 'By position'], ...(pairs ? [] : [['mix', 'Mix up']])], st.how)}<p class="su-lead su-gap">${{ same: 'The same people play together again.', pos: 'Drawn from the standings. The leaders go out in the last group.', mix: 'A fresh random draw.' }[st.how] ?? ''}</p>` : `<p class="su-lead">Tap a player, then who to swap with or where to move them. Groups can be different sizes.${locked.size ? ' Groups that have started can’t change.' : ''}</p>`}
           ${part.html}`,
-        foot: footer('Save groups'),
+        foot: footer(choosing ? 'Next: pairs' : 'Save groups'),
         segs: { how: v => { st.how = v; st.picked = null; if (v === 'same') { nextGroups(rec); return; } st.groups = v === 'pos' ? redrawGroups(rec.live, size) : makeGroups(shuffle(rec.live.players.map(p => p.id)), size, game, st.groups); draw(); } },
         on: {
           ...part.on,
-          next: (_, b) => run(b, 'Saving…', async () => {
-            let clash = false;
-            await change(rec, live => {
-              const now = startedGroups(live, r), cur = live.t.rounds[r.n - 1];
-              // A group that started while this page was open keeps its players
-              if ([...now].some(id => !locked.has(id) && (cur.groups.find(g => g.id === id)?.players.join() !== st.groups.find(g => g.id === id)?.players.join()))) { clash = true; return null; }
-              return { rounds: live.t.rounds.map(x => (x.n === r.n ? { ...x, groups: st.groups.filter(g => g.players.length) } : x)) };
-            });
-            if (clash) { sheet({ title: 'A group has just started', text: 'Its players can’t be moved now. Make your changes again.', buttons: [{ label: 'OK', main: true }] }); moveGroups(rec); return; }
-            say('Groups saved'); if (pick) home(rec); else controls(rec);
-          }),
+          next: choosing ? pairPage : save,
         },
         wire: part.wire,
       });
     };
+    function save(_, b) {
+      return run(b, 'Saving…', async () => {
+        let clash = false;
+        await change(rec, live => {
+          const now = startedGroups(live, r), cur = live.t.rounds[r.n - 1];
+          // A group that started while this page was open keeps its players
+          if ([...now].some(id => !locked.has(id) && (cur.groups.find(g => g.id === id)?.players.join() !== st.groups.find(g => g.id === id)?.players.join()))) { clash = true; return null; }
+          return { rounds: live.t.rounds.map(x => (x.n === r.n ? { ...x, groups: st.groups.filter(g => g.players.length) } : x)) };
+        });
+        if (clash) { sheet({ title: 'A group has just started', text: 'Its players can’t be moved now. Make your changes again.', buttons: [{ label: 'OK', main: true }] }); moveGroups(rec); return; }
+        say(choosing ? 'Pairs saved' : 'Groups saved'); if (pick) home(rec); else controls(rec);
+      });
+    }
     draw();
   }
 

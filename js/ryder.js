@@ -8,14 +8,15 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules } from './setup.js?v=20261229a';
-import { teeTag } from './tee-pill.js?v=20261229a';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf } from './standings.js?v=20261229a';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261229b';
+import { teeTag } from './tee-pill.js?v=20261229b';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261229b';
 import {
-  TEAMS, other, cupGame, cupPoints, cupScore, cupWinner, matchState, matchCount, need, sitting, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
-} from './cup.js?v=20261229a';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261229a';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, RYDER_RULES } from './ryder-setup.js?v=20261229a';
+  TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, sitting, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
+} from './cup.js?v=20261229b';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261229b';
+import { createPairer, sectionOf, whyNot } from './pairs.js?v=20261229b';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, RYDER_RULES } from './ryder-setup.js?v=20261229b';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg } = T;
@@ -204,15 +205,15 @@ export function createCup(T) {
   function pick(rec, k, as) {
     const n = pickRound(rec.live)?.n;
     if (!n || !canPick(rec, k)) { home(rec); return; }
-    const st = { slot: null }, draft = () => ((rec.picks ??= {})[n] ??= {})[k] ??= { ids: [], sent: false, turn: 0 };
-    let sending = false;
+    const draft = () => ((rec.picks ??= {})[n] ??= {})[k] ??= { ids: [], sent: false, turn: 0 };
+    let sending = false, pairer = null, now = null;
     const draw = () => {
       rec = T.all.get(rec.code) ?? rec;
       const { t, players } = rec.live, r = t.rounds.find(x => x.n === n);
       if (r.groups.length || roundClosed(r)) { session(rec, n); return; }
       show(rec, () => { const now = T.all.get(rec.code)?.live.t.rounds.find(x => x.n === n); if (now?.groups.length) session(rec, n); });
       const g = cupGame(r.game), solo = g.size === 1, own = teamIds(t, k), want = need(t, r), byId = new Map(players.map(p => [p.id, p])), name = firstNames(players), d = draft(), x = team(rec, k), them = team(rec, other(k));
-      const head = { key: `pick-${k}`, title: `${x.name}, round ${n}`, meta: as === 'captain' ? `You are captain of ${x.name}` : `Organiser, picking for ${x.name}`, back: () => (as === 'captain' ? home(rec) : captains(rec)) };
+      const head = { key: `pick-${k}`, title: solo || isIn(rec, r, k) ? `${x.name}, round ${n}` : 'Pick the pairs', meta: solo || isIn(rec, r, k) ? (as === 'captain' ? `You are captain of ${x.name}` : `Organiser, picking for ${x.name}`) : `${g.title}, round ${n}, ${x.name}`, back: () => (as === 'captain' ? home(rec) : captains(rec)) };
       const line = id => `<b>${esc(name(id))}</b> <small>${app.fmtIndex(byId.get(id)?.adj ?? byId.get(id)?.hcp)}</small>`;
       const status = `<div class="cup-in">${TEAMS.map(q => `<span class="is-${q}"><b>${esc(team(rec, q).name)}</b><small>${isIn(rec, r, q) ? 'Pairings in' : 'Waiting'}</small></span>`).join('')}</div>`;
 
@@ -226,29 +227,35 @@ export function createCup(T) {
       // Someone who has left the team since this was started is dropped
       d.ids = solo ? [...d.ids.filter(id => own.includes(id)), ...own.filter(id => !d.ids.includes(id))] : Array.from({ length: want }, (_, i) => (own.includes(d.ids[i]) ? d.ids[i] : null));
       if (solo && !d.touched) d.ids = [...own];
-      const chosen = solo ? d.ids.slice(0, want) : d.ids, bench = own.filter(id => !chosen.includes(id)), left = want - chosen.filter(Boolean).length, again = left ? [] : missedTwice(t, n, k, chosen);
-      const next = st.slot ?? d.ids.indexOf(null);
+      const chosen = solo ? d.ids.slice(0, want) : d.ids, left = want - chosen.filter(Boolean).length, again = left ? [] : missedTwice(t, n, k, chosen);
+      // Pairs, for this team alone: nothing about the other team ever reaches this page
+      const secs = () => { const ids = draft().ids, two = Array.from({ length: want / 2 }, (_, i) => ids.slice(i * 2, i * 2 + 2)).filter(p => p[0] && p[1]); return [sectionOf(k, own, two, { max: want / 2 })]; };
+      const settings = cupSettings(t, r), hcp = id => handicapFor(byId.get(id), settings, r), missed = () => { const before = t.rounds.find(q => q.n === n - 1)?.groups ?? [], in_ = new Set(before.flatMap(m => m.players)); return before.length ? own.filter(id => !in_.has(id)) : []; };
+      if (!solo) pairer ??= createPairer({
+        get: () => now.secs(), first: id => now.name(id), sheet, ordered: true, colour: k, pairName: i => `Match ${i + 1}`,
+        player: id => ({ name: now.byId.get(id).name, sub: `Handicap ${app.fmtIndex(now.byId.get(id).adj ?? now.byId.get(id).hcp)}` }),
+        stats: () => p => (settings.pct ? pairStats(settings, p.map(now.hcp)) : {}), must: () => now.missed(),
+        full: 'Every match is filled. Slide them onto a player in a match to swap, or split a pair.',
+        set: ([s]) => { const e = draft(); e.ids = s.pairs.flat(); while (e.ids.length < now.want) e.ids.push(null); now.keepDraft(); },
+      });
       const keepDraft = () => { d.touched = true; keep(rec); draw(); };
+      now = { secs, name, byId, hcp, missed, want, keepDraft };   // as they stand at the latest drawing
       const body = solo
         ? `<p class="su-lead">Drag to reorder, or use the arrows. Your number 1 plays their number 1.</p>
           <div class="cup-order" id="cup-order">${d.ids.map((id, i) => `${i === want ? `<div class="cup-cut">Sitting out</div>` : ''}<div class="cup-line${i >= want ? ' is-out' : ''}" data-i="${i}"><span class="cup-grip" aria-hidden="true">≡</span>${i < want ? badge(i + 1, true) : ''}<span class="su-id">${line(id)}</span><button type="button" data-a="up" data-v="${i}" aria-label="Move ${esc(name(id))} up"${i ? '' : ' disabled'}>↑</button><button type="button" data-a="down" data-v="${i}" aria-label="Move ${esc(name(id))} down"${i < d.ids.length - 1 ? '' : ' disabled'}>↓</button></div>`).join('')}</div>`
-        : `<p class="su-lead">Tap players to fill the matches in order of play. Tap one in a match to take them out.</p>
-          ${Array.from({ length: want / 2 }, (_, i) => `<div class="su-card tn-group"><div class="tn-group-top"><b>Match ${i + 1}</b></div><div class="tn-chips">${[0, 1].map(j => { const at = i * 2 + j, id = d.ids[at]; return id ? `<button type="button" class="tn-chip is-${k}" data-a="empty" data-v="${at}">${line(id)}</button>` : `<button type="button" class="tn-chip is-space${at === next ? ' is-next' : ''}" data-a="slot" data-v="${at}">${at === next ? 'Tap a player' : 'Empty'}</button>`; }).join('')}</div></div>`).join('')}
-          ${bench.length ? `${label(left ? 'Not picked yet' : 'Sitting out', plural(bench.length, 'player'))}<div class="su-card tn-group"><div class="tn-chips">${bench.map(id => `<button type="button" class="tn-chip" data-a="add" data-v="${id}"${left ? '' : ' disabled'}>${line(id)}</button>`).join('')}</div></div>` : ''}`;
+        : '<div data-pairs></div>';
       page({
         ...head,
         body: `${as === 'organiser' ? `<div class="su-note is-amber tn-first"><b>You are picking for ${esc(x.name)}</b><span>As organiser, in place of ${esc(x.captain?.name ?? 'a captain')}. ${esc(them.name)} can’t see it.</span></div>` : ''}${status}
           <div class="cup-need is-${k}"><b>${matches(want / g.size)} of ${g.title}</b><small>${solo ? `${plural(want, 'player')} in order` : `${plural(want, 'player')}, two for each match`}${sitting(t, r, k) > 0 ? `. ${sitting(t, r, k)} to sit out` : ''}</small></div>
           ${body}
           ${again.length ? `<div class="su-note is-amber"><b>${esc(list(again.map(name)))} would sit out two rounds running</b><span>You can still send these.</span></div>` : ''}<p class="su-err" id="cp-err"></p>`,
-        foot: footer(sending ? 'Sending…' : `Lock in ${esc(x.name)}`, { why: left ? `${plural(left, 'player')} still to pick` : '', note: 'You can’t change them after this' }),
+        foot: footer(sending ? 'Sending…' : `Lock in ${esc(x.name)}`, { why: left ? whyNot(secs(), name) : '', note: 'You can’t change them after this' }),
         on: {
-          add: id => { const at = d.ids[next] === null ? next : d.ids.indexOf(null); if (at < 0) return; d.ids[at] = id; st.slot = null; keepDraft(); },
-          slot: v => { st.slot = Number(v); draw(); }, empty: v => { d.ids[Number(v)] = null; st.slot = Number(v); keepDraft(); },
           up: v => move(d, Number(v), Number(v) - 1, keepDraft), down: v => move(d, Number(v), Number(v) + 1, keepDraft),
           next: () => sheet({ title: `Lock in ${x.name}?`, text: `Nobody sees them until ${them.name} are in. After that they can’t be changed.`, buttons: [{ label: 'Lock them in', main: true, run: send }, { label: 'Keep picking', quiet: true }] }),
         },
-        wire: el => { if (solo) dragOrder(el.querySelector('#cup-order'), (a, b) => move(d, a, b, keepDraft)); },
+        wire: el => { if (!solo) pairer.mount(el.querySelector('[data-pairs]')); else dragOrder(el.querySelector('#cup-order'), (a, b) => move(d, a, b, keepDraft)); },
       });
       async function send() {
         const btn = document.querySelector('#screen-tourn .su-next'), ids = chosen.slice();
