@@ -26,7 +26,7 @@ const claim = (phone, who, x = {}, h) => go('POST', '/claim/1/g1', { scorer: pho
 const put = (phone, who, list, x) => go('PUT', '/card/1/g1', { scorer: phone, id: who, name: 'n', card: card(list, x) });
 const h1 = [4, 5, 5, 5], h2 = [4, 4, 4, 6], h2b = [4, 4, 5, 6], h3 = [5, 5, 4, 4];
 
-assert.deepEqual((await call('GET', '/t/cup')).j, { ok: true, v: 2, dual: true, dualVersion: 2, live: true });
+assert.deepEqual((await call('GET', '/t/cup')).j, { ok: true, v: 2, dual: true, dualVersion: 3, live: true });
 // 1. Both agree: the hole locks, the board moves, both see it
 await make(); assert.equal(r.status, 201); assert.equal((await live()).t.settings.dual, true);
 r = await claim('pa', A); assert.equal(r.j.dual.side, 'a');
@@ -131,4 +131,28 @@ const solo = (g, sent = false) => ({ units: [A, B, C].map((k, j) => ({ key: k, i
 r = await claim('pb', B); assert.equal(r.j.dual.side, 'a'); r = await claim('pc', C); assert.equal(r.j.dual.side, 'b'); r = await claim('pa', A); assert.equal(r.j.code, 'taken');
 await go('PUT', '/card/1/g1', { scorer: 'pb', card: solo([4, 5, 3]) }); r = await go('PUT', '/card/1/g1', { scorer: 'pc', card: solo([4, 5, 3]) }); assert.equal(r.j.dual.st, '--2------'); assert.equal(r.j.dual.start, 12);
 r = (await live()).scores[1].g1; assert.deepEqual([r.units[2].v[2], r.units[2].g[2], r.players[2].pts, r.players[2].gross, r.thru], [3, 3, 3, 3, 1]);
+
+// Singles go off as a four: one scorer a side for both matches in the tee group, and an odd match out on its own
+const F = id('f'), all6 = [...people, { id: F, name: 'Fay', hcp: 10 }];
+const singles = dual => ({ ...cup, settings: { ...cup.settings, dual }, players: all6, rounds: [{ holes: 18, course, game: 'singles', groups: [{ id: 'g1', players: [A, C] }, { id: 'g2', players: [B, D] }, { id: 'g3', players: [E, F] }] }],
+  cup: { ...cup.cup, teams: { blue: { name: 'Blue', players: [A, B, E] }, red: { name: 'Red', players: [C, D, F] } } } });
+const at = (gid, phone, who, x = {}, h) => go('POST', `/claim/1/${gid}`, { scorer: phone, id: who, name: 'n', ...x }, h);
+const one = (list, ids) => ({ units: ids.map((i, s) => ({ key: i, ids: [i], v: list.map(([a, b]) => Math.sign(b - a) * (s ? -1 : 1)) })), players: ids.map(i => ({ id: i, hcp: 10 })), thru: list.length, count: 18, ld: {}, ntp: {}, sent: false, state: { start: 1, log: list.map(g => ({ g, k: g.join('-') })) } });
+const put1 = (gid, phone, who, list, ids) => go('PUT', `/card/1/${gid}`, { scorer: phone, id: who, name: 'n', card: one(list, ids) });
+await make(singles(true));
+for (const g of ['g1', 'g2']) { r = await at(g, 'pa', A); assert.equal(r.j.dual.side, 'a', g); r = await at(g, 'pd', D); assert.equal(r.j.dual.side, 'b', g); }
+await put1('g1', 'pa', A, [[4, 5]], [A, C]); await put1('g2', 'pa', A, [[4, 4]], [B, D]);
+r = await put1('g1', 'pd', D, [[4, 5]], [A, C]); assert.equal(r.j.dual.st[0], '2'); r = await put1('g2', 'pd', D, [[4, 5]], [B, D]); assert.equal(r.j.dual.st[0], 'x', 'each match has its own holes');
+r = await live(); assert.deepEqual([r.scores[1].g1.units[0].v, r.scores[1].g2.units[0].v], [[1], [0]]);
+r = await at('g3', 'pa2', A); assert.equal(r.j.code, 'not_scorer', 'the next group is another four'); r = await at('g3', 'pe', E); assert.equal(r.j.dual.side, 'a');
+r = await at('g1', 'pe3', E); assert.equal(r.j.code, 'not_scorer');
+// The scorer chosen for one match has both
+r = await go('POST', '/scorer/1/g2', { side: 'a', pick: B, key: keys.blue }); assert.deepEqual([r.j.seats[1].g1.a.id, r.j.seats[1].g2.a.id], [B, B]);
+for (const g of ['g1', 'g2']) { r = await at(g, 'pb', B); assert.equal(r.j.dual.side, 'a'); }
+r = await go('POST', '/scorer/1/g3', { side: 'a', pick: B, key: keys.blue }); assert.equal(r.j.seats[1].g1.a.id, B); assert.equal(r.j.seats[1].g3.a.id, B);
+// Switched on while a player in match 1 scores both: they keep their own side in match 2 as well
+await make(singles(false));
+for (const g of ['g1', 'g2']) { r = await at(g, 'pc', C); assert.equal(r.status, 200); }
+await put1('g2', 'pc', C, [[4, 5]], [B, D]);
+r = await go('PUT', '', { settings: { ...cup.settings, dual: true } }, org); assert.equal(r.status, 200); assert.deepEqual([r.j.seats[1].g1.b.id, r.j.seats[1].g2.b.id], [C, C]);
 console.log('dual api ok');

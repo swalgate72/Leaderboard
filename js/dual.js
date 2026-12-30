@@ -12,16 +12,28 @@
 // The first half is pure and tested in tests/dual.test.mjs. createDual() is the pages; js/tournament.js passes in T.
 // ================================================================
 
-import { gameById, isPairsGame } from './formats.js?v=20261230g';
-import { esc, list } from './setup.js?v=20261230g';
-import { label, seg, firstNames } from './tourn-setup.js?v=20261230g';
-import { ownBall, holesOf, groupOf, roundClosed, currentRound, differing } from './standings.js?v=20261230g';
-import { isCup, cupSettings, teamIds, TEAMS } from './cup.js?v=20261230g';
+import { gameById, isPairsGame } from './formats.js?v=20261230h';
+import { esc, list } from './setup.js?v=20261230h';
+import { label, seg, firstNames } from './tourn-setup.js?v=20261230h';
+import { ownBall, holesOf, groupOf, roundClosed, currentRound, differing } from './standings.js?v=20261230h';
+import { isCup, cupSettings, teamIds, TEAMS, teeGroup } from './cup.js?v=20261230h';
 
 export const SIDES = ['a', 'b'];
 export const otherSide = s => (s === 'a' ? 'b' : 'a');
 export const dualOn = rec => rec?.live?.t.settings.dual === true;
 export const teamOfSide = s => TEAMS[SIDES.indexOf(s)];
+
+// ── A round on this phone ────────────────────────────────────────
+// rec.rounds[3] is what this phone scores in round 3. Two singles matches that go round together are scored as one
+// round on the phone, but each has its own card on the server: the second is then in rec.rounds['3+'], with the same
+// roundId. Below, n is either of those keys, and roundNo(n) is the number of the round.
+export const roundNo = n => parseInt(n, 10);
+export const slotsOf = (rec, n) => [roundNo(n), `${roundNo(n)}+`].filter(k => rec.rounds[k]);
+/** The key for a group or match that this phone scores, or null. */
+export const slotOf = (rec, n, gid) => slotsOf(rec, n).find(k => rec.rounds[k].group === gid) ?? null;
+export function dropSlots(rec, n) { slotsOf(rec, n).forEach(k => { delete rec.rounds[k]; }); }
+/** Can this phone send nothing more for that round? With two matches, only when both have gone. */
+export const allLost = (rec, n) => { const k = slotsOf(rec, n); return k.length > 0 && k.every(x => rec.rounds[x].lost); };
 
 // ── What two entries are compared on ─────────────────────────────
 const oneBall = gs => ['foursomes', 'greensomes'].includes(gs.format) || gs.scramblePairs || (gs.format === 'texas' && gs.texasScoringFmt === 'match');
@@ -51,11 +63,11 @@ export function sideOf(t, g, id) {
 }
 /**
  * Can this phone score a group? { side, why, self, may }: side = the one it would score, or null with why.
- * self = already scoring it on another phone. may = sides it can take from someone else, as organiser or captain.
+ * mate = the other singles match in the tee group: one scorer a side does both. self = already scoring it on another phone. may = sides it can take from someone else, as organiser or captain.
  */
-export function placeIn({ t, g, seats = {}, me = null, org = false, cap = null }, name = s => s) {
+export function placeIn({ t, g, mate = null, seats = {}, me = null, org = false, cap = null }, name = s => s) {
   const may = org ? [...SIDES] : cap ? [SIDES[TEAMS.indexOf(cap)]] : [], inIt = !!me && g.players.includes(me);
-  const side = SIDES.find(s => me && seats[s]?.id === me) ?? sideOf(t, g, me) ?? (inIt ? SIDES.find(s => !seats[s]?.on && !seats[s]?.named) ?? null : null);
+  const side = SIDES.find(s => me && seats[s]?.id === me) ?? sideOf(t, g, me) ?? (mate && sideOf(t, mate, me)) ?? (inIt ? SIDES.find(s => !seats[s]?.on && !seats[s]?.named) ?? null : null);
   const x = side ? seats[side] : null, self = !!x && !!me && x.id === me;
   const why = !side ? (inIt ? 'This group already has two scorers' : '') : self ? '' : x?.on ? `${x.name} is scoring for ${name(side)}` : x?.named ? `${x.name} is the scorer for ${name(side)}` : '';
   return { side: why ? null : side, why, self: self && !!x.on, may };
@@ -110,11 +122,11 @@ export function createDual(T) {
   const { app, sheet, closeSheet, api, keep, say, run, isOrg, tag } = T;
 
   // ── Words ──────────────────────────────────────────────────────
-  const seatsOf = (rec, n, gid) => rec.live.seats?.[n]?.[gid] ?? {};
-  const cardOf = (rec, n, gid) => rec.live.scores?.[n]?.[gid] ?? null;
-  const roundIn = (rec, n) => rec.live.t.rounds.find(r => r.n === n), groupIn = (rec, n, gid) => roundIn(rec, n)?.groups.find(g => g.id === gid);
+  const seatsOf = (rec, n, gid) => rec.live.seats?.[roundNo(n)]?.[gid] ?? {};
+  const cardOf = (rec, n, gid) => rec.live.scores?.[roundNo(n)]?.[gid] ?? null;
+  const roundIn = (rec, n) => rec.live.t.rounds.find(r => r.n === roundNo(n)), groupIn = (rec, n, gid) => roundIn(rec, n)?.groups.find(g => g.id === gid);
   function sideName(rec, n, g, s) {
-    const { t } = rec.live, seats = { ...seatsOf(rec, n, g.id), ...(rec.rounds[n]?.group === g.id ? rec.rounds[n].dual?.seats : {}) }, nm = firstNames(rec.live.players);
+    const { t } = rec.live, seats = { ...seatsOf(rec, n, g.id), ...rec.rounds[slotOf(rec, n, g.id)]?.dual?.seats }, nm = firstNames(rec.live.players);
     if (isCup(t)) return t.cup.teams[teamOfSide(s)].name;
     if (isPairsGame(gameById(t.settings.game))) return (s === 'a' ? g.players.slice(0, 2) : g.players.slice(2)).map(nm).join(' & ');
     const x = seats[s];
@@ -130,7 +142,11 @@ export function createDual(T) {
     return isPairsGame(game) ? [ids.slice(0, 2), ids.slice(2)].map(two => two.map(nm).join(' & ')) : ['The team'];
   }
   const unsureText = (rec, r, id) => { const x = differing(rec.live, r, id).map(i => holeOf(rec, r.n, i)); return x.length ? `${x.length > 1 ? 'Holes' : 'Hole'} ${list(x.map(String))} ${x.length > 1 ? 'differ' : 'differs'}` : ''; };
-  const place = (rec, r, g) => placeIn({ t: rec.live.t, g, seats: seatsOf(rec, r.n, g.id), me: rec.me, org: isOrg(rec), cap: rec.cap?.team }, s => sideName(rec, r.n, g, s));
+  const mateOf = (rec, r, g) => (isCup(rec.live.t) ? teeGroup(r, g.id).find(x => x.id !== g.id) ?? null : null);
+  // Which match, for a phone that scores two of them
+  const which = (rec, n) => (slotsOf(rec, n).length > 1 ? `Match ${rec.rounds[n].group.slice(1)}: ` : '');
+  const low1 = s => `${s[0].toLowerCase()}${s.slice(1)}`;
+  const place = (rec, r, g) => placeIn({ t: rec.live.t, g, mate: mateOf(rec, r, g), seats: seatsOf(rec, r.n, g.id), me: rec.me, org: isOrg(rec), cap: rec.cap?.team }, s => sideName(rec, r.n, g, s));
 
   // ── What the server says about this phone's round ──────────────
   const asked = new Map();       // code:round → when the server was last asked
@@ -143,22 +159,22 @@ export function createDual(T) {
     if (!view.side) {
       const now = view.seats[mine.side];
       mine.dual = view; mine.lost = mine.out = true;
-      mine.err = now?.name && now.named ? `${now.name} is the scorer${g ? ` for ${sideName(rec, n, g, mine.side)}` : ''} now` : 'This phone is no longer scoring this group';
+      mine.err = now?.name && now.named ? `${which(rec, n)}${now.name} is the scorer${g ? ` for ${sideName(rec, n, g, mine.side)}` : ''} now` : which(rec, n) ? `This phone is no longer scoring match ${mine.group.slice(1)}` : 'This phone is no longer scoring this group';
       T.drop(rec, n); await keep(rec); say(mine.err); hide(); T.changed(rec); return;
     }
     mine.side = view.side; mine.dual = view;
     [...Object.keys(mine.borrowed ?? {})].forEach(i => { if (view.fix[i] || view[view.side]?.[i]) delete mine.borrowed[i]; });
     Object.keys(mine.redo ?? {}).forEach(i => { if (view.fix[i] || view[view.side]?.[i]) delete mine.redo[i]; });
     // Never while a change made here is still on its way: the answer to that settles it
-    const wait = T.pending(rec.code, n), { count, offset } = holesOf(roundIn(rec, n)), more = wait ? [] : toFill(view, mine.ks ?? {}, count, offset);
+    const wait = T.pending(rec, n), { count, offset } = holesOf(roundIn(rec, n)), more = wait ? [] : toFill(view, mine.ks ?? {}, count, offset);
     const all = wait ? [] : [...toAdopt(view, mine.ks ?? {}, mine.borrowed), ...more];
     if (!wait) Object.keys(mine.ks ?? {}).forEach(i => { if (isOff(view, i)) (mine.borrowed ??= {})[i] = view[otherSide(view.side)][i].k; });
     all.filter(x => x.why === 'borrowed' || x.add).forEach(x => { (mine.borrowed ??= {})[x.i] = x.k; });
     if (was !== JSON.stringify(view)) { await keep(rec); T.changed(rec); }
     if (all.length) {
-      await app.adoptHoles(mine.roundId, all);
+      await app.adoptHoles(mine.roundId, all, mine.group);
       const x = all.find(q => q.why !== 'borrowed' && !q.add);
-      if (x && g) say(x.why === 'fix' ? `The organiser corrected hole ${holeOf(rec, n, x.i)} to ${keyText(x.k, howOf(rec, n, g))}` : `Hole ${holeOf(rec, n, x.i)} was already agreed as ${keyText(x.k, howOf(rec, n, g))}`);
+      if (x && g) say(x.why === 'fix' ? `${which(rec, n)}${which(rec, n) ? 'the' : 'The'} organiser corrected hole ${holeOf(rec, n, x.i)} to ${keyText(x.k, howOf(rec, n, g))}` : `${which(rec, n)}${which(rec, n) ? 'hole' : 'Hole'} ${holeOf(rec, n, x.i)} was already agreed as ${keyText(x.k, howOf(rec, n, g))}`);
       else if (more.length) say(`${span(rec, n, more.map(q => q.i)).replace('h', 'H')} filled in, scored while the check was off`);
     }
     tellNew(rec, n);
@@ -166,10 +182,10 @@ export function createDual(T) {
   // Asked often while something is open between the two scorers, and otherwise now and then
   async function ask(rec, n) {
     const mine = holding(rec, n);
-    if (!mine || T.pending(rec.code, n)) return;
+    if (!mine || T.pending(rec, n)) return;
     asked.set(`${rec.code}:${n}`, Date.now());
     try {
-      const was = JSON.stringify(mine.dual), view = await api(`/${rec.code}/check/${n}/${mine.group}`, 'POST', { scorer: T.phoneId() }, null, { rec });
+      const was = JSON.stringify(mine.dual), view = await api(`/${rec.code}/check/${roundNo(n)}/${mine.group}`, 'POST', { scorer: T.phoneId() }, null, { rec });
       await heard(rec, n, view);
       if (was !== JSON.stringify(view) && !T.pushed(rec.code)) await T.refresh(rec.code).catch(() => {});
     } catch (e) { if (['not_dual', 'closed', 'no_group'].includes(e.code)) await T.refresh(rec.code).catch(() => {}); }
@@ -179,18 +195,24 @@ export function createDual(T) {
     const on = T.following();   // nothing live on screen, nothing asked
     T.all.forEach(rec => {
       if (!now && rec.code !== on) return;
-      const r = rec.live && !rec.deletedAt && !rec.removedAt && !rec.gone && rec.live.t.status !== 'finished' ? currentRound(rec.live.t) : null, mine = r && holding(rec, r.n);
-      if (!mine) return;
-      const st = mine.dual?.st ?? '', every = T.pushed(rec.code) && st ? 60e3 : /[wx]/.test(st) || !st ? 9e3 : mine.done && !/[1-]/.test(st) ? Infinity : 28e3;
-      if (now || Date.now() - (asked.get(`${rec.code}:${r.n}`) ?? 0) > every) ask(rec, r.n);
+      const r = rec.live && !rec.deletedAt && !rec.removedAt && !rec.gone && rec.live.t.status !== 'finished' ? currentRound(rec.live.t) : null;
+      if (r) slotsOf(rec, r.n).forEach(n => {
+        const mine = holding(rec, n);
+        if (!mine) return;
+        const st = mine.dual?.st ?? '', every = T.pushed(rec.code) && st ? 60e3 : /[wx]/.test(st) || !st ? 9e3 : mine.done && !/[1-]/.test(st) ? Infinity : 28e3;
+        if (now || Date.now() - (asked.get(`${rec.code}:${n}`) ?? 0) > every) ask(rec, n);
+      });
     });
     paintAlert();
   }
   /** The server has said something changed: cards = the scores that did, or null for anything else. */
   function news(rec, cards) {
-    const r = rec.live && currentRound(rec.live.t), mine = r && holding(rec, r.n), card = cards?.[r?.n]?.[mine?.group];
-    // This phone's own hole coming back, with nothing to settle, is no news
-    if (mine && (!cards || (card && (card.dual?.st !== mine.dual?.st || card.dual?.x)))) ask(rec, r.n);
+    const r = rec.live && currentRound(rec.live.t);
+    if (r) slotsOf(rec, r.n).forEach(n => {
+      const mine = holding(rec, n), card = cards?.[r.n]?.[mine?.group];
+      // This phone's own hole coming back, with nothing to settle, is no news
+      if (mine && (!cards || (card && (card.dual?.st !== mine.dual?.st || card.dual?.x)))) ask(rec, n);
+    });
   }
   setInterval(() => look(), 5000);
   document.addEventListener('visibilitychange', () => look(true));
@@ -208,14 +230,15 @@ export function createDual(T) {
   const alertText = (rec, n) => {
     const mine = holding(rec, n), g = mine && groupIn(rec, n, mine.group), x = g ? disputes(mine.dual) : [];
     if (!x.length) return '';
-    return x.length > 1 ? `Holes ${list(x.map(i => String(holeOf(rec, n, i))))} differ from the other scorer’s.` : differText(holeOf(rec, n, x[0]), mine.dual.a[x[0]].k, mine.dual.b[x[0]].k, namesOf(rec, n, g), howOf(rec, n, g));
+    const text = x.length > 1 ? `Holes ${list(x.map(i => String(holeOf(rec, n, i))))} differ from the other scorer’s.` : differText(holeOf(rec, n, x[0]), mine.dual.a[x[0]].k, mine.dual.b[x[0]].k, namesOf(rec, n, g), howOf(rec, n, g));
+    return which(rec, n) ? which(rec, n) + low1(text) : text;
   };
   let card = null;
   const hide = () => { card?.remove(); card = null; };
   function paintAlert() {
     let at = null;
     const over = document.getElementById('screen-game')?.classList.contains('active') || document.querySelector('.su-shade.open, .modal-overlay.open');
-    if (!over) T.all.forEach(rec => { const r = rec.live && !rec.deletedAt && !rec.removedAt ? currentRound(rec.live.t) : null, mine = r && holding(rec, r.n); if (!at && mine && disputes(mine.dual).some(i => !putOff.has(`${rec.code}:${r.n}:${sig(mine.dual, i)}`))) at = { rec, n: r.n }; });
+    if (!over) T.all.forEach(rec => { const r = rec.live && !rec.deletedAt && !rec.removedAt ? currentRound(rec.live.t) : null; if (r) slotsOf(rec, r.n).forEach(n => { const mine = holding(rec, n); if (!at && mine && disputes(mine.dual).some(i => !putOff.has(`${rec.code}:${n}:${sig(mine.dual, i)}`))) at = { rec, n }; }); });
     if (!at) { hide(); return; }
     const text = alertText(at.rec, at.n);
     card ??= document.body.appendChild(Object.assign(document.createElement('div'), { className: 'dual-alert' }));
@@ -238,9 +261,9 @@ export function createDual(T) {
     if (!g || i == null || mine.dual.st[i] !== 'x') return;
     const v = mine.dual, them = otherSide(v.side), hole = holeOf(rec, n, i), how = howOf(rec, n, g), theirs = v[them][i];
     sheet({
-      title: `Hole ${hole} differs`, text: 'Check it with the other scorer. The hole locks as soon as both entries match.', html: tableHtml(rec, n, g, v.a[i].k, v.b[i].k),
+      title: which(rec, n) ? `Match ${g.id.slice(1)}, hole ${hole} differs` : `Hole ${hole} differs`, text: 'Check it with the other scorer. The hole locks as soon as both entries match.', html: tableHtml(rec, n, g, v.a[i].k, v.b[i].k),
       buttons: [
-        { label: `Change ours to ${keyText(theirs.k, how)}`, main: true, run: async () => { if (!await app.adoptHoles(mine.roundId, [{ i, ...theirs }])) T.lostRound(rec, n); } },
+        { label: `Change ours to ${keyText(theirs.k, how)}`, main: true, run: async () => { if (!await app.adoptHoles(mine.roundId, [{ i, ...theirs }], g.id)) T.lostRound(rec, n); } },
         { label: `Enter hole ${hole} again`, run: async () => { if (!await app.editHoleOf(mine.roundId, i, { fix: mine.done })) T.lostRound(rec, n); } },
         { label: 'Ours is right, leave it', quiet: true, run: () => { putOff.add(`${rec.code}:${n}:${sig(v, i)}`); paintAlert(); } },
       ],
@@ -252,14 +275,14 @@ export function createDual(T) {
   function span(rec, n, at) { const x = at.map(i => holeOf(rec, n, i)), run_ = x.length > 2 && x.every((h, k) => !k || h === x[k - 1] + 1); return `${x.length > 1 ? 'holes' : 'hole'} ${run_ ? `${x[0]} to ${x[x.length - 1]}` : list(x.map(String))}`; }
   function checkText(rec, n) {
     const mine = holding(rec, n), g = mine && groupIn(rec, n, mine.group), at = g ? toCheck(rec, n) : [];
-    return at.length ? `${esc(mine.dual.seats[otherSide(mine.side)]?.name ?? 'The other scorer')} scored ${span(rec, n, at)} alone.` : '';
+    return at.length ? `${which(rec, n)}${esc(mine.dual.seats[otherSide(mine.side)]?.name ?? 'The other scorer')} scored ${span(rec, n, at)} alone.` : '';
   }
   function checkSheet(rec, n) {
     const mine = holding(rec, n), g = mine && groupIn(rec, n, mine.group), at = g ? toCheck(rec, n) : [];
     if (!g || !at.length) return;
     const how = howOf(rec, n, g), who = slots(rec, n, g);
     sheet({
-      title: `Check ${span(rec, n, at)}`, text: 'Entered by the other scorer before you joined. Tap a hole that is wrong to put in your own scores.',
+      title: `${which(rec, n)}${which(rec, n) ? 'check' : 'Check'} ${span(rec, n, at)}`, text: 'Entered by the other scorer before you joined. Tap a hole that is wrong to put in your own scores.',
       html: `<p class="su-lead">In this order: ${esc(list(who))}.</p><div class="su-card tn-scroll">${at.map(i => `<button type="button" class="su-row" data-i="${i}"><span class="su-id"><b>Hole ${holeOf(rec, n, i)}</b></span><b class="tn-num">${esc(keyText(mine.borrowed[i], how))}</b></button>`).join('')}</div>`,
       buttons: [{ label: 'All correct', main: true, run: async () => { mine.borrowed = {}; await T.resend(rec, n); say('Checked. Those holes are locked'); } }, { label: 'Later', quiet: true }],
       wire: el => el.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', async () => { closeSheet(); if (!await app.editHoleOf(mine.roundId, Number(b.dataset.i), { fix: mine.done })) T.lostRound(rec, n); })),
@@ -268,7 +291,7 @@ export function createDual(T) {
 
   // ── For the scoring screen. j = the hole's place in the order played ─
   const at = (gs, j) => (j + (gs.holeShift ?? 0)) % (gs.numHoles ?? 18);
-  const mineOf = gs => { const X = gs?.tourn, rec = X && T.all.get(X.code), m = rec && rec.rounds[X.round]; return m && dualOn(rec) && m.group === X.group ? { rec, n: X.round, mine: m } : null; };
+  const mineOf = gs => { const X = gs?.tourn, rec = X && T.all.get(X.code), n = rec && slotOf(rec, X.round, X.group), m = n && rec.rounds[n]; return m && dualOn(rec) ? { rec, n, mine: m } : null; };
   /** How each hole stands, in the order played, or null when the check is off. */
   function marks(gs) { const x = mineOf(gs), st = x?.mine.dual?.st; return st ? Array.from({ length: gs.numHoles ?? 18 }, (_, j) => (st[at(gs, j)] === '-' && j < gs.log.length ? 'w' : st[at(gs, j)])) : null; }
   /** Why a hole can't be changed on this phone, or ''. */
@@ -300,15 +323,15 @@ export function createDual(T) {
 
   // ── Who scores, for everyone to see and the organiser or captain to change ─
   function choose(rec, n, g, s, done) {
-    const { t } = rec.live, cup = isCup(t), seats = seatsOf(rec, n, g.id), nm = firstNames(rec.live.players), them = seats[otherSide(s)];
-    const ids = (cup ? [...new Set([...g.players.filter(id => sideOf(t, g, id) === s), ...teamIds(t, teamOfSide(s))])] : g.players.filter(id => (sideOf(t, g, id) ?? s) === s)).filter(id => id !== them?.id && rec.live.players.some(p => p.id === id));
+    const { t } = rec.live, cup = isCup(t), seats = seatsOf(rec, n, g.id), nm = firstNames(rec.live.players), them = seats[otherSide(s)], mate = mateOf(rec, roundIn(rec, n), g), all = [...g.players, ...(mate?.players ?? [])];
+    const ids = (cup ? [...new Set([...all.filter(id => (sideOf(t, g, id) ?? sideOf(t, mate ?? g, id)) === s), ...teamIds(t, teamOfSide(s))])] : g.players.filter(id => (sideOf(t, g, id) ?? s) === s)).filter(id => id !== them?.id && rec.live.players.some(p => p.id === id));
     const set = pick => run(null, '', async () => {
       T.take(rec, await api(`/${rec.code}/scorer/${n}/${g.id}`, 'POST', { side: s, pick, ...(rec.cap?.key ? { key: rec.cap.key } : {}) }, rec.secret, { rec }));
-      asked.delete(`${rec.code}:${n}`); look(); say(pick ? `${nm(pick)} is the scorer now` : 'Whoever opens scoring first'); done();
+      slotsOf(rec, n).forEach(k => asked.delete(`${rec.code}:${k}`)); look(); say(pick ? `${nm(pick)} is the scorer now` : 'Whoever opens scoring first'); done();
     });
     sheet({
-      title: `Scorer for ${sideName(rec, n, g, s)}`, text: `${seats[s]?.on ? `${seats[s].name} is scoring now. Their scores so far are kept, and their phone stops scoring.` : 'They score every hole on their own phone.'}`,
-      html: `<div class="su-card tn-scroll">${ids.map(id => `<button type="button" class="su-row" data-p="${esc(id)}"><span class="su-id"><b>${esc(rec.live.players.find(p => p.id === id).name)}</b>${cup && !g.players.includes(id) ? '<small>Not playing in this match</small>' : ''}</span>${seats[s]?.id === id ? tag('Scorer') : ''}</button>`).join('')}
+      title: `Scorer for ${sideName(rec, n, g, s)}`, text: `${mate ? `They score matches ${list([g, mate].map(x => Number(x.id.slice(1))).sort((a, b) => a - b).map(String))}, which go round together. ` : ''}${seats[s]?.on ? `${seats[s].name} is scoring now. Their scores so far are kept, and their phone stops scoring.` : 'They score every hole on their own phone.'}`,
+      html: `<div class="su-card tn-scroll">${ids.map(id => `<button type="button" class="su-row" data-p="${esc(id)}"><span class="su-id"><b>${esc(rec.live.players.find(p => p.id === id).name)}</b>${cup && !all.includes(id) ? `<small>Not playing in this ${mate ? 'group' : 'match'}</small>` : ''}</span>${seats[s]?.id === id ? tag('Scorer') : ''}</button>`).join('')}
         <button type="button" class="su-row" data-p=""><span class="su-id"><b>Whoever opens scoring first</b></span></button></div>`,
       buttons: [{ label: 'Cancel', quiet: true }], wire: el => el.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { closeSheet(); if (b.dataset.p && b.dataset.p === seats[s]?.id) return; set(b.dataset.p || null); })),
     });
@@ -320,7 +343,7 @@ export function createDual(T) {
     if (!st || st === '-') { say(`Hole ${hole} has not been played yet`); return; }
     const send = body => run(null, '', async () => {
       T.take(rec, await api(`/${rec.code}/fix/${n}/${g.id}`, 'POST', { hole: i, name: rec.live.players.find(p => p.id === rec.me)?.name ?? app.me()?.name ?? '', ...body }, rec.secret, { rec }));
-      asked.delete(`${rec.code}:${n}`); look(); say(`Hole ${hole} corrected`); done();
+      slotsOf(rec, n).forEach(k => asked.delete(`${rec.code}:${k}`)); look(); say(`Hole ${hole} corrected`); done();
     });
     sheet({
       title: x ? `Hole ${hole} differs` : `Hole ${hole}`, text: `${{ 2: 'Both scorers agree on this hole.', 1: 'Entered by one scorer only.', w: 'One scorer has entered it so far.', o: `Corrected by ${fix?.by} to ${keyText(fix?.k, how)} at ${clock(fix?.at)}.` }[st] ?? 'What you choose is final, and everyone sees that you corrected it.'}`,
@@ -340,7 +363,7 @@ export function createDual(T) {
 
   /** The scorers, what differs and what was corrected, for a match's or a group's page. { html, on } */
   function part(rec, r, g, redraw) {
-    const { t } = rec.live, n = r.n, c = cardOf(rec, n, g.id), seats = seatsOf(rec, n, g.id), open = !roundClosed(r) && t.status !== 'finished' && !g.award, p = place(rec, r, g), nm = namesOf(rec, n, g), how = howOf(rec, n, g), off = differing(rec.live, r, g.id), here = rec.rounds[n]?.group === g.id && holding(rec, n);
+    const { t } = rec.live, n = r.n, c = cardOf(rec, n, g.id), seats = seatsOf(rec, n, g.id), open = !roundClosed(r) && t.status !== 'finished' && !g.award, p = place(rec, r, g), nm = namesOf(rec, n, g), how = howOf(rec, n, g), off = differing(rec.live, r, g.id), at = slotOf(rec, n, g.id), here = at && holding(rec, at);
     const cup = isCup(t), solo = !cup && !isPairsGame(gameById(t.settings.game));
     const row = (s, k) => { const x = seats[s]; return `<div class="su-row">${cup ? `<i class="cup-dot is-${teamOfSide(s)}" aria-hidden="true"></i>` : ''}<span class="su-id"><b>${esc(x?.name ?? (solo ? `Scorer ${k + 1}` : nm[s]))}</b><small>${solo ? '' : x?.name ? `${esc(nm[s])}. ` : ''}${x?.on ? 'Scoring' : x?.named ? 'Chosen, not started yet' : open ? 'Whoever opens scoring first' : 'No scorer'}</small></span>${x?.name ? tag('Scorer') : ''}${open && p.may.includes(s) ? `<button type="button" class="su-pill" data-a="scorer" data-v="${s}">${x?.name ? 'Change' : 'Choose'}</button>` : ''}</div>`; };
     const fixes = Object.entries(c?.dual?.fix ?? {});
@@ -350,7 +373,7 @@ export function createDual(T) {
         ${fixes.length ? `${label('Corrected by the organiser')}<div class="su-card">${fixes.map(([i, f]) => `<div class="su-row"><span class="su-id"><b>Hole ${holeOf(rec, n, Number(i))}: ${esc(keyText(f.k, how))}</b><small>${esc(f.by)}, ${clock(f.at)}. ${SIDES.filter(s => f.was[s] != null).map(s => `${esc(nm[s])} had ${esc(keyText(f.was[s], how))}`).join('. ')}</small></span></div>`).join('')}</div>` : ''}`,
       on: {
         scorer: s => choose(rec, n, g, s, redraw), hole: i => settle(rec, n, g, Number(i), redraw),
-        settle: i => { if (here) resolve(rec, n, Number(i)); else settle(rec, n, g, Number(i), redraw); },
+        settle: i => { if (here) resolve(rec, at, Number(i)); else settle(rec, n, g, Number(i), redraw); },
       },
     };
   }

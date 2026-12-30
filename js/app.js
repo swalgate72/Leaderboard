@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261230g';
+window.APP_BUILD = '20261230h';
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
 // If the scorer hasn't chosen their tee yet, open their card first and run `fn` after Confirm/Cancel
@@ -51,12 +51,12 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261230g';
+} from '../provider.js?v=20261230h';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261230g';
-import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261230g';
-import { courseList } from './course-list.js?v=20261230g';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261230g';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261230h';
+import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261230h';
+import { courseList } from './course-list.js?v=20261230h';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261230h';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -73,17 +73,18 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261230g';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261230g';
-import { packRound, slimState } from './round-link.js?v=20261230g';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20261230g';
-import { markHtml } from './dual.js?v=20261230g';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261230g';
-import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261230g';
-import { scanQr, leaderboardCode } from './scan.js?v=20261230g';
-import { createUpdater } from './update.js?v=20261230g';
-import { createInstall } from './install.js?v=20261230g';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261230g';
+  isSinglesGroup, singlesParts, singlesWonBefore, singlesNeeds, singlesOver, openSinglesHole, withSingle,
+} from '../scoring.js?v=20261230h';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261230h';
+import { packRound, slimState } from './round-link.js?v=20261230h';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20261230h';
+import { markHtml } from './dual.js?v=20261230h';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261230h';
+import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261230h';
+import { scanQr, leaderboardCode } from './scan.js?v=20261230h';
+import { createUpdater } from './update.js?v=20261230h';
+import { createInstall } from './install.js?v=20261230h';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261230h';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -92,12 +93,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261230g';
+} from './cloud.js?v=20261230h';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261230g';
+} from './cloud-backup.js?v=20261230h';
 
 
 // ================================================================
@@ -110,7 +111,7 @@ let _linkRecovery = {};
 
 function pHex(i) { return P_HEX[i] ?? P_HEX[0]; }
 // In a Ryder Cup match the first half of the card is Blue and the rest is Red
-function _sideHex(state, i, rows) { return state?.tourn?.cup || gameState?.tourn?.cup ? (i < rows / 2 ? '#1b4fa3' : '#b3202c') : pHex(i); }
+function _sideHex(state, i, rows) { return state?.tourn?.cup || gameState?.tourn?.cup ? ((isSinglesGroup(state) ? i % 2 === 0 : i < rows / 2) ? '#1b4fa3' : '#b3202c') : pHex(i); }
 
 // ================================================================
 // PUSH NOTIFICATIONS
@@ -3574,7 +3575,7 @@ function holeRange(holes) {
 }
 
 const _LOCAL_FORMAT_LABELS = { groupscramble: 'Group Scramble', daytona: 'Daytona', shamble: 'Shamble', wolf: 'Wolf', rowan: 'Rowan' };
-function fmtLabel(fmt) { return FORMAT_LABELS[fmt] ?? _LOCAL_FORMAT_LABELS[fmt] ?? fmt; }
+function fmtLabel(fmt) { return fmt === 'singles' ? 'Singles' : FORMAT_LABELS[fmt] ?? _LOCAL_FORMAT_LABELS[fmt] ?? fmt; }
 
 // Small inline cowboy hat icon for Texas Scramble labels (text-height, inline)
 const TEXAS_HAT_SMALL = `<svg viewBox="0 0 36 28" width="18" height="14" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:inline-block;vertical-align:-0.15em;margin-right:3px;"><ellipse cx="18" cy="22" rx="16" ry="4.5" fill="currentColor" opacity="0.18"/><path d="M4 22c0 0 2-1 14-1s14 1 14 1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 22V14c0-5 2.5-9 8-9s8 4 8 9v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 14H4.5C3 14 2 15.2 2 16.5c0 2 1.5 4 3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M26 14h5.5c1.5 0 2.5 1.2 2.5 2.5c0 2-1.5 4-3.5 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10c0-1 0.5-2.5 4-2.5s4 1.5 4 2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
@@ -4623,7 +4624,7 @@ const tourneyFlow = createTournaments({
 // New scores arrived or were sent: refresh whatever this round is showing
 tourneyFlow.onPaint(() => {
   if (!gameState?.tourn) return;
-  if (document.getElementById('screen-game').classList.contains('active')) { renderScoreHeader(); _paintHoleDots(); }
+  if (document.getElementById('screen-game').classList.contains('active')) { renderScoreHeader(); _paintHoleDots(); _closeStopped(); }
   if (document.getElementById('screen-end-round').classList.contains('active')) _renderTournEnd();
 });
 
@@ -4705,14 +4706,24 @@ async function _asTournament({ flow, plan, from, players, meId, course, holes, t
 }
 // Put scores settled elsewhere into a round on this phone, whether it is on screen, waiting or finished.
 // list: [{ i: place on the card, g, p, pp }]. False when the round is no longer here.
-async function _adoptHoles(id, list) {
+// gid: which match, when two singles matches are scored together. The other match's scores are left as they are.
+async function _adoptHoles(id, list, gid = null) {
   const on = !!gameState && roundId === id, held = on ? null : await roundLoadById(id).catch(() => null), kept = on ? null : (await idbLoad(id).catch(() => null))?.state;
   const was = on ? gameState : (kept?.log?.length ?? 0) >= (held?.game_state?.log?.length ?? 0) && kept ? kept : held?.game_state;
   if (!was) return false;
   const count = was.numHoles ?? 18, places = [];
   let gs = was;
+  const k = isSinglesGroup(was) ? was.tourn.groups.indexOf(gid) : -1;
   list.forEach(({ i, g, p, pp, add }) => {
     const j = (i - (was.holeShift ?? 0) + count) % count;
+    if (k >= 0) {
+      if (j > gs.log.length || (j === gs.log.length && !add)) return;
+      const four = withSingle(gs.log[j]?.grosses, k, g), had = gs.log[j]?.pickups;
+      gs = j < gs.log.length ? _applyEdit(gs, j, four) : processHole(gs, four); places.push(j);
+      const up = four.map((_, q) => (q >> 1 === k ? !!p?.[q % 2] : !!had?.[q]));
+      if (up.some(Boolean)) gs.log[j].pickups = up; else delete gs.log[j].pickups;
+      return;
+    }
     // The next hole, already scored on the other phone while the dual-scorer check was off
     if (add && j === (gs.log?.length ?? 0)) {
       gs = processHole(gs, g); places.push(j);
@@ -4728,7 +4739,8 @@ async function _adoptHoles(id, list) {
     if (pp) gs.log[j].pairPickups = pp; else delete gs.log[j].pairPickups;
   });
   gs.hole = was.hole >= (was.log?.length ?? 0) ? Math.max(was.hole, Math.min(gs.log.length, count - 1)) : was.hole;
-  if (gs.matchDecided && _matchLead(gs) != null && !matchPlayIsOver(_matchLead(gs), gs.log.length, count)) gs.matchDecided = false;
+  if (gs.matchDecided && (k >= 0 ? !singlesOver(gs) : _matchLead(gs) != null && !matchPlayIsOver(_matchLead(gs), gs.log.length, count))) gs.matchDecided = false;
+  if (openSinglesHole(gs) >= 0) gs.hole = openSinglesHole(gs);   // the other match still needs its scores there
   if (!on) {
     if (held) await roundSaveState(id, gs, gs.names);
     if (kept) await idbSave(id, gs, false).catch(() => {});
@@ -4762,6 +4774,7 @@ function _replayCard(gs, card, ids) {
     if (pp) out.log[h].pairPickups = pp;
   });
   const marks = (list, unit) => Object.fromEntries(Object.entries(list).filter(([, m]) => ids.includes(m?.id)).map(([h, m]) => { const i = ids.indexOf(m.id); return [h, { playerIdx: i, playerName: gs.names[i], [unit]: Number(m[unit]) || 0 }]; }));
+  if (openSinglesHole(out) >= 0) out.hole = openSinglesHole(out);   // one match was scored further than the other
   return { ...out, ldResults: marks(card.ld, 'yards'), ntpResults: marks(card.ntp, 'cm') };
 }
 // False when the round is no longer on this phone
@@ -4772,7 +4785,7 @@ async function _openTournamentRound(id, { fix = false } = {}) {
   if (fix) await roundReactivate(id);
   await resumeRound(id);
   // A match that was won early opens on its result, where any hole can be corrected
-  if (fix && gameState?.tourn?.cup && _wonEarly(gameState) && !document.getElementById('screen-end-round').classList.contains('active')) await showEndRound();
+  if (fix && gameState?.tourn?.cup && (isSinglesGroup(gameState) ? singlesOver(gameState) : _wonEarly(gameState)) && !document.getElementById('screen-end-round').classList.contains('active')) await showEndRound();
   return true;
 }
 // The organiser closed the round before it was finished here: file it as it stands, so it is not offered as
@@ -8903,8 +8916,61 @@ function _wonEarly(gs) {
   return null;
 }
 
+// ── Two singles matches on one card ──────────────────────────────
+// Everything that shows a round one match at a time asks for these instead: a singles group is its two matches.
+const _groupsOf = gs => (gs.allGroupStates?.length ? gs.allGroupStates : [gs]).filter(s => s?.names).flatMap(s => (isSinglesGroup(s) ? singlesParts(s).map((p, k) => ({ ...p, groupNumber: k + 1 })) : [s]));
+const _matchNo = part => part.tourn?.group?.slice(1) ?? '';
+const _groupName = (g, i) => (g.tourn?.cup ? `Match ${_matchNo(g)}` : `Group ${g.groupNumber ?? i + 1}`);
+// "Steve won 3&2", "Halved", "Steve is 1 up" or "All square"
+const _matchText = part => (!part.log.length ? 'Not started' : !part.matchScore && part.log.length >= (part.numHoles ?? 18) && !_wonEarly(part) ? 'Halved' : _standing(part).title);
+const _isWon = part => singlesWonBefore(part, part.log.length) || part.log.length >= (part.numHoles ?? 18);
+// What the scorer sees for each match on hole h. shown: scores are entered for it. lock: why they can't be changed.
+// note: why there is nothing to enter
+function _singlesHole(gs, h) {
+  const parts = singlesParts(gs), why = tourneyFlow.stopped(gs);
+  return parts.map((part, k) => {
+    const shown = !why[k] && (h < part.log.length || singlesNeeds(gs, k, h, parts));
+    return { k, part, shown, lock: shown && h < part.log.length ? tourneyFlow.locked(part, h) : '', note: shown ? '' : why[k] || _matchText(part) };
+  });
+}
+// A match taken over by someone else, or settled by the organiser, needs nothing more from this phone
+function _syncStopped() {
+  if (!isSinglesGroup(gameState)) return;
+  const why = tourneyFlow.stopped(gameState);
+  if (why.some(Boolean)) gameState.stopped = why.map(Boolean); else delete gameState.stopped;
+}
+// One of the two matches has just been taken over or settled: close its card, and leave what is typed in the other
+function _closeStopped() {
+  if (!gameState.stopped || !document.querySelector('.match-card')) return;
+  const fresh = document.createElement('div');
+  gameState.stopped.forEach((off, k) => {
+    const card = document.querySelector(`.match-card[data-match="${k}"]`);
+    if (!off || !card || card.classList.contains('is-over')) return;
+    if (!fresh.children.length) _renderSinglesHole(fresh, gameState.hole, gameState.par[gameState.hole]);
+    card.replaceWith(fresh.querySelector(`[data-match="${k}"]`));
+    _toast(tourneyFlow.stopped(gameState)[k]);
+    _refreshHoleSummary();
+  });
+}
+// Why hole h can't be changed, or ''. pi: for one player's score. Otherwise a group is locked once both its matches are.
+function _lockedAt(gs, h, pi = null) {
+  if (!isSinglesGroup(gs)) return tourneyFlow.locked(gs, h);
+  const all = _singlesHole(gs, h);
+  if (pi != null) return all[pi >> 1].shown ? all[pi >> 1].lock : all[pi >> 1].note;
+  const on = all.filter(m => m.shown);
+  return on.length && on.every(m => m.lock) ? on[0].lock : '';
+}
+function _touchedAt(gs, h) {
+  if (!isSinglesGroup(gs)) { tourneyFlow.touched(gs, h); return; }
+  _singlesHole(gs, h).forEach(m => { if (m.shown && !m.lock) tourneyFlow.touched(m.part, h); });
+}
+
 // Where the round stands: { title, sub, side } from any round state.
 function _standing(gs) {
+  if (isSinglesGroup(gs)) {
+    const left = (gs.numHoles ?? 18) - (gs.log?.length ?? 0);
+    return { title: singlesParts(gs).map(p => `Match ${_matchNo(p)}: ${_matchText(p)}`).join('. '), sub: left > 0 ? `${_pl(left, 'hole')} to play` : 'All holes played' };
+  }
   const fmt    = gs.format;
   const played = gs.log?.length ?? 0;
   const left   = (gs.numHoles ?? 18) - played;
@@ -8976,6 +9042,11 @@ function _skinsLost(gs, entry) {
 function _holeOutcome(gs, entry) {
   if (!entry) return '';
   const fmt = gs.format;
+  if (fmt === 'singles') {
+    const on = [0, 1].filter(k => entry.results[k] != null);
+    const said = on.map(k => (entry.results[k] ? `${_firstName(gs, k * 2 + (entry.results[k] > 0 ? 0 : 1))} wins` : on.length > 1 ? `match ${gs.tourn?.groups?.[k].slice(1) ?? k + 1} halved` : 'Hole halved'));
+    return on.length > 1 && !entry.results.some(Boolean) ? 'Both matches halve the hole' : said.map((t, i) => (i ? t : t[0].toUpperCase() + t.slice(1))).join(', ');
+  }
   if (fmt === 'skins' && entry.sharedBy) return `Last hole tied, ${_listNames(entry.sharedBy.map(i => _firstName(gs, i)))} share ${_pl(entry.potWon, 'skin')}`;
   if (fmt === 'skins') return entry.winner == null || entry.winner < 0 ? (gs.skinsCarry === false ? 'Hole tied, no skin won' : (entry.h1 ?? 0) - (gs.holeOffset ?? 0) >= (gs.numHoles ?? 18) ? _skinsLost(gs, entry) : 'Hole tied, skin carries over') : `${_firstName(gs, entry.winner)} wins ${_pl(entry.potWon, 'skin')}`;
   if (fmt === 'itc') {
@@ -9024,6 +9095,10 @@ function _holeOutcome(gs, entry) {
 // Returns { label, name, value, unit, rows: [{ name, sub, score, unit, pos, first }] }
 // ----------------------------------------------------------------
 function _roundResult(gs, groups = []) {
+  if (isSinglesGroup(gs)) {
+    const each = singlesParts(gs).map(p => ({ p, res: _roundResult(p, [p]) }));
+    return { label: 'Results', name: each.map(({ p }) => _matchText(p)).join(', '), value: '', unit: '', winSide: -1, rows: each.flatMap(({ p, res }) => res.rows.map(r => ({ ...r, sub: `Match ${_matchNo(p)}, ${r.sub}` }))) };
+  }
   const fmt = gs.format, log = gs.log ?? [];
   const isMatch = _isMatchFormat(gs);
   if (groups.length > 1 && (isMatch || _isPairScored(gs) || _isTeamScramble(gs) || isBestTwoTeam(gs))) {
@@ -9107,7 +9182,7 @@ function _resultRowsHtml(res) {
 function _myResult(state) {
   const me = _myDisplayName()?.trim().toLowerCase();
   if (!me) return '';
-  const g  = (state.allGroupStates?.length ? state.allGroupStates : [state]).find(s => s?.names?.some(n => n?.trim().toLowerCase() === me));
+  const g  = _groupsOf(state).find(s => s.names.some(n => n?.trim().toLowerCase() === me));
   if (!g) return '';
   const pi   = g.names.findIndex(n => n?.trim().toLowerCase() === me);
   const side = g.format === 'match' ? pi : pi < 2 ? 0 : 1;
@@ -9467,11 +9542,12 @@ function _previewHole() {
   const gs = gameState, h = gs.hole;
   const val = id => parseInt(document.getElementById(id)?.dataset?.value, 10);
   let grosses;
-  if (_concede != null)         grosses = concededHole(_concede);
+  if (isSinglesGroup(gs))       grosses = _singlesScores(h);
+  else if (_concede != null)    grosses = concededHole(_concede);
   else if (_isPairScored(gs))   grosses = [val('cv-pair-A'), val('cv-pair-B')];
   else if (_isTeamScramble(gs)) grosses = [val('cv-team'), 0];
   else                          grosses = [...gs.names.map((_, i) => val(`cv${i}`)), ..._chosenDrives(gs), ..._wolfChoice(gs)];
-  if (_concede == null && grosses.some(g => !Number.isFinite(g))) return null;
+  if (!isSinglesGroup(gs) && _concede == null && grosses.some(g => !Number.isFinite(g))) return null;
   try {
     const swap = gs.format === 'groupscramble';
     const base = swap ? { ...gs, format: 'texas', texasScoringFmt: 'stableford' } : gs;
@@ -9479,6 +9555,12 @@ function _previewHole() {
     if (swap) out.format = 'groupscramble';
     return { state: out, entry: out.log[h] };
   } catch (e) { console.warn('[preview]', e); return null; }
+}
+
+// The four scores on screen. A match with nothing to enter on this hole keeps what it has, or has nothing.
+function _singlesScores(h) {
+  const had = gameState.log[h]?.grosses;
+  return gameState.names.map((_, i) => { const v = parseInt(document.getElementById(`cv${i}`)?.dataset?.value, 10); return Number.isFinite(v) ? v : had?.[i] ?? null; });
 }
 
 // Refresh everything that depends on the scores being entered: pair totals,
@@ -9497,7 +9579,10 @@ function _refreshHoleSummary() {
 
   if (pv) {
     const e = pv.entry, fmt = gameState.format;
-    if (fmt === 'rowan') {
+    if (fmt === 'singles') {
+      const on = _giTouched || gameState.hole < (gameState.log?.length ?? 0);
+      gameState.names.forEach((_, pi) => document.querySelector(`.gi-card[data-pi="${pi}"]`)?.classList.toggle('is-winning', on && (pi % 2 ? -1 : 1) * (e.results[pi >> 1] ?? 0) > 0));
+    } else if (fmt === 'rowan') {
       _paintRowan(gameState, pv, _giTouched || gameState.hole < (gameState.log?.length ?? 0));
     } else if (fmt === 'wolf') {
       _paintWolf(gameState, pv, _giTouched || gameState.hole < (gameState.log?.length ?? 0));
@@ -9537,10 +9622,12 @@ function _refreshHoleSummary() {
     const after   = _standing(pv.state);
     const outcome = _holeOutcome(pv.state, pv.entry);
     titleEl.textContent = outcome || after.title;
-    subEl.textContent   = editing ? (gameState.format === 'rowan' ? `With this change: ${after.title}` : 'Editing a played hole') : _ownGameSub(pv) ?? (outcome ? after.title : `After this hole`);
+    subEl.textContent   = editing ? (gameState.format === 'rowan' || isSinglesGroup(gameState) ? (_lockedAt(gameState, gameState.hole) ? now.title : `With this change: ${after.title}`) : 'Editing a played hole') : _ownGameSub(pv) ?? (outcome ? after.title : `After this hole`);
   } else {
-    titleEl.textContent = now.title;
-    subEl.textContent   = now.sub;
+    // Each singles match says how it stands on its own card, just above
+    const on = isSinglesGroup(gameState) ? document.querySelectorAll('.match-card .gi-card').length : 0;
+    titleEl.textContent = on ? now.sub : now.title;
+    subEl.textContent   = on ? `Enter ${on === 4 ? 'all four' : 'both'} scores` : now.sub;
   }
 }
 
@@ -9560,7 +9647,7 @@ function _ownGameSub({ state, entry: e }) {
 function renderGameTopBar() {
   const T = gameState.tourn;
   document.getElementById('game-course-name').textContent = T ? T.name : _gameTitle(gameState);
-  document.getElementById('game-sub').innerHTML = `${_roundTee(gameState)} ${_esc((T ? [T.rounds > 1 ? `Round ${T.round}` : '', `${T.cup ? 'Match' : 'Group'} ${T.group.slice(1)}`, T.cup?.game ?? _gameTitle(gameState), _gameNote(gameState)] : [_gameNote(gameState), gameState.courseName]).filter(Boolean).join(' · '))}`;
+  document.getElementById('game-sub').innerHTML = `${_roundTee(gameState)} ${_esc((T ? [T.rounds > 1 ? `Round ${T.round}` : '', T.groups ? `Group ${T.teeGroup}` : `${T.cup ? 'Match' : 'Group'} ${T.group.slice(1)}`, T.cup?.game ?? _gameTitle(gameState), _gameNote(gameState)] : [_gameNote(gameState), gameState.courseName]).filter(Boolean).join(' · '))}`;
 
   document.getElementById('game-sub').classList.toggle('is-long', (gameState.teeName ?? '').length > 14);   // a long tee name gets a line of its own
   const prov = document.getElementById('game-prov');
@@ -9601,6 +9688,7 @@ function _gameTitle(gs) {
 function renderScoreHeader() {
   const el = document.getElementById('game-status');
   if (!el || !gameState) return;
+  _syncStopped();
   const gs = gameState, fmt = gs.format;
   const last = gs.log?.[gs.log.length - 1];
   const lastTxt = last ? `Hole ${last.h1 ?? gs.log.length}: ${_holeOutcome(gs, last)}` : '';
@@ -9625,7 +9713,7 @@ function renderScoreHeader() {
   }
   const overall = tourneyFlow.forRound(gs), ahead = _pairColours(gs) && title ? _standing(gs).side : null;
   ['a', 'b'].forEach((k, i) => el.classList.toggle(`is-${k}`, !overall && ahead === i));
-  el.classList.toggle('is-tourn', !!overall);
+  el.classList.toggle('is-tourn', !!overall); el.classList.toggle('is-two', isSinglesGroup(gs));
   ['blue', 'red'].forEach(k => el.classList.toggle(`is-${k}`, overall?.side === k));
   document.getElementById('screen-game').classList.toggle('is-cup', !!gs.tourn?.cup);
   if (overall) {
@@ -9657,7 +9745,9 @@ function renderHolePanel() {
   const h     = gameState.hole;
   const total = gameState.numHoles ?? 18;
 
-  if (h >= total) { showEndRound(); return; }
+  _syncStopped();
+  // Nothing left to score: every hole is played, or both singles matches are won
+  if (h >= total || (h >= (gameState.log?.length ?? 0) && isSinglesGroup(gameState) && singlesOver(gameState))) { showEndRound(); return; }
 
   const si     = gameState.si[h];
   const par    = gameState.par[h];
@@ -9669,14 +9759,15 @@ function renderHolePanel() {
   const isLdHole  = (gameState.longestDriveHoles ?? []).includes(dispH);
   const isNtpHole = (gameState.nearestPinHoles   ?? []).includes(dispH);
   const played    = gameState.log?.length ?? 0;
-  const editing   = h < played;
+  const reopened  = h < played && h === openSinglesHole(gameState);   // played by one match, and still to be scored for the other
+  const editing   = h < played && !reopened;
 
   document.getElementById('game-hole-si').innerHTML = `<b>Par ${par}</b><span>SI ${si}</span>`;
   _paintHoleDots();
-  const fixed = editing ? tourneyFlow.locked(gameState, h) : '';   // both scorers of a tournament group agreed on it
+  const fixed = editing ? _lockedAt(gameState, h) : '';   // both scorers of a tournament group agreed on it
   const holeSubEl = document.getElementById('game-hole-sub');
   if (holeSubEl) {
-    holeSubEl.textContent = fixed ? fixed : editing && !_amendMode ? `Editing hole ${dispH}. Save to recalculate the round.`
+    holeSubEl.textContent = fixed ? fixed : reopened ? `Hole ${dispH} still needs scores for one match.` : editing && !_amendMode ? `Editing hole ${dispH}. Save to recalculate the round.`
       : isLdHole ? 'Longest Drive hole' : isNtpHole ? 'Nearest the Pin hole' : '';
     holeSubEl.classList.toggle('is-editing', editing && !fixed);
   }
@@ -9709,8 +9800,8 @@ function renderHolePanel() {
   const backHoleBtn = document.getElementById('btn-amend-scores');
 
   if (recordBtn) {
-    const isPast = h < (gameState.log?.length ?? 0);
-    recordBtn.textContent = fixed ? (played >= total ? 'Back to the card' : `Back to hole ${holeNo(gameState, played)}`) : isPast ? 'Save change' : (h === total - 1 ? 'Finish round' : 'Next hole →');
+    const isPast = editing, over = isSinglesGroup(gameState) && singlesOver(gameState);
+    recordBtn.textContent = fixed ? (played >= total || over ? 'Back to the card' : `Back to hole ${holeNo(gameState, played)}`) : isPast ? 'Save change' : (h === total - 1 ? 'Finish round' : 'Next hole →');
     recordBtn.disabled = _wolfChoosing();
     if (recordBtn.disabled) recordBtn.textContent = 'Scores';
   }
@@ -9906,6 +9997,8 @@ function renderHolePanel() {
     });
   } else if (fmt === 'wolf') {
     _renderWolfHole(inputsEl, h, par);
+  } else if (fmt === 'singles') {
+    _renderSinglesHole(inputsEl, h, par);
   } else if (fmt === 'rowan') {
     _renderRowanHole(inputsEl, h, par);
   } else {
@@ -9920,7 +10013,7 @@ function renderHolePanel() {
     _refreshHoleSummary();
   }));
 
-  if (gameState.tourn?.cup) {   // Blue's card first, then Red's
+  if (gameState.tourn?.cup && fmt !== 'singles') {   // Blue's card first, then Red's
     const cards = [...inputsEl.children].filter(el => el.querySelector('.gi-name'));
     cards.forEach((el, i) => el.classList.add(i < cards.length / 2 ? 'is-side-blue' : 'is-side-red'));
   } else if (_pairColours(gameState)) {   // the colours the pairs were given in setup
@@ -10386,6 +10479,25 @@ function _driveWarning(gs) {
   return '';
 }
 
+// A tee group of two singles matches: one card a match, Blue's player above Red's. A match that is won shows its
+// result and the other carries on.
+function _renderSinglesHole(inputsEl, h, par) {
+  _singlesHole(gameState, h).forEach(({ k, part, shown, lock, note }) => {
+    const card = document.createElement('div'), won = !shown && _isWon(part);
+    card.className = `pair-card match-card${lock ? ' is-locked' : ''}${shown ? '' : won ? ' is-over is-won' : ' is-over'}`;
+    card.dataset.match = String(k);
+    card.innerHTML = `<div class="pair-head"><b>Match ${_matchNo(part)}</b><span class="match-state">${_esc(part.log.length ? _matchText(part) : '')}</span></div>`;
+    if (shown) {
+      const rows = document.createElement('div');
+      rows.inert = !!lock;
+      [0, 1].forEach(i => { const row = makePlayerInputRow(k * 2 + i, h, par); row.classList.add(i ? 'is-side-red' : 'is-side-blue'); rows.appendChild(row); });
+      card.appendChild(rows);
+      if (lock) card.insertAdjacentHTML('beforeend', `<p class="match-note">${_esc(lock)}</p>`);
+    } else card.insertAdjacentHTML('beforeend', `<p class="match-note">${won ? `${_esc(part.names.join(' v '))}. No more scores are needed.` : _esc(note)}</p>`);
+    inputsEl.appendChild(card);
+  });
+}
+
 function _giCaptionIsPts() {
   if (['daytona', 'shamble'].includes(gameState?.format)) return false; // net under the number, points beside the name
   return ['stableford', 'best2'].includes(gameState?.format) || pairTotalsMode(gameState) === 'stableford';
@@ -10412,7 +10524,7 @@ function makePlayerInputRow(pi, h, par) {
   const unit  = fmt === 'skins' ? (total === 1 ? 'skin' : 'skins') : fmt === 'stroke' ? 'net' : 'pts';
   const hcp   = isIndiv ? gameState.playingHandicaps[pi] : gameState.matchHandicaps[pi];
   const rowanSolo = fmt === 'rowan' ? rowanBefore(gameState, h).solo : null;
-  const hasTotal = !isPair && fmt !== 'match' && (fmt !== 'shamble' || roomy)
+  const hasTotal = !isPair && !['match', 'singles'].includes(fmt) && (fmt !== 'shamble' || roomy)
     && (fmt !== 'rowan' || (rowanSolo == null ? gameState.rowanTwoUp : rowanSolo === pi)); // _paintRowan fills it in
   const wolf = fmt === 'wolf' ? wolfOnHole(gameState, h).wolf : null;
   const live = fmt === 'shamble'; // the points beside the shots follow the score
@@ -10645,7 +10757,7 @@ function setScoreValue(pi, h, par, value, isPickup) {
     _amendPickerMode = false;
     const newGrosses = [...(gameState.log[h]?.grosses ?? [])];
     newGrosses[pi]   = value;
-    tourneyFlow.touched(gameState, h);
+    _touchedAt(gameState, h);
     const rebuilt    = _applyEdit(gameState, h, newGrosses);
     if (isPickup || rebuilt.log[h].pickups) {
       rebuilt.log[h].pickups = rebuilt.names.map((_, i) => (i === pi ? !!isPickup : !!rebuilt.log[h].pickups?.[i]));
@@ -10653,6 +10765,7 @@ function setScoreValue(pi, h, par, value, isPickup) {
     rebuilt.allGroupStates = gameState.allGroupStates;
     rebuilt.organiserId    = gameState.organiserId;
     gameState = rebuilt;
+    if (isSinglesGroup(gameState)) { gameState.hole = openSinglesHole(gameState) >= 0 ? openSinglesHole(gameState) : Math.min(gameState.log.length, (gameState.numHoles ?? 18) - 1); if (!singlesOver(gameState)) gameState.matchDecided = false; }
       // Persist the change — awaited so save status is shown
     _setSaveStatus('saving');
     saveRoundState().then(() => _setSaveStatus('saved')).catch(() => {
@@ -10831,7 +10944,7 @@ function _renderAmendScorecard() {
       getValue: (e) => e ? { gross: e.gross, shots: e.teamExtra ?? 0, net: e.net, pts: e.pts } : null }];
   } else {
     cols = names.map((nm, pi) => ({
-      label: nm, color: pHex(pi),
+      label: nm, color: _sideHex(gameState, pi, names.length),
       getValue: (e) => {
         if (!e) return null;
         const gross = e.grosses?.[pi];
@@ -11112,7 +11225,9 @@ function _renderAmendScorecard() {
       let scoreHtml = '';
       let scoreColor = 'var(--white)';
 
-      if (twoTeams) {
+      if (fmt === 'singles') {
+        ({ txt: scoreHtml, col: scoreColor } = _sideState(singlesParts(gameState)[ci >> 1], ci % 2));
+      } else if (twoTeams) {
         ({ txt: scoreHtml, col: scoreColor } = _sideState(gameState, ci));
       } else if (isMatchHdr) {
         if (fmt === 'match') {
@@ -11153,11 +11268,11 @@ function _renderAmendScorecard() {
   // For formats with a running total that isn't a simple sum (split6, match,
   // skins, itc) we also read from gameState which is authoritative post-rebuild.
   if (totalsEl) {
-    const fmt2  = gameState.format;
+    const fmt2  = gameState.format, two = fmt2 === 'singles' ? singlesParts(gameState) : null;
     const isS6  = fmt2 === 'split6';
     const isSk  = fmt2 === 'skins';
     const isItc = fmt2 === 'itc';
-    const isMatchFmt = fmt2 === 'match' || isPairFmt || _is2v2Scramble(gameState);
+    const isMatchFmt = two || fmt2 === 'match' || isPairFmt || _is2v2Scramble(gameState);
 
     // Use pairCols labels/colors for pair formats
     const totCols = pairCols
@@ -11168,7 +11283,7 @@ function _renderAmendScorecard() {
       if (isMatchFmt) {
         // Match/pairs: show running match score from gameState (authoritative)
         // For pair formats ci maps to pairCols index (0=pair A, 1=pair B)
-        const { txt, col } = _sideState(gameState, ci);
+        const { txt, col } = two ? _sideState(two[ci >> 1], ci % 2) : _sideState(gameState, ci);
         scoreHtml = `<div class="asc-tot-score" style="color:${col};">${txt}</div>`;
       } else if (isS6) {
         // Split 6: every point won so far
@@ -11270,7 +11385,7 @@ function _renderAmendScorecard() {
 // Open the score picker for a specific hole+column in the amend scorecard.
 // After score is confirmed, editHole() rebuilds state and the scorecard re-renders live.
 function _openAmendScorePicker(hIdx, colIdx) {
-  const no = tourneyFlow.out(gameState) || tourneyFlow.locked(gameState, hIdx);
+  const no = tourneyFlow.out(gameState) || _lockedAt(gameState, hIdx, isSinglesGroup(gameState) ? colIdx : null) || (isSinglesGroup(gameState) && gameState.log[hIdx]?.grosses[colIdx] == null ? `Score hole ${holeNo(gameState, hIdx)} on the scoring page.` : '');
   if (no) { _toast(no); return; }
   const fmt      = gameState.format;
   const entry    = gameState.log[hIdx];
@@ -11375,11 +11490,13 @@ async function recordHole() {
   let grosses = [];
   if (tourneyFlow.out(gameState)) return;
   // Both scorers agreed on this hole, or the organiser settled it: nothing to save, only on to the next
-  if (h < gameState.log.length && tourneyFlow.locked(gameState, h)) {
+  _syncStopped();
+  const singles = isSinglesGroup(gameState), wonBefore = singles ? singlesParts(gameState).map(_isWon) : null;
+  if (h < gameState.log.length && _lockedAt(gameState, h)) {
     if (_amendMode && h + 1 < gameState.log.length) { gameState.hole = h + 1; renderScoreHeader(); renderHolePanel(); return; }
     if (_amendMode) { exitAmendMode(); updateAmendBtn(); }
-    if (gameState.log.length >= (gameState.numHoles ?? 18)) { await showEndRound(); return; }
-    gameState.hole = gameState.log.length; renderScoreHeader(); renderHolePanel(); return;
+    if (gameState.log.length >= (gameState.numHoles ?? 18) || (singles && singlesOver(gameState))) { await showEndRound(); return; }
+    gameState.hole = singles && openSinglesHole(gameState) >= 0 ? openSinglesHole(gameState) : gameState.log.length; renderScoreHeader(); renderHolePanel(); return;
   }
 
   const isFoursome      = fmt === 'foursomes' || fmt === 'greensomes'
@@ -11425,6 +11542,8 @@ async function recordHole() {
       return;
     }
     grosses = [gross, driver === -1 ? 0 : driver];
+  } else if (singles) {
+    grosses = _singlesScores(h);
   } else {
     for (let i = 0; i < gameState.names.length; i++) {
       const el = document.getElementById(`cv${i}`);
@@ -11444,7 +11563,7 @@ async function recordHole() {
   // Collect pickup flags from DOM before processHole overwrites the panel
   const isPickedUp  = id => document.getElementById(id)?.dataset?.pickup === '1';
   const pickupFlags = isFoursome ? ['A', 'B'].map(l => isPickedUp(`cv-pair-${l}`))
-    : gameState.names.map((_, i) => isPickedUp(`cv${i}`));
+    : gameState.names.map((_, i) => (singles && !document.getElementById(`cv${i}`) ? !!gameState.log[h]?.pickups?.[i] : isPickedUp(`cv${i}`)));
   const pickupKey   = isFoursome ? 'pairPickups' : 'pickups';
 
   const prevGroupStates  = gameState.allGroupStates;
@@ -11458,7 +11577,7 @@ async function recordHole() {
   if (_gsFormatSwap) { gameState = { ...gameState, format: 'texas', texasScoringFmt: 'stableford' }; }
 
   if (isEditingPast) {
-    tourneyFlow.touched(gameState, h);
+    _touchedAt(gameState, h);
     gameState = _applyEdit(gameState, h, grosses);
       gameState.hole = h + 1;
   } else {
@@ -11481,7 +11600,8 @@ async function recordHole() {
 
   _wolfEdit = null;
   if (!isEditingPast) delete gameState.wolfPick;
-  const openHole = openWolfHole(gameState); // an edit gave this hole a new Wolf: choose there next
+  // An edit gave this hole a new Wolf, so choose there next. Or it reopened a singles match, which needs its scores there
+  const openHole = singles ? openSinglesHole(gameState) : openWolfHole(gameState);
 
   // ── Edit via the Holes button (not amend mode) ──
   // editHole() has already rebuilt every total from the log, so the match score / holes won
@@ -11492,9 +11612,10 @@ async function recordHole() {
         && !matchPlayIsOver(_matchLead(gameState), gameState.log.length, gameState.numHoles ?? 18)) {
       gameState.matchDecided = false; // the edit reopened a match that had been called
     }
+    if (singles && !singlesOver(gameState)) gameState.matchDecided = false;
     if (prevGroupStates) { gameState.allGroupStates = prevGroupStates; gameState.allGroupStates[0] = gameState; }
     // Round already complete: save the edit and go straight back to the summary
-    if (openHole < 0 && gameState.log.length >= (gameState.numHoles ?? 18)) {
+    if (openHole < 0 && (gameState.log.length >= (gameState.numHoles ?? 18) || (singles && gameState.matchDecided))) {
       await _persistNow();
       showEndRound();
       return;
@@ -11565,6 +11686,21 @@ async function recordHole() {
       _persistNow().catch(e => console.warn('[sync] flush at match end failed', e));
       return;
     }
+  }
+
+  if (singles) {
+    const now = singlesParts(gameState), total = gameState.numHoles ?? 18;
+    if (singlesOver(gameState)) {
+      await _persistNow();
+      if (gameState.log.length >= total || gameState.matchDecided) { showEndRound(); return; }
+      gameState.matchDecided = true;
+      _persistNow().catch(e => console.warn('[sync] flush at match end failed', e));
+      showMatchWonModal();
+      return;
+    }
+    // One match has just finished, and the other goes on
+    const k = now.findIndex((p, i) => _isWon(p) && !wonBefore[i]);
+    if (k >= 0) _toast(`${_matchText(now[k])}. Match ${_matchNo(now[1 - k])} carries on.`);
   }
 
   // Advance UI immediately — no waiting for network
@@ -11792,6 +11928,11 @@ const _boardNames = gs => ({ first: i => _firstName(gs, i), side: s => _sideName
 
 // Draw the board into el and wire its rows. Returns false when the game has no board view.
 function _renderBoard(el, gs, { live = false } = {}) {
+  if (isSinglesGroup(gs)) {
+    el.innerHTML = '';
+    singlesParts(gs).forEach(p => { const at = document.createElement('div'); el.insertAdjacentHTML('beforeend', `<div class="section-label">Match ${_matchNo(p)}</div>`); el.appendChild(at); _renderBoard(at, p); });
+    return true;
+  }
   const model = boardModel(gs, _boardNames(gs));
   if (!model) return false;
   el.innerHTML = boardHtml(model);
@@ -12590,7 +12731,7 @@ window.closePlayerHoles = function() {
 };
 
 window.openPlayerHoles = function(label, sub, forced) {
-  const states = (gameState.allGroupStates?.length ? gameState.allGroupStates : [gameState]).filter(s => s?.names);
+  const states = _groupsOf(gameState);
   const norm = s => String(s ?? '').trim().toLowerCase();
   const lab = norm(label), sb = norm(sub);
   let gs = null, ent = forced ?? null;
@@ -12900,14 +13041,14 @@ function _buildGameSummaryHtml(gs) {
     // match-style formats use the scratch-reduced match handicap.
     const useIndiv = usesFullHandicap(fmt);
     const isPairBB = isOwnBallPairs(gs);
-    const groups = isPairBB ? [[0, 1], [2, 3]] : [names.map((_, i) => i)];
+    const two = isSinglesGroup(gs), groups = isPairBB || two ? [[0, 1], [2, 3]] : [names.map((_, i) => i)];
     groups.forEach((g, gi) => {
       const inner = g.map(i => {
         const n = useIndiv ? (play[i] ?? 0) : (mh[i] ?? 0);
         ents.push({ label: first(i), ci: i, shots: s => useIndiv ? indivStrokesOnHole(play[i] ?? 0, s) : strokesOnHole(mh[i] ?? 0, s) });
         return playerLine(i, pill(_shotsLabel(n)));
       }).join('');
-      html += isPairBB ? card(`<div style="font-weight:800;font-size:1.05rem;color:var(--gold);margin-bottom:0.2rem;">Pair ${gi + 1}</div>${inner}`) : `<div>${inner}</div>`;
+      html += isPairBB || two ? card(`<div style="font-weight:800;font-size:1.05rem;color:var(--gold);margin-bottom:0.2rem;">${two ? `Match ${gs.tourn?.groups?.[gi].slice(1) ?? gi + 1}` : `Pair ${gi + 1}`}</div>${inner}`) : `<div>${inner}</div>`;
     });
   }
 
@@ -13327,12 +13468,12 @@ function renderScorecardOverlay() {
 
   // Build per-group state list (own group's slot replaced with live gameState)
   const allStates = gameState.allGroupStates ?? [gameState];
-  const groups = allStates
-    .map(s => s.groupNumber === gameState.groupNumber ? gameState : s)
+  const groups = (isSinglesGroup(gameState) ? _groupsOf(gameState) : allStates
+    .map(s => s.groupNumber === gameState.groupNumber ? gameState : s))
     .slice()
     .sort((a, b) => (a.groupNumber ?? 0) - (b.groupNumber ?? 0));
 
-  const modes = scorecardModesFor(gameState.format, gameState);
+  const modes = scorecardModesFor(groups[0].format, groups[0]);
   scState.mode  = modes.includes(scState.mode) ? scState.mode : modes[0];
   scState.groups = groups;
   if (scState.groupIdx >= groups.length) scState.groupIdx = 0;
@@ -13355,7 +13496,7 @@ function renderScorecardOverlay() {
     dotsEl.classList.remove('hidden');
     dotsEl.innerHTML = groups.map((g, i) => `
       <button class="sc-group-btn${i === scState.groupIdx ? ' active' : ''}" data-idx="${i}">
-        Group ${g.groupNumber ?? i + 1}
+        ${_groupName(g, i)}
       </button>`).join('');
     dotsEl.querySelectorAll('.sc-group-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -13374,7 +13515,7 @@ function renderScorecardOverlay() {
     <div class="sc-pages" id="sc-pages">
       ${groups.map((g, i) => `
         <div class="sc-page" data-idx="${i}">
-          ${groups.length > 1 ? `<div style="text-align:center;padding:0.5rem 0;font-family:var(--font-ui);font-weight:800;font-size:1rem;color:var(--muted2);">Group ${g.groupNumber ?? i+1}</div>` : ''}
+          ${groups.length > 1 ? `<div style="text-align:center;padding:0.5rem 0;font-family:var(--font-ui);font-weight:800;font-size:1rem;color:var(--muted2);">${_groupName(g, i)}</div>` : ''}
           ${buildVerticalScorecard(g, scState.mode)}
         </div>`).join('')}
     </div>`;
@@ -13419,6 +13560,17 @@ document.querySelectorAll('.sc-mode-btn').forEach(btn => {
 // MATCH WON MODAL
 // ----------------------------------------------------------------
 function showMatchWonModal() {
+  const two = isSinglesGroup(gameState), box = document.getElementById('modal-match-won');
+  box.querySelector('.eyebrow').textContent = two ? 'Both matches decided' : 'Match Won';
+  box.querySelector('.text-muted').textContent = two ? 'Every match in this group is finished, so there is nothing left to score.' : 'Continue playing the remaining holes or end the match now.';
+  document.getElementById('mw-end-match').textContent = two ? 'CHECK THE CARD' : 'END MATCH';
+  document.getElementById('mw-keep-playing').textContent = two ? 'LAST HOLE' : 'KEEP PLAYING';
+  if (two) {
+    document.getElementById('mw-winner').innerHTML = singlesParts(gameState).map(p => `<div>${_esc(_matchText(p))}</div>`).join('');
+    document.getElementById('mw-score').textContent = '';
+    box.classList.add('open');
+    return;
+  }
   const ms   = _matchLead(gameState);
   const up   = Math.abs(ms);
   const left = (gameState.numHoles ?? 18) - gameState.log.length;
@@ -13433,7 +13585,9 @@ function showMatchWonModal() {
 }
 
 document.getElementById('mw-keep-playing')?.addEventListener('click', () => {
-  document.getElementById('modal-match-won').classList.remove('open'); renderScoreHeader(); renderHolePanel();
+  document.getElementById('modal-match-won').classList.remove('open');
+  if (isSinglesGroup(gameState)) gameState.hole = Math.max(0, gameState.log.length - 1);   // to check what was just entered
+  renderScoreHeader(); renderHolePanel();
 });
 document.getElementById('mw-end-match')?.addEventListener('click', () => {
   document.getElementById('modal-match-won').classList.remove('open'); showEndRound();
@@ -14420,8 +14574,8 @@ function _renderDrivesCard(gs) {
 // END ROUND SCREEN
 // ================================================================
 async function showEndRound() {
-  const openHole = openWolfHole(gameState);
-  if (openHole >= 0) { // the result isn't known until the Wolf there has chosen
+  const openHole = isSinglesGroup(gameState) ? openSinglesHole(gameState) : openWolfHole(gameState);
+  if (openHole >= 0) { // the result isn't known until the Wolf there has chosen, or both singles matches have their scores
     gameState.hole = openHole;
     showScreen('screen-game'); renderScoreHeader(); renderHolePanel();
     return;
@@ -14460,7 +14614,7 @@ async function showEndRound() {
   const merged      = toCardOrder(mergeGroupStates(allStates, gameState));
   const fmt         = merged.format, T = gameState.tourn;
   document.getElementById('er-title').textContent = T ? 'Check the card' : 'Round summary';
-  if (T) document.getElementById('btn-confirm-end').textContent = T.cup ? `Send match ${T.group.slice(1)} result` : `Send group ${T.group.slice(1)} scores`;
+  if (T) document.getElementById('btn-confirm-end').textContent = T.groups ? 'Send both match results' : T.cup ? `Send match ${T.group.slice(1)} result` : `Send group ${T.group.slice(1)} scores`;
   _renderTournEnd();
   const res         = _roundResult(merged, allStates);
 
@@ -14538,6 +14692,7 @@ async function showEndRound() {
 document.getElementById('btn-back-to-game')?.addEventListener('click', () => {
   // Every hole played: go back to the last one, ready to edit
   gameState.hole = Math.min(gameState.log?.length ?? 0, (gameState.numHoles ?? 18) - 1);
+  if (isSinglesGroup(gameState) && singlesOver(gameState)) gameState.hole = Math.max(0, gameState.log.length - 1);   // no more holes to score
   showScreen('screen-game'); renderGameTopBar(); renderScoreHeader(); renderHolePanel();
 });
 
@@ -15374,6 +15529,7 @@ function buildLandscapeScorecard(state, opts = {}) {
 }
 
 function buildEndRoundScorecard(state) {
+  if (isSinglesGroup(state)) return singlesParts(state).map(p => `<div class="section-label sc-match">Match ${_matchNo(p)}</div>${buildLandscapeScorecard(p)}`).join('');
   return buildLandscapeScorecard(state);
 }
 
@@ -15464,6 +15620,13 @@ async function shareScorecardImage(state, title) {
 }
 
 function drawScorecardToCanvas(canvas, state, title) {
+  if (isSinglesGroup(state)) {   // one card under the other
+    const each = singlesParts(state).map(p => { const at = document.createElement('canvas'); drawScorecardToCanvas(at, p, `${title ?? state.courseName ?? 'Scorecard'} · Match ${_matchNo(p)}`); return at; });
+    canvas.width = Math.max(...each.map(c => c.width)); canvas.height = each.reduce((n, c) => n + c.height, 0);
+    let top = 0;
+    each.forEach(c => { canvas.getContext('2d').drawImage(c, 0, top); top += c.height; });
+    return;
+  }
   state = toCardOrder(state);
   const rows    = buildScorecardRows(state);
   const fmt     = state.format;
@@ -16946,7 +17109,7 @@ async function loadHistory() {
   try {
     const rounds   = await roundsLoadHistory(currentUser.id);
     // Every game in the app, and any older ones you have rounds of, with the ones that share a name together
-    const historyGame = r => { const f = r.game_format; return f === 'groupscramble' ? 'texas' : f; };
+    const historyGame = r => { const f = r.game_format; return f === 'groupscramble' ? 'texas' : f === 'singles' ? 'match' : f; };
     const sel = document.getElementById('history-format-select');
     const names = new Map([...GAMES.map(g => g.format), ...rounds.map(historyGame)].map(f => [f, f === 'texas' ? 'Scramble' : fmtLabel(f).replace(/^(Pairs|Team)\s*—\s*/, '')]));
     sel.innerHTML = `<option value="all">All games</option>${[...names].sort((a, b) => a[1].localeCompare(b[1])).map(([v, t]) => `<option value="${_esc(v)}">${_esc(t)}</option>`).join('')}`;
@@ -16978,7 +17141,7 @@ async function loadHistory() {
           else if (res.rows.length === 1)           [head, headLabel] = [score, mine ? 'You' : ''];
           else                                      head = score;
           if (mine && won && !state.tourn && !team && !_iWon(state, res)) outcome += _isMatchFormat(state) || state.format === 'rowan' ? `, you ${mine.toLowerCase()}` : `, you had ${mine}`;
-          if (state.tourn) outcome = `${state.tourn.name}, round ${state.tourn.round}, ${state.tourn.cup ? 'match' : 'group'} ${state.tourn.group.slice(1)}`;
+          if (state.tourn) outcome = `${state.tourn.name}, round ${state.tourn.round}, ${state.tourn.groups ? `matches ${state.tourn.groups.map(g => g.slice(1)).join(' and ')}` : `${state.tourn.cup ? 'match' : 'group'} ${state.tourn.group.slice(1)}`}`;
         }
       } catch (e) { console.warn('[history] result', e); }
       const code = state?.gameCode ? ` · ${_esc(state.gameCode)}` : '';
@@ -17058,10 +17221,11 @@ function showHistoryDetail(rid, rounds) {
     document.getElementById('hd-sc-mode-row').classList.add('hidden');
     document.getElementById('hd-sc-groups').classList.add('hidden');
   } else {
-    const allStates = state.allGroupStates?.length ? state.allGroupStates : [state];
-    const merged    = mergeGroupStates(allStates, state);
-    const fmt       = merged.format;
-    const res       = _roundResult(merged, allStates);
+    const saved     = state.allGroupStates?.length ? state.allGroupStates : [state], two = isSinglesGroup(state);
+    const merged    = mergeGroupStates(saved, state);
+    const allStates = two ? _groupsOf(state) : saved;   // two singles matches: a board and a card for each
+    const fmt       = two ? 'match' : merged.format;
+    const res       = _roundResult(merged, saved);
     document.getElementById('hd-result').innerHTML = `
       <div class="res-lbl"><small>${res.label}${res.how ? ` ${res.how}` : ''}</small><b>${_esc(res.name)}</b></div>
       ${res.value !== '' ? `<div class="res-val"><b>${res.value}</b><small>${res.unit}</small></div>` : ''}`;
@@ -17125,7 +17289,8 @@ function showHistoryDetail(rid, rounds) {
                      : 'Pts';
 
     const TEAM_PAIR_FORMATS = ['betterball','csm','foursomes','greensomes','best2','texas'];
-    if (allStates.length === 1 && !r.tournament_id && !state.tournamentId && !state._hubTournamentCode && _renderBoard(lbEl, allStates[0])) {
+    if (two) _renderBoard(lbEl, merged);
+    else if (allStates.length === 1 && !r.tournament_id && !state.tournamentId && !state._hubTournamentCode && _renderBoard(lbEl, allStates[0])) {
       // One group: same hole-by-hole board as during the round
     } else if (TEAM_PAIR_FORMATS.includes(fmt)) {
       // Match-type pairs formats → hole-by-hole view (same as live leaderboard)
@@ -17189,7 +17354,7 @@ function showHistoryDetail(rid, rounds) {
     }
 
     // ── Scorecard (vertical, swipeable groups) ───────────────────────
-    const modes    = scorecardModesFor(fmt, state);
+    const modes    = scorecardModesFor(fmt, two ? allStates[0] : state);
     const modeRow  = document.getElementById('hd-sc-mode-row');
     const groupsEl = document.getElementById('hd-sc-groups');
 
@@ -17226,7 +17391,7 @@ function showHistoryDetail(rid, rounds) {
       groupsEl.style.display = 'flex';
       groupsEl.innerHTML = groups.map((g, i) => `
         <button type="button" class="hd-grp-btn${i === 0 ? ' active' : ''}" data-idx="${i}">
-          Group ${g.groupNumber ?? i + 1}
+          ${_groupName(g, i)}
         </button>`).join('');
       groupsEl.querySelectorAll('.hd-grp-btn').forEach(btn => {
         btn.onclick = () => {
@@ -17367,7 +17532,7 @@ function showHistoryDetail(rid, rounds) {
     const titleStr2 = `${r.course_name ?? 'Golf'} · ${fmtLabel(r.game_format)}`;
     const groups    = state?.allGroupStates?.length ? state.allGroupStates : [state];
     // The page behind a link shows one group's board
-    const canLink   = !!state && groups.length === 1 && !r.tournament_id && !state.tournamentId && !state._hubTournamentCode && !!boardModel(groups[0], _boardNames(groups[0]));
+    const canLink   = !!state && !isSinglesGroup(state) && groups.length === 1 && !r.tournament_id && !state.tournamentId && !state._hubTournamentCode && !!boardModel(groups[0], _boardNames(groups[0]));
     hShareBtn.style.display = state ? '' : 'none';
     hShareBtn.onclick = async () => {
       const choice = await showShareOptions({ link: canLink });
@@ -18229,7 +18394,7 @@ window.addEventListener('pagehide', () => {
 // UPDATES — js/update.js finds, fetches and applies a new build. This part
 // says when the app can be left, and puts the same page back afterwards.
 // ================================================================
-const APP_BUILD = '20261230g';
+const APP_BUILD = '20261230h';
 const RETURN_KEY = 'lb-update-return';
 let _booted = false;        // sign-in has finished, so there is a page to come back to
 let _holeTouched = false;   // something on the hole's scoring panel has been tapped
@@ -18478,7 +18643,7 @@ function openHoleEdit(holeNumber) {
     _tell(`Hole ${holeNumber} has not been played yet.`);
     return;
   }
-  const no = tourneyFlow.out(gameState) || tourneyFlow.locked(gameState, holeIdx);
+  const no = tourneyFlow.out(gameState) || _lockedAt(gameState, holeIdx);
   if (no) { _tell(no); return; }
 
   // Show edit modal

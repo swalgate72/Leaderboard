@@ -51,6 +51,7 @@ export const isShamble   = game => game?.format === 'shamble';
 // Which game a round is, from its saved state (older rounds and tournaments included).
 export function gameOfRound(gs) {
   if (gs?.format === 'texas') return gameById(gs.texasScoringFmt === 'match' || gs.scramblePairs ? 'scramble2' : 'scramble');
+  if (gs?.format === 'singles') return gameById('match');   // two Ryder Cup singles matches on one card
   if (gs?.format === 'groupscramble') return gameById('scramble');
   if (gs?.format === 'shamble') return gameById(gs.shamblePairs ? 'shamble2' : 'shamble');
   return GAMES.find(g => g.format === gs?.format) ?? null;

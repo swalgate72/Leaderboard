@@ -32,7 +32,8 @@ export {
 //   8      — Wolf: the others tee off in a different order each time the same player is Wolf
 //   9      — Scramble Match Play: a pair can concede a hole, and over 9 holes the shots are half the
 //            difference, given on the hardest of those 9 (rounds with nineHoleShots on)
-export const RULES_VERSION = 9;
+//   10     — Singles group added: two Ryder Cup singles matches on one card, scored by whoever goes round with them
+export const RULES_VERSION = 10;
 
 // Setup options that this file understands and the engine does not
 const OPTIONS = [
@@ -459,7 +460,68 @@ export function rowanPlayoff(state) {
   return { players, winner: players.length === 1 ? players[0] : null, holes, pending };
 }
 
+// ================================================================
+// SINGLES GROUP, 2 MATCHES OF 1 AGAINST 1
+// Two singles matches go round together and are scored on one phone. Players are Blue then Red of the first match,
+// then of the second. Shots are worked out inside each match. A match that is won needs no more scores, so a hole
+// can hold nothing (null) for one match and scores for the other. Everything about one match is asked of
+// singlesParts(), which gives two ordinary Match Play rounds, scored by the same rules as a match on its own.
+// ================================================================
+export const isSinglesGroup = state => state?.format === 'singles';
+const PER_PLAYER = ['names', 'playingHandicaps', 'matchHandicaps', 'handicapIndexes', 'playerIndexes', 'tournAdjIndexes', 'playerProfileIds'];
+
+function singlesHole(state, grosses, si) {
+  const extras = state.names.map((_, i) => engine.strokesOnHole(state.matchHandicaps?.[i] ?? 0, si));
+  const nets   = extras.map((x, i) => (grosses[i] == null ? null : grosses[i] - x));
+  return { extras, nets, results: SIDES.map(([a, b]) => (nets[a] == null || nets[b] == null ? null : Math.sign(nets[b] - nets[a]) || 0)), result: 0 };
+}
+
+// The two matches, each as its own Match Play round up to the first hole it has no scores for.
+export function singlesParts(state) {
+  return SIDES.map((two, k) => {
+    const { allGroupStates, ...rest } = state, T = state.tourn;
+    const part = { ...rest, format: 'match', log: [], hole: 0, matchScore: 0, matchDecided: false };
+    PER_PLAYER.forEach(f => { if (Array.isArray(state[f])) part[f] = two.map(i => state[f][i]); });
+    if (T?.groups) { const { groups, ...own } = T; part.tourn = { ...own, group: groups[k], ids: two.map(i => T.ids[i]) }; }
+    let out = part;
+    for (const e of state.log ?? []) {
+      const g = two.map(i => e.grosses[i]);
+      if (g.includes(null)) break;
+      out = processHole(out, g);
+      const now = out.log[out.log.length - 1];
+      if (e.pickups) { const up = two.map(i => !!e.pickups[i]); if (up.some(Boolean)) now.pickups = up; }
+      if (e.edited) now.edited = e.edited;
+    }
+    return out;
+  });
+}
+// The two matches again, when they are already known (parts), or worked out here
+const partsOf = (state, parts) => parts ?? singlesParts(state);
+/** Was match k already won before hole h (from 0)? */
+export function singlesWonBefore(part, h) {
+  const total = part.numHoles ?? 18;
+  let run = 0;
+  for (let i = 0; i < Math.min(h, part.log.length); i++) { run += part.log[i].result; if (engine.matchPlayIsOver(run, i + 1, total)) return true; }
+  return false;
+}
+/** Does match k need scores on hole h? Not once it is won, or when this phone no longer scores it (state.stopped). */
+export const singlesNeeds = (state, k, h, parts) => !state.stopped?.[k] && !singlesWonBefore(partsOf(state, parts)[k], h);
+/** The first played hole that a match still being played has no scores for, or -1. Changing an earlier hole can reopen a match. */
+export function openSinglesHole(state) {
+  if (!isSinglesGroup(state)) return -1;
+  const parts = singlesParts(state);
+  return state.log.findIndex((_, h) => parts.some((p, k) => p.log.length <= h && singlesNeeds(state, k, h, parts)));
+}
+/** Is there nothing left to score? */
+export function singlesOver(state) {
+  const parts = singlesParts(state), h = state.log.length;
+  return openSinglesHole(state) < 0 && (h >= (state.numHoles ?? 18) || !parts.some((_, k) => singlesNeeds(state, k, h, parts)));
+}
+/** Put one match's scores on a hole into the four. The other match keeps what it has, or has nothing yet. */
+export const withSingle = (grosses, k, two) => SIDES.flatMap((at, m) => at.map((i, x) => (m === k ? two[x] : grosses?.[i] ?? null)));
+
 const OWN_SCORING = {
+  singles: { start: () => ({}), hole: singlesHole },
   rowan: { start: () => ({}), hole: rowanHole },
   wolf: { start: s => ({ totals: s.names.map(() => 0) }), hole: wolfHole },
   daytona: { start: () => ({ teamScoringMode: 'stableford', teamPts: [0, 0] }), hole: daytonaHole },
@@ -505,9 +567,9 @@ function ownScorecardRows(state) {
     holeDisplay: e.h1, par: e.par, si: e.si, matchStr: null,
     players: state.names.map((_, i) => ({
       gross: e.grosses[i], extras: e.extras[i], net: e.nets[i], pts: e.holePts?.[i],
-      isBest: e.winners?.includes(i) ?? e.counted?.includes(i) ?? (state.format === 'wolf' && e.holePts[i] > 0), pickup: e.pickups?.[i] ?? false,
+      isBest: e.results ? e.results[i >> 1] === (i % 2 ? -1 : 1) : e.winners?.includes(i) ?? e.counted?.includes(i) ?? (state.format === 'wolf' && e.holePts[i] > 0), pickup: e.pickups?.[i] ?? false,
     })),
-    extra: state.format === 'rowan' ? rowanState(e, short, state.rowanTwoUp) : state.format === 'wolf' ? `${short[e.wolf]}${e.blind ? ', blind' : e.lone ? ', alone' : ''}` : e.sideScores ? e.sideScores.join('–') : `Best 2: ${e.holeB2} pts`,
+    extra: state.format === 'rowan' ? rowanState(e, short, state.rowanTwoUp) : state.format === 'wolf' ? `${short[e.wolf]}${e.blind ? ', blind' : e.lone ? ', alone' : ''}` : e.results ? '' : e.sideScores ? e.sideScores.join('–') : `Best 2: ${e.holeB2} pts`,
   }));
 }
 
@@ -556,7 +618,7 @@ function numberHoles(state) {
 // A finished round, put back into the order on the card. The totals don't change.
 export function toCardOrder(state) {
   const shift = state.holeShift ?? 0, count = state.numHoles ?? 18;
-  if (!shift || state.log?.length !== count) return state;
+  if (!shift || state.log?.length !== count || isSinglesGroup(state)) return state;   // each of two singles matches is put back on its own
   const back = list => fromHole(list, count - shift), log = back(state.log);
   const out = editHole({ ...state, holeShift: 0, par: back(state.par), si: back(state.si), log }, 0, log[0].grosses);
   out.log.forEach((e, i) => {
@@ -640,7 +702,7 @@ export function roundHandicaps({ format, mode, from, pct = 100, method = 'averag
   }
 
   const playing  = from.map(h => (gross ? 0 : roundHalfUp(h * pct / 100)));
-  const relative = ['match', 'skins', 'itc', 'split6', 'daytona', 'wolf', 'rowan'].includes(format) || (['betterball', 'csm'].includes(format) && mode === 'match');
+  const relative = ['match', 'singles', 'skins', 'itc', 'split6', 'daytona', 'wolf', 'rowan'].includes(format) || (['betterball', 'csm'].includes(format) && mode === 'match');
   return { playing, relative, team: false, units: units(everyone.map(i => [i]), playing, relative) };
 }
 

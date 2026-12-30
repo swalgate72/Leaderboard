@@ -10,8 +10,8 @@
 // cloudflare-worker.js has the same sums for need() and the reveal.
 // ================================================================
 
-import { gameById } from './formats.js?v=20261230g';
-import { matchRun, currentRound, roundClosed, holesOf, differing } from './standings.js?v=20261230g';
+import { gameById } from './formats.js?v=20261230h';
+import { matchRun, currentRound, roundClosed, holesOf, differing } from './standings.js?v=20261230h';
 
 export const TEAMS = ['blue', 'red'];
 export const other = team => (team === 'blue' ? 'red' : 'blue');
@@ -163,4 +163,11 @@ export const captainKey = async (secret, team, turn, sha256) => (await sha256(`$
 // Four players go off together: two singles matches, or one match of pairs. The number of the tee group that starts
 // with match m (from 0), or null. Only for show: the order of play is still 1 to n.
 export const teeGroupAt = (size, count, m) => (size === 1 && count > 2 && m % 2 === 0 ? m / 2 + 1 : null);
+// The same grouping, for scoring: the matches that go round with match gid, itself included, in order. A last match on
+// its own is alone, and a match of pairs is already a full group.
+export function teeGroup(r, gid) {
+  const at = r.groups.findIndex(g => g.id === gid), first = at - at % 2;
+  return at < 0 ? [] : cupGame(r.game).size > 1 ? [r.groups[at]] : r.groups.slice(first, first + 2);
+}
+export const teeGroupNo = (r, gid) => Math.floor(r.groups.findIndex(g => g.id === gid) / 2) + 1;
 export const matches = n => `${n} match${n === 1 ? '' : 'es'}`;
