@@ -8,18 +8,18 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261230c';
-import { teeTag } from './tee-pill.js?v=20261230c';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261230c';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261230d';
+import { teeTag } from './tee-pill.js?v=20261230d';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261230d';
 import {
   TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
-} from './cup.js?v=20261230c';
-import { dualOn, markHtml, markKey } from './dual.js?v=20261230c';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261230c';
-import { createLineup, fitted, membersOf } from './lineup.js?v=20261230c';
-import { createCaptain, isSquad } from './captain.js?v=20261230c';
-import { isHidden } from './tourn-history.js?v=20261230c';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, RYDER_RULES } from './ryder-setup.js?v=20261230c';
+} from './cup.js?v=20261230d';
+import { dualOn, markHtml, markKey } from './dual.js?v=20261230d';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261230d';
+import { createLineup, fitted, membersOf } from './lineup.js?v=20261230d';
+import { createCaptain, isSquad } from './captain.js?v=20261230d';
+import { isHidden } from './tourn-history.js?v=20261230d';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, RYDER_RULES } from './ryder-setup.js?v=20261230d';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg, dual } = T;
@@ -217,13 +217,15 @@ export function createCup(T) {
     const n = pickRound(rec.live)?.n;
     if (!n || !canPick(rec, k)) { home(rec); return; }
     const draft = () => ((rec.picks ??= {})[n] ??= {})[k] ??= { ids: [], sent: false, turn: 0 };
-    let sending = false, lineup = null, now = null;
+    let sending = false, lineup = null, now = null, ask = null;   // ask opens the lock-in question for the latest drawing
     const back = () => (as === 'captain' ? base(rec) : captains(rec));
     const draw = () => {
       rec = T.all.get(rec.code) ?? rec;
       const { t, players } = rec.live, r = t.rounds.find(x => x.n === n);
+      ask = null;
       if (r.groups.length || roundClosed(r)) { session(rec, n); return; }
-      show(rec, () => { const now = T.all.get(rec.code)?.live.t.rounds.find(x => x.n === n); if (now?.groups.length) session(rec, n); });
+      const theirs = isIn(rec, r, other(k));   // whether the other team were in when this was drawn
+      show(rec, () => { const now = T.all.get(rec.code)?.live.t.rounds.find(x => x.n === n); if (now?.groups.length) session(rec, n); else if (now && !sending && (!lineup || lineup.idle()) && isIn(T.all.get(rec.code), now, other(k)) !== theirs) draw(); });
       const g = cupGame(r.game), solo = g.size === 1, own = teamIds(t, k), want = need(t, r), byId = new Map(players.map(p => [p.id, p])), name = firstNames(players), d = draft(), x = team(rec, k), them = team(rec, other(k)), done = isIn(rec, r, k);
       const head = { key: `pick-${k}`, title: done ? `${x.name}, round ${n}` : solo ? 'Pick the order' : 'Pick the pairs', meta: done ? (as === 'captain' ? `You are captain of ${x.name}` : `Organiser, picking for ${x.name}`) : `${g.title}, round ${n}, ${x.name}`, back };
       const status = `<div class="cup-in">${TEAMS.map(q => `<span class="is-${q}"><b>${esc(team(rec, q).name)}</b><small>${isIn(rec, r, q) ? 'Pairings in' : 'Waiting'}</small></span>`).join('')}</div>`;
@@ -258,10 +260,29 @@ export function createCup(T) {
         foot: footer(sending ? 'Sending…' : `Lock in ${esc(x.name)}`, { why, note: 'You can’t change them after this' }),
         on: {
           recruit: () => base(rec),
-          next: () => sheet({ title: `Lock in ${x.name}?`, text: `Nobody sees them until ${them.name} are in. After that they can’t be changed.`, buttons: [{ label: 'Lock them in', main: true, run: send }, { label: 'Keep picking', quiet: true }] }),
+          next: async (_, b) => {
+            // The other captain may have locked theirs since this phone last heard. With no signal, go by what is known.
+            b.disabled = true; b.textContent = 'Checking…';
+            await Promise.race([T.refresh(rec.code).catch(() => {}), new Promise(done => setTimeout(done, 2500))]);
+            if (T.shownKey() !== `pick-${k}`) return;
+            draw(); ask?.();   // nothing to ask if that showed the pairings are in, revealed or no longer complete
+          },
         },
         wire: el => lineup.mount(el.querySelector('[data-lineup]')),
       });
+      ask = why ? null : () => {
+        sheet({ title: `Lock in ${x.name}?`, text: theirs ? `${them.name} are already in — locking will reveal both pairings.` : `Nobody sees them until ${them.name} are in.`, buttons: [{ label: 'Lock them in', main: true, run: send }, { label: 'Keep picking', quiet: true }] });
+        // Pages wait while a question is open, so this one looks for the other team itself
+        const box = $('setup-sheet'), asked = box.firstElementChild, open = () => asked.isConnected && box.classList.contains('open');
+        const look = setInterval(async () => {
+          if (!open()) { clearInterval(look); return; }
+          if (document.visibilityState !== 'visible') return;
+          await T.refresh(rec.code).catch(() => {});
+          const got = T.all.get(rec.code) ?? rec;
+          if (!open() || (isIn(got, r, other(k)) === theirs && !isIn(got, r, k))) return;
+          clearInterval(look); T.closeSheet(); draw(); ask?.();
+        }, 4000);
+      };
       async function send() {
         const btn = document.querySelector('#screen-tourn .su-next'), ids = chosen.slice();
         sending = true; if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
