@@ -73,4 +73,7 @@ assert.deepEqual(C.balance([5, 10, 15, 20].map((hcp, i) => ({ id: i, hcp }))), {
   const t = performance.now();
   C.balance(Array.from({ length: 60 }, (_, id) => ({ id, hcp: (id * 37 % 540) / 10 }))); assert.ok(performance.now() - t < 1500);
 }
+// Tee groups: two singles matches go off together, a match of pairs is a group of its own
+assert.deepEqual([0, 1, 2, 3, 4].map(m => C.teeGroupAt(1, 5, m)), [1, null, 2, null, 3]);
+assert.equal(C.teeGroupAt(1, 2, 0), null); assert.equal(C.teeGroupAt(2, 4, 2), null);
 console.log('cup ok');
