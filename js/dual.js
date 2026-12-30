@@ -12,11 +12,11 @@
 // The first half is pure and tested in tests/dual.test.mjs. createDual() is the pages; js/tournament.js passes in T.
 // ================================================================
 
-import { gameById, isPairsGame } from './formats.js?v=20261230i';
-import { esc, list } from './setup.js?v=20261230i';
-import { label, seg, firstNames } from './tourn-setup.js?v=20261230i';
-import { ownBall, holesOf, groupOf, roundClosed, currentRound, differing } from './standings.js?v=20261230i';
-import { isCup, cupSettings, teamIds, TEAMS, teeGroup } from './cup.js?v=20261230i';
+import { gameById, isPairsGame } from './formats.js?v=20261230j';
+import { esc, list } from './setup.js?v=20261230j';
+import { label, seg, firstNames } from './tourn-setup.js?v=20261230j';
+import { ownBall, holesOf, groupOf, roundClosed, currentRound, differing } from './standings.js?v=20261230j';
+import { isCup, cupSettings, teamIds, TEAMS, teeGroup } from './cup.js?v=20261230j';
 
 export const SIDES = ['a', 'b'];
 export const otherSide = s => (s === 'a' ? 'b' : 'a');
@@ -187,7 +187,7 @@ export function createDual(T) {
     try {
       const was = JSON.stringify(mine.dual), view = await api(`/${rec.code}/check/${roundNo(n)}/${mine.group}`, 'POST', { scorer: T.phoneId() }, null, { rec });
       await heard(rec, n, view);
-      if (was !== JSON.stringify(view) && !T.pushed(rec.code)) await T.refresh(rec.code).catch(() => {});
+      if (was !== JSON.stringify(view) && !T.told(rec.code)) await T.refresh(rec.code).catch(() => {});
     } catch (e) { if (['not_dual', 'closed', 'no_group'].includes(e.code)) await T.refresh(rec.code).catch(() => {}); }
   }
   function look(now = false) {
@@ -199,7 +199,7 @@ export function createDual(T) {
       if (r) slotsOf(rec, r.n).forEach(n => {
         const mine = holding(rec, n);
         if (!mine) return;
-        const st = mine.dual?.st ?? '', every = T.pushed(rec.code) && st ? 60e3 : /[wx]/.test(st) || !st ? 9e3 : mine.done && !/[1-]/.test(st) ? Infinity : 28e3;
+        const st = mine.dual?.st ?? '', every = T.told(rec.code) && st ? 60e3 : /[wx]/.test(st) || !st ? 9e3 : mine.done && !/[1-]/.test(st) ? Infinity : 28e3;
         if (now || Date.now() - (asked.get(`${rec.code}:${n}`) ?? 0) > every) ask(rec, n);
       });
     });

@@ -50,6 +50,9 @@ await Promise.race([Promise.all(later), new Promise((_, no) => setTimeout(() => 
 // KV refusing a write must not lose a score
 env.GAMES = { ...kv, put: async () => { throw new Error('429'); } };
 assert.equal((await go('PUT', '/card/1/g1', { scorer: 's1', name: 'Al', card: card(4) })).status, 200); assert.equal((await go('GET', '')).j.scores[1].g1.thru, 4); env.GAMES = kv;
+// A slow KV write holds nobody up: the score is in and seen before it is done
+env.GAMES = { ...kv, put: async (...a) => { await new Promise(r => setTimeout(r, 1500)); return kv.put(...a); } };
+let from = (await go('GET', '')).j.rev, began = Date.now(); assert.equal((await go('PUT', '/card/1/g1', { scorer: 's1', name: 'Al', card: card(5) })).status, 200); assert.equal((await news(from)).cards[1].g1.thru, 5); assert.ok(Date.now() - began < 1000, 'not waiting for KV'); await Promise.all(later); env.GAMES = kv;
 // A tournament made before this one is still read from KV
 real._m.set('t2:OLDONE', JSON.stringify({ ...JSON.parse(real._m.get('t2:' + code)), code: 'OLDONE' })); real._m.set('t2:OLDONE:players', '[]'); real._m.set('t2:OLDONE:card:1:g2', JSON.stringify(card(7)));
 r = await call('GET', '/t/OLDONE'); assert.equal(r.j.scores[1].g2.thru, 7); assert.equal(r.j.rev, 0);

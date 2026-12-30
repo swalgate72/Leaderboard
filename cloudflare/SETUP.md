@@ -177,7 +177,7 @@ Until then, an address on another profile is refused, as before.
 
 ---
 
-# The admin app (build 20261230i)
+# The admin app (build 20261230j)
 
 No database step and no new secrets. The small table it uses (`admin_pulse`) is made by the Worker itself.
 

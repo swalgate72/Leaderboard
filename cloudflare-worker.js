@@ -94,6 +94,7 @@ const CORS = {
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Course-Key, X-Organiser-Secret, X-Cup-Keys, ' +
     'X-Backup-Id, X-Base-Revision, X-Schema-Version, X-App-Version, X-Checksum-Sha256, X-Backup-Encoding, X-Data-Bytes, X-Force',
+  'Access-Control-Max-Age': '86400',   // or every score sent has to ask first if it may be
   'Access-Control-Expose-Headers': 'X-Backup-Id, X-Backup-Revision, X-Backup-Encoding, X-Checksum-Sha256, X-Schema-Version, X-Created-At, X-Data-Bytes',
 };
 
@@ -2123,11 +2124,14 @@ async function handleDual(request, env, code, t, r, g, method, what) {
 //   t2_changes   one row for each change to a tournament, so a phone can ask what is new since the last one it saw
 // A tournament from before then is read from KV until each part of it is next saved. <CODE>:#all says D1 has every part.
 //
+// The app asks GET /t/<CODE>/live?rev=N&once=1 every 2 seconds while a live page is on screen, and is answered in JSON:
+// { rev } when nothing is new, or the news below. Phones still on build 20261230g to i use the open connection instead.
+// It uses far fewer requests, so it stays for if many people watch at once.
+//
 // GET /t/<CODE>/live?rev=N keeps the connection open (server-sent events) and looks for news once a second:
 //   hello   the connection works            tick   still here, every few seconds
 //   news    { rev, cards: { [round]: { [group]: card } } } when only scores changed, or { rev, all: 1 } = fetch the tournament
 //   again   open a new connection. One request may only use the database so many times.
-// With &once=1 it answers straight away in JSON: { rev } or the same news. For phones where the open connection fails.
 // News never says who did what or holds anything private: a Ryder Cup phone fetches with its own keys.
 const LIVE_TABLES = [
   `CREATE TABLE IF NOT EXISTS t2_now (k TEXT PRIMARY KEY, v TEXT, at INTEGER NOT NULL)`,
@@ -2147,12 +2151,13 @@ async function liveReady(env) {
 }
 
 /** env for one request, with GAMES reading and writing tournaments in D1 as well. Without D1 it is KV alone, as before. */
-async function t2env(env) {
+async function t2env(env, ctx = null) {
   if (!await liveReady(env)) return env;
   const kv = env.GAMES, seen = new Map(), done = new Set(), read = (v, o) => (v == null ? null : o?.type === 'json' ? JSON.parse(v) : v), whole = k => k.slice(0, 9) + ':#all';
   const save = (k, v) => { seen.set(k, v); return cupRun(env, 'INSERT INTO t2_now (k, v, at) VALUES (?1, ?2, ?3) ON CONFLICT (k) DO UPDATE SET v = excluded.v, at = excluded.at', k, v, Date.now()).run(); };
   // D1 is what counts. KV refuses more than one write a second to a key, which must not lose a score.
-  const second = p => p.catch(e => console.error('t2 kv copy', e && e.message));
+  // A KV write can take a second or more, so with ctx nobody waits for it either.
+  const second = p => { const done = p.catch(e => console.error('t2 kv copy', e && e.message)); if (!ctx?.waitUntil) return done; ctx.waitUntil(done); return null; };
   const GAMES = {
     async get(k, o) {
       if (!T2_KEY.test(k)) return kv.get(k, o);
@@ -2231,7 +2236,7 @@ async function handleT2(request, env, ctx, method, path) {
   if (!env.GAMES) return t2fail('not_configured', 'Tournaments are not set up on the server', 503);
   const [, , raw, what, a, b] = path.split('/');
   if (what === 'live' && a == null && method === 'GET') return handleLive(request, env, ctx, String(raw).toUpperCase());
-  const on = await t2env(env), res = await routeT2(request, on, ctx, method, path);
+  const on = await t2env(env, ctx), res = await routeT2(request, on, ctx, method, path);
   if (method !== 'GET' && res.ok && on.live?.code && !LIVE_QUIET.includes(what)) {
     // The change itself is saved. If this fails the phones find out the next time they fetch everything.
     await liveTell(env, on.live.code, what === 'card' && method === 'PUT' ? on.live.what ?? `${parseInt(a, 10)}:${b}` : '*').catch(e => console.error('live tell', e && e.message));
@@ -2243,8 +2248,8 @@ async function routeT2(request, env, ctx, method, path) {
   const [, , rawCode, what, a, b, extra] = path.split('/');
   if (extra != null) return err('Not found', 404);
 
-  // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}) });
+  // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once. fast: and saving a score does not wait for KV
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
 
   if (!rawCode) {
