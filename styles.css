@@ -4726,6 +4726,20 @@ button.history-card { width: 100%; color: inherit; font-family: inherit; text-al
 #game-status.is-red #game-overall { border-left: 8px solid var(--cup-red); }
 .is-side-blue { box-shadow: inset 6px 0 0 var(--cup-blue), 0 1px 3px rgba(0, 0, 0, .06); }
 .is-side-red { box-shadow: inset 6px 0 0 var(--cup-red), 0 1px 3px rgba(0, 0, 0, .06); }
+/* Two singles matches scored on one screen: a card for each */
+.match-card { padding: 0; }
+.sc-match { padding: 0 14px; }
+.match-card .pair-head { padding: 8px 14px 7px; }
+.match-card .match-state { font-size: 15px; font-weight: 800; color: var(--text-muted); text-align: right; }
+.match-card .gi-card.is-side-blue { box-shadow: inset 6px 0 0 var(--cup-blue); }
+.match-card .gi-card.is-side-red { box-shadow: inset 6px 0 0 var(--cup-red); }
+.match-card.is-locked .gi-card { opacity: .6; }
+#game-inputs.is-fixed .match-card.is-locked .gi-card { opacity: 1; }
+.match-card.is-over { background: var(--mint); border-color: var(--mint-line); }
+.match-card.is-over .match-state { color: var(--accent); font-size: 18px; font-weight: 900; }
+.match-note { margin: 0; padding: 0 14px 10px; font-size: 14px; font-weight: 600; color: var(--text-muted); }
+.match-card.is-locked .match-note { padding-top: 8px; border-top: 1px solid var(--border); }
+.is-cup .is-two #game-overall b { font-size: 16px; }
 
 /* ── Course list: A–Z or Nearest, and search (js/course-list.js) ── */
 .cl-note { margin: 10px 2px 0; color: var(--text-muted); font-size: 13.5px; line-height: 1.45; }
