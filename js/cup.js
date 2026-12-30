@@ -10,8 +10,8 @@
 // cloudflare-worker.js has the same sums for need() and the reveal.
 // ================================================================
 
-import { gameById } from './formats.js?v=20261230b';
-import { matchRun, currentRound, roundClosed, holesOf } from './standings.js?v=20261230b';
+import { gameById } from './formats.js?v=20261230c';
+import { matchRun, currentRound, roundClosed, holesOf, differing } from './standings.js?v=20261230c';
 
 export const TEAMS = ['blue', 'red'];
 export const other = team => (team === 'blue' ? 'red' : 'blue');
@@ -65,18 +65,19 @@ export const half = n => (n % 1 ? `${Math.floor(n) || ''}½` : String(n));
 
 /**
  * How one match stands: { state: 'waiting' | 'live' | 'final', side, up, thru, left, text, won, points: { blue, red } | null, award }
+ * unsure = the holes its two scorers have entered differently (js/dual.js). Until they are settled the match is not over.
  * side leads or won, and is null when level. In a closed round, a match that was not finished counts as it stood.
  */
 export function matchState(live, r, g) {
   if (g.award) {
     const side = g.award.to === 'half' ? null : g.award.to;
-    return { state: 'final', side, up: 0, thru: 0, left: 0, text: side ? 'WON' : 'TIED', points: pointsFor(side), award: g.award };
+    return { state: 'final', side, up: 0, thru: 0, left: 0, text: side ? 'WON' : 'TIED', points: pointsFor(side), award: g.award, unsure: [] };
   }
   const { count } = holesOf(r), card = live.scores?.[r.n]?.[g.id], v = card?.units?.find(u => u.key === 'blue')?.v ?? [], run = matchRun(v, count);
-  const side = run.up > 0 ? 'blue' : run.up < 0 ? 'red' : null, up = Math.abs(run.up), final = run.over || (roundClosed(r) && run.thru > 0);
-  if (!run.thru) return { state: 'waiting', side: null, up: 0, thru: 0, left: count, text: '', points: null, award: null };
+  const side = run.up > 0 ? 'blue' : run.up < 0 ? 'red' : null, up = Math.abs(run.up), unsure = differing(live, r, g.id), final = (run.over && !unsure.length) || (roundClosed(r) && run.thru > 0);
+  if (!run.thru) return { state: 'waiting', side: null, up: 0, thru: 0, left: count, text: '', points: null, award: null, unsure };
   return {
-    state: final ? 'final' : 'live', side, up, thru: run.thru, left: run.left, award: null, dormie: !final && up > 0 && up === run.left,
+    state: final ? 'final' : 'live', side, up, thru: run.thru, left: run.left, award: null, unsure, dormie: !final && up > 0 && up === run.left,
     text: !side ? 'TIED' : run.over && run.left ? `${up}&${run.left}` : `${up}UP`, points: final ? pointsFor(side) : null,
   };
 }

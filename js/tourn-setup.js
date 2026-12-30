@@ -5,13 +5,13 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261230b';
-import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20261230b';
-import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20261230b';
-import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20261230b';
-import { teePicker, teeTag } from './tee-pill.js?v=20261230b';
-import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261230b';
-import { shortNames } from '../scoring.js?v=20261230b';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261230c';
+import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20261230c';
+import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20261230c';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20261230c';
+import { teePicker, teeTag } from './tee-pill.js?v=20261230c';
+import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261230c';
+import { shortNames } from '../scoring.js?v=20261230c';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -309,6 +309,7 @@ export function optionsPart(ctx, d, redraw, { scoring = true } = {}) {
       ${d.rounds.length > 1 ? optRow('Change handicaps between rounds', 'Off, by hand, or automatic', { off: 'Off', hand: 'By hand', auto: 'Automatic' }[s.change], 'change') : ''}
       ${optRow('If scores are tied', 'Shown to every player', { countback: 'Countback', share: 'Share the place' }[s.ties], 'ties')}
       ${optRow('Lock results', 'Stops edits once a round is closed', { closed: 'When closed', finished: 'At the end' }[s.lock], 'lock')}
+      ${optRow(DUAL_TITLE, 'Two scorers in each group', s.dual ? 'On' : 'Off', 'dual')}
       ${optRow('Longest drive', 'Holes to mark', marks(s.ld), 'ld')}
       ${optRow('Nearest the pin', 'Holes to mark', marks(s.ntp), 'ntp')}
       ${ctx.second ? optRow('Second organiser', 'They get the same controls', ctx.second.value, 'second') : ''}
@@ -321,6 +322,7 @@ export function optionsPart(ctx, d, redraw, { scoring = true } = {}) {
         ...(auto ? [['auto', 'Automatic', 'When a round is closed, each index moves by a third of the gap between that player’s points and the average. You can still change it by hand.']] : [])], s.change, v => { s.change = v; }),
       ties: () => choose('If scores are tied', '', [['countback', 'Countback', 'Best last round wins, then its last 9, 6, 3 and 1 holes.'], ['share', 'Share the place', 'Tied players share the position.']], s.ties, v => { s.ties = v; }),
       lock: () => choose('Lock results', '', [['closed', 'When closed', 'Nobody can change a score once its round is closed.'], ['finished', 'At the end', 'Scores in a closed round can be fixed until the tournament finishes.']], s.lock, v => { s.lock = v; }),
+      dual: () => choose(DUAL_TITLE, '', [['on', 'On', DUAL_TEXT], ['off', 'Off', 'One phone scores each group.']], s.dual ? 'on' : 'off', v => { s.dual = v === 'on'; }),
       ld: () => holesSheet('ld', 'Longest drive holes'), ntp: () => holesSheet('ntp', 'Nearest the pin holes'), second: () => ctx.second.run(),
     },
     team,
@@ -525,6 +527,7 @@ while (d.rounds.length < v) newRound(d);
           ${pairs() && d.players.length > 1 ? answer('Pairs', plural(st.paired.length, 'pair'), 4.5) : ''}
           ${answer('Handicaps', `${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}${d.rounds.length > 1 ? `<br>${{ off: 'Stay the same all through', hand: 'Changed by hand between rounds', auto: 'Changed automatically between rounds' }[s.change]}` : ''}`, 5)}
           ${answer('Ties and results', `${s.ties === 'share' ? 'Tied players share the place' : 'Ties go to countback'}<br>${s.lock === 'closed' ? 'Locked when a round is closed' : 'Locked when the tournament finishes'}`, 5)}
+          ${answer(DUAL_TITLE, s.dual ? 'On, two scorers in each group' : 'Off, one phone for each group', 5)}
           ${answer('Prizes', prizes.join('<br>') || 'None', 5)}
         </div>
         ${notesHtml(warn)}${loose.length ? `<div class="su-note is-amber"><b>${plural(loose.length, 'player')} without a group</b><span>${esc(list(loose.map(p => p.name)))}. You can put them in a group after you publish.</span></div>` : ''}

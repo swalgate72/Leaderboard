@@ -5096,3 +5096,47 @@ select.is-tee option { background: #fff; color: #000; }
 .has-cap :is(#screen-home, #screen-history, #screen-friends, #screen-profile)::after { content: ''; display: block; height: 66px; }
 .su-note + [data-lineup] { margin-top: 11px; }
 .ln .pk-acts button:disabled { border-color: transparent; background: var(--surface3); color: var(--text-muted); cursor: default; }
+
+/* ── Dual-scorer check: two scorers in a match or group ───────── */
+.dual-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 10px 14px; border: 1px solid #f0b56a; border-radius: 14px; background: #fff3e4; color: #6b3403; font-family: var(--font-ui); text-align: left; cursor: pointer; }
+.dual-bar b, .game-status .dual-bar b { font-size: 14.5px; font-weight: 800; line-height: 1.3; letter-spacing: 0; }
+.dual-bar small, .game-status .dual-bar small { flex: none; max-width: 32%; color: inherit; font-size: 12.5px; font-weight: 800; text-align: right; text-decoration: underline; text-underline-offset: 3px; }
+.dual-bar.is-check { border-color: var(--mint-line); background: var(--mint); color: var(--ink); }
+.game-status.is-tourn .dual-bar { border-width: 1px 0 0; border-radius: 0 0 14px 14px; }
+.game-status.is-tourn { overflow: hidden; }
+#er-tourn .dual-bar { margin-top: 11px; }
+.dual-alert { position: fixed; left: 12px; right: 12px; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); z-index: 660; display: flex; max-width: 440px; margin: 0 auto; border: 1px solid #f0b56a; border-radius: 16px; background: #fff3e4; color: #6b3403; box-shadow: 0 8px 26px rgba(6,40,27,.3); }
+.dual-alert button { border: 0; background: none; color: inherit; font-family: var(--font-ui); text-align: left; cursor: pointer; }
+.dual-alert [data-go] { flex: 1; padding: 13px 4px 13px 16px; }
+.dual-alert b { display: block; font-size: 15px; font-weight: 800; line-height: 1.35; }
+.dual-alert small { display: block; margin-top: 3px; font-size: 13px; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+.dual-alert [data-x] { flex: none; width: 48px; font-size: 24px; text-align: center; }
+.gh-progress i.is-open:not(.is-now) { background: rgba(84,181,131,.5); }
+.gh-progress i.is-ok:not(.is-now) { background: #8fe0b4; }
+.gh-progress i.is-bad { background: #ffb347; }
+#game-inputs.is-fixed { opacity: .6; }
+.dual-mk { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: #075c39; color: #fff; font: 900 11px/1 var(--font-ui); text-decoration: none; }
+.dual-mk.is-one, .dual-mk.is-wait { background: #e4e9e5; color: #44574b; }
+.dual-mk.is-bad { background: #ffb347; color: #3d1f00; }
+.dual-mk.is-org { background: var(--ink); }
+.dual-key span { display: inline-flex; align-items: center; gap: 5px; margin: 0 10px 4px 0; }
+.hn-cell { position: relative; }
+.hn-cell .dual-mk { position: absolute; top: 4px; right: 4px; }
+.cup-holes > button { display: grid; place-items: center; min-height: 46px; padding: 4px 0; border: 0; border-radius: 9px; background: #fff; box-shadow: inset 0 0 0 1px #d5ddd7; color: inherit; font: inherit; cursor: pointer; }
+.cup-holes > .is-blue, .cup-holes > .is-red { box-shadow: none; color: #fff; }
+.cup-holes > button.is-blue { background: var(--cup-blue); }
+.cup-holes > button.is-red { background: var(--cup-red); }
+.cup-holes > button.is-half { background: #d5ddd7; }
+.cup-holes > .is-unsure { box-shadow: 0 0 0 3px #ffb347; }
+.sky-prov { grid-column: 1 / -1; padding: 5px 10px; background: #ffe9cd; color: #6b3403; font-size: 12.5px; font-weight: 800; text-align: center; }
+.dual-table { width: 100%; margin: 12px 0; border-collapse: separate; border-spacing: 0 4px; font-size: 15px; }
+.dual-table th, .dual-table td { padding: 9px 10px; }
+.dual-table thead th { font-size: 13px; font-weight: 800; text-align: center; }
+.dual-table thead .is-blue { border-radius: 10px 0 0 10px; background: var(--cup-blue); color: #fff; }
+.dual-table thead .is-red { border-radius: 0 10px 10px 0; background: var(--cup-red); color: #fff; }
+.dual-table tbody th { font-weight: 700; text-align: left; }
+.dual-table td { font-size: 19px; font-weight: 900; text-align: center; }
+.dual-table .is-off th, .dual-table .is-off td { background: #fff3e4; color: #6b3403; }
+.dual-table .is-off th { border-radius: 10px 0 0 10px; }
+.dual-table .is-off td:last-child { border-radius: 0 10px 10px 0; }
+.dual-enter .tn-num { min-width: 30px; font-size: 20px; text-align: center; }

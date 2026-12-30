@@ -1227,6 +1227,7 @@ async function handleRosterAddPlayer(code, request, env) {
 //   t2:<CODE>:pick:<round>:<team>:<turn>   Ryder Cup: a captain's pairings, in order of play. Never sent to
 //                                  anyone but that captain. Once both teams are in, the round's groups are made
 //                                  from them. Unlocking raises the turn, so an old pick can't come back.
+//   With the dual-scorer check on, both scorers' cards are in D1. See Dual-scorer check.
 //   A Ryder Cup whose captains recruit keeps its people in D1 instead of :players and :joined. See Ryder Cup squads.
 //   t2del:<CODE>:<time>            an organiser deleted it for everyone then. The tournament keeps deletedAt and
 //                                  can be restored by an organiser for 60 days. t2tidy clears up after that.
@@ -1360,7 +1361,7 @@ function t2settings(s) {
     pct: num(s.pct, 0, 100) ?? 100, basis: pick(s.basis, ['course', 'index'], 'course'), method: pick(s.method, ['average', 'weighted'], 'average'),
     count: num(s.count, 1, 2) ?? 1, minDrives: num(s.minDrives, 1, 9), relief: pick(s.relief, ['club1', 'club2', 'card'], 'club1'),
     drives: num(s.drives, 1, 9), drives3: num(s.drives3, 1, 9),
-    change: pick(s.change, ['off', 'hand', 'auto'], 'off'), ties: pick(s.ties, ['countback', 'share'], 'countback'), lock: pick(s.lock, ['closed', 'finished'], 'closed'),
+    change: pick(s.change, ['off', 'hand', 'auto'], 'off'), ties: pick(s.ties, ['countback', 'share'], 'countback'), lock: pick(s.lock, ['closed', 'finished'], 'closed'), dual: s.dual === true,
     ld: holes(s.ld), ntp: holes(s.ntp),
   };
 }
@@ -1379,7 +1380,7 @@ function t2fields(b) {
   return out;
 }
 
-const t2strip = card => { const { state: _s, scorerHash: _h, ...rest } = card; return rest; };
+const t2strip = card => { const { state: _s, per: _p, scorerHash: _h, ...rest } = card; return rest; };
 
 async function t2cards(env, code, t, n, keepAll = false) {
   const r = t.rounds.find(x => x.n === n), out = {};
@@ -1387,6 +1388,7 @@ async function t2cards(env, code, t, n, keepAll = false) {
     const c = await t2get(env, `${code}:card:${n}:${g.id}`);
     if (c) out[g.id] = keepAll ? c : t2strip(c);
   }));
+  if (r && await isDual(env, t)) Object.entries(await dualLoad(env, code, n)).forEach(([id, d]) => { const c = r.groups.some(g => g.id === id) && dualCard(d, r, t); if (c) out[id] = keepAll ? c : t2strip(c); });
   return out;
 }
 const t2frozen = (t, r) => r.status === 'closed' && (t.settings.lock === 'closed' || t.status === 'finished');
@@ -1402,7 +1404,7 @@ async function t2live(env, code, t, who = null) {
   if (safe.cup) { const { hashes: _c, ...cup } = safe.cup; safe.cup = cup; }
   const [saved, joined] = people ? [people.map(p => ({ id: p.id, name: p.name, hcp: p.hcp, adj: p.adj, from: p.first_round, ...(p.changes ? { changes: JSON.parse(p.changes) } : {}) })), Object.fromEntries(people.filter(p => p.joined_at).map(p => [p.id, {}]))]
     : await Promise.all([t2get(env, code + ':players'), t2get(env, code + ':joined')]);
-  const players = saved ?? [], known = new Set(players.map(p => p.id)), scores = {}, claims = {};
+  const players = saved ?? [], known = new Set(players.map(p => p.id)), scores = {}, claims = {}, seats = {}, dual = await isDual(env, t);
   const added = Object.entries(joined ?? {}).filter(([id, j]) => j.name && !known.has(id)).map(([id, j]) => ({ id, name: j.name, hcp: j.hcp, adj: j.hcp, from: j.from ?? 1, added: true }));
   await Promise.all(t.rounds.map(async r => {
     if (t2frozen(t, r)) { scores[r.n] = (await t2get(env, `${code}:closed:${r.n}`)) ?? await t2cards(env, code, t, r.n); return; }
@@ -1413,8 +1415,15 @@ async function t2live(env, code, t, who = null) {
       const c = await t2get(env, `${code}:claim:${r.n}:${g.id}`);
       if (c) claims[r.n][g.id] = { name: c.name, at: c.at };
     }));
+    // Two scorers in a group: who they are, and who has been chosen but has not started
+    if (dual) Object.entries(await dualLoad(env, code, r.n)).forEach(([id, d]) => {
+      if (!r.groups.some(g => g.id === id) || !d.rows.length) return;
+      (seats[r.n] ??= {})[id] = dualSeats(d);
+      const on = d.rows.filter(x => x.phone);
+      if (on.length) claims[r.n][id] = { name: on.map(x => x.name).join(' and '), at: Math.max(...on.map(x => x.updated_at)) };
+    });
   }));
-  const live = { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now() };
+  const live = { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(dual ? { seats } : {}), ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now() };
   return people ? { ...cupHide(live, who), view: { org: !!who?.org, team: who?.team ?? null, id: who?.id ?? null, sees: who?.sees ?? null }, messages: await cupMessages(env, code, who) } : live;
 }
 
@@ -1538,7 +1547,8 @@ function cupHide(live, who) {
   if (who?.sees) t.cup.teams[who.sees].players.forEach(id => open.add(id));
   if (who?.id) open.add(who.id);
   const ok = id => open.has(id), teams = Object.fromEntries(T2_TEAMS.map(k => { const x = t.cup.teams[k]; return [k, { ...x, players: x.players.filter(ok), captain: x.captain && { name: x.captain.name, id: ok(x.captain.id) ? x.captain.id : null } }]; }));
-  return { ...live, t: { ...t, cup: { ...t.cup, teams, out: t.cup.out.filter(ok) } }, players: live.players.filter(p => ok(p.id)), joined: live.joined.filter(ok) };
+  const seats = live.seats && Object.fromEntries(Object.entries(live.seats).map(([n, r]) => [n, Object.fromEntries(Object.entries(r).map(([g, x]) => [g, Object.fromEntries(Object.entries(x).map(([s, p]) => [s, { ...p, id: ok(p.id) ? p.id : null }]))]))]));
+  return { ...live, ...(seats ? { seats } : {}), t: { ...t, cup: { ...t.cup, teams, out: t.cup.out.filter(ok) } }, players: live.players.filter(p => ok(p.id)), joined: live.joined.filter(ok) };
 }
 
 // The Leaderboard account behind a request, or null. Nothing here needs one, but only an account can be sent notices.
@@ -1784,10 +1794,274 @@ async function handleCup(request, env, ctx, code, t, method, what, a, b) {
   }
   return null;
 }
-const cupWipe = (env, codes) => (env.DB && codes.length ? env.DB.batch(codes.flatMap(c => CUP_ALL.map(x => cupRun(env, `DELETE FROM ${x} WHERE code = ?`, c)))).catch(() => {}) : null);
+// Each on its own: the tables for one of the two may never have been made
+const cupWipe = async (env, codes) => { if (env.DB && codes.length) await Promise.all([CUP_ALL, ['dual_cards', 'dual_fixes']].map(all => env.DB.batch(codes.flatMap(c => all.map(x => cupRun(env, `DELETE FROM ${x} WHERE code = ?`, c)))).catch(() => {}))); };
 // Tournaments that have run out of time in KV
 async function cupTidy(env) {
-  if (env.DB) await cupWipe(env, (await cupAll(env, 'SELECT code FROM cup_teams GROUP BY code HAVING MAX(touched_at) < ? LIMIT 5', Date.now() - (T2_TTL + 7 * 86400) * 1000).catch(() => [])).map(r => r.code));
+  const old = Date.now() - (T2_TTL + 7 * 86400) * 1000;
+  if (env.DB) for (const [table, at] of [['cup_teams', 'touched_at'], ['dual_cards', 'updated_at']]) await cupWipe(env, (await cupAll(env, `SELECT code FROM ${table} GROUP BY code HAVING MAX(${at}) < ? LIMIT 5`, old).catch(() => [])).map(r => r.code));
+}
+
+// ── Dual-scorer check ─────────────────────────────────────────────
+// With t.settings.dual on, two people score each match or group on their own phones, one a side: a = Blue or the first
+// pair, b = Red or the second pair. In a group with no pairs, a and b are any two of its players. A hole is locked once
+// both sides have the same scores. It never waits for a second scorer: what one of them enters counts at once.
+// Both sides must be seen at the same moment, so they are kept in D1 and not in KV:
+//   dual_cards   one row a side: who scores it, on which phone (SHA-256), and every hole as that side entered it
+//   dual_fixes   holes settled by an organiser. Only ever added to, so it is also the record of what was changed
+// Neither side can write to the other's row. The card everyone sees is put together from both by dualCard().
+// The KV claim and card are still written at the start and the end, and whenever the check is switched off, so that
+// everything else in this file finds what it expects.
+const DUAL_TABLES = [
+  `CREATE TABLE IF NOT EXISTS dual_cards (code TEXT NOT NULL, round INTEGER NOT NULL, grp TEXT NOT NULL, side TEXT NOT NULL, person TEXT, named INTEGER NOT NULL DEFAULT 0, name TEXT, phone TEXT, holes TEXT NOT NULL DEFAULT '{}', card TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (code, round, grp, side))`,
+  `CREATE TABLE IF NOT EXISTS dual_fixes (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, round INTEGER NOT NULL, grp TEXT NOT NULL, hole INTEGER NOT NULL, entry TEXT NOT NULL, was TEXT NOT NULL, by_name TEXT, at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_dual_fixes_code ON dual_fixes (code, round, grp)`,
+];
+const DUAL_SIDES = ['a', 'b'], DUAL_PAIRS = ['betterball', 'csm', 'scramble2', 'shamble2', 'foursomes', 'greensomes'];
+let dualMade = false;
+async function dualReady(env) {
+  if (!env.DB) return false;
+  if (dualMade) return true;
+  try { await env.DB.batch(DUAL_TABLES.map(s => env.DB.prepare(s))); dualMade = true; } catch (e) { console.error('dual tables', e); }
+  return dualMade;
+}
+const isDual = async (env, t) => !!t.settings?.dual && await dualReady(env);
+const dualOther = s => (s === 'a' ? 'b' : 'a');
+// Whose side a player is on. null when the group has no sides, or they are not in it
+function dualSideOf(t, g, id) {
+  const at = g.players.indexOf(id);
+  if (at < 0) return null;
+  if (t.cup) return at < g.players.length / 2 ? 'a' : 'b';
+  return DUAL_PAIRS.includes(t.settings.game) ? (at < 2 ? 'a' : 'b') : null;
+}
+const dualRead = r => ({ ...r, holes: JSON.parse(r.holes), card: r.card ? JSON.parse(r.card) : null });
+// Everything held for a round, by group: { [group]: { rows, fixes: { [hole]: latest }, log } }
+async function dualLoad(env, code, n, gid = null) {
+  const and = gid ? ' AND grp = ?' : '', args = gid ? [code, n, gid] : [code, n], out = {};
+  const [rows, log] = await Promise.all([cupAll(env, `SELECT * FROM dual_cards WHERE code = ? AND round = ?${and} ORDER BY side`, ...args), cupAll(env, `SELECT * FROM dual_fixes WHERE code = ? AND round = ?${and} ORDER BY id`, ...args)]);
+  const at = g => (out[g] ??= { rows: [], fixes: {}, log: [] });
+  if (gid) at(gid);
+  rows.forEach(r => at(r.grp).rows.push(dualRead(r)));
+  log.forEach(f => { const x = { hole: f.hole, entry: JSON.parse(f.entry), was: JSON.parse(f.was), by: f.by_name, at: f.at }; at(f.grp).fixes[f.hole] = x; at(f.grp).log.push(x); });
+  return out;
+}
+const dualCount = r => (r.holes === 18 ? 18 : 9);
+const dualOffset = r => (r.holes === 'back9' ? 9 : 0);
+/**
+ * How each hole stands, and the entry that counts:
+ *   '2' both agree, '1' one scorer only, 'w' waiting for the other scorer, 'x' they differ, 'o' settled by an organiser, '-' not played
+ * While they differ, the entry that came in first is shown, marked as provisional.
+ */
+function dualHolesOf(d, r) {
+  const [a, b] = DUAL_SIDES.map(s => d.rows.find(x => x.side === s));
+  return Array.from({ length: dualCount(r) }, (_, i) => {
+    const x = a?.holes[i], y = b?.holes[i], fix = d.fixes[i];
+    if (fix) return { st: 'o', e: fix.entry };
+    if (x && y) return x.k === y.k ? { st: '2', e: x } : { st: 'x', e: (y.at ?? 0) < (x.at ?? 0) ? y : x };
+    if (!x && !y) return { st: '-', e: null };
+    const mine = x ? a : b, them = x ? b : a;
+    return { st: them?.phone && r.status !== 'closed' && !mine.card?.sent ? 'w' : '1', e: x ?? y };
+  });
+}
+// The group's card, in the shape a scoring phone sends (groupCard() in js/standings.js)
+function dualCard(d, r, t) {
+  const rows = d.rows.filter(x => x.card), lead = rows.find(x => x.side === 'a') ?? rows[0];
+  if (!lead) return null;
+  const holes = dualHolesOf(d, r), thru = holes.filter(h => h.e).length, count = dualCount(r), own = lead.card.players.length > 0 && holes.some(h => h.e?.s);
+  const list = (i, k) => holes.map(h => h.e?.u?.[i]?.[k] ?? null), sum = (j, k) => holes.reduce((n, h) => n + (h.e?.s?.[j]?.[k] ?? 0), 0);
+  const units = lead.card.units.map((u, i) => {
+    const v = list(i, 0), g = list(i, 1), up = list(i, 2);
+    // A match is a list of the holes played so far
+    return { key: u.key, ids: u.ids, v: t.cup ? v.slice(0, thru) : v, ...(g.some(x => x != null) ? { g } : {}), ...(up.some(Boolean) ? { up: up.map(Boolean) } : {}) };
+  });
+  const start = lead.card.start, first = start - 1 - dualOffset(r), log = [];
+  for (let i = 0; i < count; i++) { const e = holes[(first + i + count) % count].e; if (!e) break; log.push({ g: e.g, ...(e.p ? { p: e.p } : {}), ...(e.pp ? { pp: e.pp } : {}), k: e.k }); }
+  const newest = [...rows].sort((x, y) => x.updated_at - y.updated_at), at = Math.max(...rows.map(x => x.updated_at), ...d.log.map(f => f.at));
+  const x = {}, fix = {};
+  holes.forEach((h, i) => { if (h.st === 'x') x[i] = Object.fromEntries(DUAL_SIDES.map(s => [s, d.rows.find(q => q.side === s).holes[i].k])); if (h.st === 'o') fix[i] = { k: h.e.k, by: d.fixes[i].by, at: d.fixes[i].at, was: d.fixes[i].was }; });
+  return {
+    units, players: lead.card.players.map((p, j) => ({ id: p.id, hcp: p.hcp, ...(own ? { gross: sum(j, 0), pts: sum(j, 1) } : {}) })), thru, count,
+    ld: Object.assign({}, ...newest.map(q => q.card.ld)), ntp: Object.assign({}, ...newest.map(q => q.card.ntp)),
+    sent: rows.some(q => q.card.sent), at, by: rows.map(q => q.name).join(' and '), state: { start, log }, dual: { st: holes.map(h => h.st).join(''), ...(Object.keys(x).length ? { x } : {}), ...(Object.keys(fix).length ? { fix } : {}) },
+  };
+}
+const dualSeats = d => Object.fromEntries(d.rows.map(r => [r.side, { id: r.person, name: r.name, on: !!r.phone, named: !!r.named }]));
+// What a scoring phone needs: both sides' entries, how each hole stands, and which side the phone still scores
+function dualView(d, r, phone) {
+  const bare = e => e && { g: e.g, ...(e.p ? { p: e.p } : {}), ...(e.pp ? { pp: e.pp } : {}), k: e.k };
+  const lead = d.rows.find(x => x.card);
+  return {
+    side: d.rows.find(x => x.phone === phone)?.side ?? null, seats: dualSeats(d), st: dualHolesOf(d, r).map(h => h.st).join(''), start: lead?.card.start ?? null, players: lead?.card.players.map(p => p.id) ?? null,
+    ...Object.fromEntries(d.rows.map(x => [x.side, Object.fromEntries(Object.entries(x.holes).map(([i, e]) => [i, bare(e)]))])),
+    fix: Object.fromEntries(Object.entries(d.fixes).map(([i, f]) => [i, { ...bare(f.entry), by: f.by, at: f.at, was: f.was }])),
+  };
+}
+
+// The holes in a card as a phone sends it, checked, by their place on the card
+function dualEntries(card, r, from = 0) {
+  const count = dualCount(r), first = (parseInt(card.state?.start, 10) || 1) - 1 - dualOffset(r), out = {}, num = v => (typeof v === 'number' && Number.isFinite(v) ? Math.min(200, Math.max(-200, v)) : null);
+  (Array.isArray(card.state?.log) ? card.state.log : []).slice(0, count).forEach((e, j) => {
+    const g = Array.isArray(e?.g) ? e.g.slice(0, 6).map(num) : [];
+    if (!g.length) return;
+    const i = ((first + j) % count + count) % count, flags = a => (Array.isArray(a) && a.some(Boolean) ? a.slice(0, 4).map(Boolean) : null), p = flags(e.p), pp = flags(e.pp);
+    out[i] = {
+      g, ...(p ? { p } : {}), ...(pp ? { pp } : {}), k: t2text(e.k ?? g.join('-'), 40), at: from, ...(e.o === 0 ? { o: 0 } : {}),
+      u: card.units.slice(0, 4).map(u => [num(u?.v?.[i]), num(u?.g?.[i]), u?.up?.[i] ? 1 : 0]),
+      ...(Array.isArray(card.per) ? { s: card.per.slice(0, 4).map(q => [num(q?.gross?.[i]) ?? 0, num(q?.pts?.[i]) ?? 0]) } : {}),
+    };
+  });
+  return out;
+}
+const dualMeta = (card, r) => ({
+  units: card.units.slice(0, 4).map(u => ({ key: t2text(u?.key, 80), ids: (Array.isArray(u?.ids) ? u.ids : []).filter(id => T2_ID.test(id)).slice(0, 4) })),
+  players: (Array.isArray(card.players) ? card.players : []).slice(0, 4).map(p => ({ id: T2_ID.test(p?.id ?? '') ? p.id : '', hcp: Number(p?.hcp) || 0 })),
+  ld: card.ld ?? {}, ntp: card.ntp ?? {}, sent: !!card.sent, start: Math.min(18, Math.max(1, parseInt(card.state?.start, 10) || 1 + dualOffset(r))),
+});
+
+// Who is asking: { id: the player they are, org, side: the side whose captain they are }
+async function dualWho(request, env, code, t, body) {
+  const side = k => (k ? DUAL_SIDES[T2_TEAMS.indexOf(k)] : null);
+  if (squads(t)) { const w = await cupWho(request, env, code, t); return { id: w.id, org: w.org, side: side(w.team) }; }
+  return { id: T2_ID.test(body?.id ?? '') ? body.id : null, org: await isOrganiser(request, t), side: side(t.cup ? await t2captain(env, code, t, body?.key) : null) };
+}
+const dualSideName = (t, g, s) => (t.cup ? t.cup.teams[T2_TEAMS[DUAL_SIDES.indexOf(s)]].name : 'this group');
+
+/**
+ * Take up a side on this phone. The person named for it comes first, then the first of that side's own players to open
+ * scoring. An organiser, or that team's captain, can take a side by asking for it. Answers { side } or a Response.
+ */
+async function dualClaim(request, env, code, t, r, g, body, d) {
+  const phone = await sha256Hex(t2text(body.scorer, 80)), held = d.rows.find(x => x.phone === phone);
+  if (held) return { side: held.side, phone };
+  const who = await dualWho(request, env, code, t, body), row = s => d.rows.find(x => x.side === s), name = t2text(body.name, 40) || 'Scorer';
+  const may = who.org || (who.side && who.side === body.side), asked = DUAL_SIDES.includes(body.side) && may ? body.side : null;
+  let side = asked ?? (who.id && d.rows.find(x => x.person === who.id)?.side) ?? dualSideOf(t, g, who.id);
+  // No sides in this group: whichever place is free
+  if (!side && who.id && g.players.includes(who.id)) side = DUAL_SIDES.find(s => !row(s)?.phone && !row(s)?.named) ?? DUAL_SIDES.find(s => !row(s)?.named) ?? 'a';
+  if (!side) return t2fail('not_scorer', `Only a player in this ${t.cup ? 'match' : 'group'} can score it. The organiser can choose someone else.`, 403);
+  let now = row(side);
+  // Someone who was already scoring when the check was switched on, and may have been put on the wrong side
+  if (now?.phone && !now.person && !now.named && !row(dualOther(side))?.phone && !asked) {
+    await env.DB.batch([cupRun(env, 'DELETE FROM dual_cards WHERE code = ? AND round = ? AND grp = ? AND side = ?', code, r.n, g.id, dualOther(side)), cupRun(env, 'UPDATE dual_cards SET side = ? WHERE code = ? AND round = ? AND grp = ? AND side = ?', dualOther(side), code, r.n, g.id, side)]);
+    now = null;
+  }
+  const self = !!who.id && now?.person === who.id;
+  if (now?.named && !self && (!asked || body.late)) return t2fail('not_scorer', `${now.name} is the scorer for ${dualSideName(t, g, side)}`, 403, { name: now.name });
+  if (now?.phone && !((self || asked) && body.force)) return t2fail('taken', self ? 'You are scoring this on another phone' : `${now.name || 'Someone'} is already scoring for ${dualSideName(t, g, side)}`, 409, { name: now.name, self, may: self || !!asked, side });
+  // Only if nobody got there first
+  const got = await cupRun(env, `INSERT INTO dual_cards (code, round, grp, side, person, named, name, phone, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+    ON CONFLICT (code, round, grp, side) DO UPDATE SET person = excluded.person, named = excluded.named, name = excluded.name, phone = excluded.phone, updated_at = excluded.updated_at WHERE phone IS ?10`,
+  code, r.n, g.id, side, who.id, self && now.named ? 1 : 0, name, phone, Date.now(), now?.phone ?? null).run();
+  if (!got.meta.changes) return t2fail('taken', `Someone is already scoring for ${dualSideName(t, g, side)}`, 409, { side });
+  if (!await t2get(env, `${code}:claim:${r.n}:${g.id}`)) await t2put(env, `${code}:claim:${r.n}:${g.id}`, { hash: phone, name, id: who.id, at: Date.now() });
+  return { side, phone };
+}
+
+// Switched on or off part way through. Whichever way scores are kept, they are moved over, and none are lost.
+async function dualSwitch(env, code, t, on) {
+  for (const r of t.rounds.filter(x => !t2frozen(t, x))) {
+    const wipe = () => cupRun(env, 'DELETE FROM dual_cards WHERE code = ? AND round = ?', code, r.n).run();
+    if (!on) {
+      const all = await dualLoad(env, code, r.n);
+      await Promise.all(r.groups.filter(g => all[g.id]).map(async g => {
+        const card = dualCard(all[g.id], r, t), lead = all[g.id].rows.find(x => x.phone);
+        if (card) { const { dual: _d, ...rest } = card; await t2put(env, `${code}:card:${r.n}:${g.id}`, rest); }
+        if (lead) await t2put(env, `${code}:claim:${r.n}:${g.id}`, { hash: lead.phone, name: lead.name, id: lead.person, at: Date.now() });
+      }));
+      await wipe(); continue;
+    }
+    await wipe();
+    for (const g of r.groups) {
+      const [claim, card] = await Promise.all([t2get(env, `${code}:claim:${r.n}:${g.id}`), t2get(env, `${code}:card:${r.n}:${g.id}`)]);
+      if (!claim) continue;
+      const person = g.players.includes(claim.id) ? claim.id : null, ok = card && Array.isArray(card.units);
+      await cupRun(env, 'INSERT INTO dual_cards (code, round, grp, side, person, name, phone, holes, card, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        code, r.n, g.id, dualSideOf(t, g, person) ?? 'a', person, claim.name, claim.hash, JSON.stringify(ok ? dualEntries(card, r, card.at ?? 0) : {}), ok ? JSON.stringify(dualMeta(card, r)) : null, Date.now()).run();
+    }
+  }
+}
+
+// The scoring routes while the check is on
+async function handleDual(request, env, code, t, r, g, method, what) {
+  const n = r.n, shut = t.status === 'finished' ? 'This tournament has finished, so its scores can’t change' : t2frozen(t, r) ? `Round ${n} is closed, so its scores can’t change` : null;
+  const load = async () => (await dualLoad(env, code, n, g.id))[g.id], live = async () => json(await t2live(env, code, t, squads(t) ? await cupWho(request, env, code, t) : null));
+  if (what === 'card' && method === 'GET') { const card = dualCard(await load(), r, t); return card ? json(card) : t2fail('no_card', 'No scores yet', 404); }
+  const body = await t2body(request, T2_MAX_CARD);
+  if (!body) return t2fail('invalid', 'That could not be read');
+
+  // A phone asking how things stand with the other scorer
+  if (what === 'check' && method === 'POST') return json(dualView(await load(), r, await sha256Hex(t2text(body.scorer, 80))));
+  if (what === 'claim' && method === 'POST') {
+    if (!body.scorer) return t2fail('invalid', 'scorer required');
+    if (shut) return t2fail('closed', shut, 409);
+    const got = await dualClaim(request, env, code, t, r, g, body, await load());
+    return got instanceof Response ? got : json({ ok: true, dual: dualView(await load(), r, got.phone) });
+  }
+  // The round was cancelled on this phone. Only its own side goes.
+  if (what === 'claim' && method === 'DELETE') {
+    const phone = await sha256Hex(t2text(body.scorer, 80));
+    await cupRun(env, `UPDATE dual_cards SET phone = NULL, person = CASE WHEN named = 1 THEN person END${body.wipe && !shut ? `, holes = '{}', card = NULL` : ''}, updated_at = ? WHERE code = ? AND round = ? AND grp = ? AND phone = ?`, Date.now(), code, n, g.id, phone).run();
+    const d = await load();
+    if (!d.rows.some(x => x.phone || x.card)) await Promise.all(['claim', 'card'].map(k => env.GAMES.delete(`t2:${code}:${k}:${n}:${g.id}`)));
+    return json({ ok: true });
+  }
+  if (what === 'card' && method === 'PUT') {
+    const card = body.card;
+    if (!body.scorer || !card || !Array.isArray(card.units) || card.units.length > 4) return t2fail('invalid', 'Those scores are not valid');
+    if (shut) return t2fail('closed', shut, 409);
+    let d = await load();
+    // A phone that started with no signal takes its place now, if it is free
+    const got = await dualClaim(request, env, code, t, r, g, { ...body, force: false, late: true }, d);
+    if (got instanceof Response) return got;
+    d = await load();
+    const row = d.rows.find(x => x.side === got.side), them = d.rows.find(x => x.side !== got.side), sent = dualEntries(card, r, Date.now()), holes = { ...row.holes }, meta = dualMeta(card, r);
+    const order = c => c.players.map(p => p.id).join();
+    if (them?.card && order(them.card) !== order(meta)) return t2fail('line_up', 'The other scorer has different players in this group. Start again to match them.', 409);
+    Object.entries(sent).forEach(([i, e]) => {
+      const was = holes[i], fix = d.fixes[i], locked = fix ? fix.entry.k : was && them?.holes[i]?.k === was.k ? was.k : null;
+      if (e.o === 0) return;   // shown to this scorer from the other side's card, and not checked by them yet
+      if (locked != null && e.k !== locked) return;   // too late: the phone is told in the answer
+      holes[i] = { ...e, at: was?.k === e.k ? was.at : e.at };
+    });
+    const saved = await cupRun(env, 'UPDATE dual_cards SET holes = ?, card = ?, updated_at = ? WHERE code = ? AND round = ? AND grp = ? AND side = ? AND phone = ?', JSON.stringify(holes), JSON.stringify(meta), Date.now(), code, n, g.id, got.side, got.phone).run();
+    if (!saved.meta.changes) return t2fail('taken', `Someone else is now scoring for ${dualSideName(t, g, got.side)}`, 409);
+    d = await load();
+    if (meta.sent || (!row.card && !them?.card)) { const whole = dualCard(d, r, t); if (whole) await t2put(env, `${code}:card:${n}:${g.id}`, whole); }
+    return json({ ok: true, dual: dualView(d, r, got.phone) });
+  }
+  // Choosing the scorer for a side: an organiser, or that team's captain. id null = whoever opens scoring first
+  if (what === 'scorer' && method === 'POST') {
+    const who = await dualWho(request, env, code, t, body), s = body.side;
+    if (!DUAL_SIDES.includes(s)) return t2fail('invalid', 'Choose a side');
+    if (!who.org && who.side !== s) return t2fail('not_captain', 'Only the organiser or this team’s captain can choose the scorer', 401);
+    if (shut) return t2fail('closed', shut, 409);
+    const pick = body.pick ?? null, d = await load(), now = d.rows.find(x => x.side === s), them = d.rows.find(x => x.side !== s);
+    const own = t.cup ? t.cup.teams[T2_TEAMS[DUAL_SIDES.indexOf(s)]].players : g.players.filter(id => (dualSideOf(t, g, id) ?? s) === s);
+    if (pick && !own.includes(pick)) return t2fail('invalid', 'They are not on that side');
+    if (pick && them?.person === pick) return t2fail('invalid', 'They already score the other side');
+    const everyone = squads(t) ? t.people : [...((await t2get(env, code + ':players')) ?? []), ...Object.entries((await t2get(env, code + ':joined')) ?? {}).map(([id, j]) => ({ id, name: j.name }))];
+    const name = pick ? everyone.find(p => p.id === pick && p.name)?.name ?? 'Scorer' : null, same = !!pick && now?.person === pick;
+    // What the scorer before them entered stays. Their phone is told the next time it asks.
+    await cupRun(env, `INSERT INTO dual_cards (code, round, grp, side, person, named, name, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+      ON CONFLICT (code, round, grp, side) DO UPDATE SET person = excluded.person, named = excluded.named, name = COALESCE(excluded.name, name), phone = CASE WHEN ?9 THEN phone END, updated_at = excluded.updated_at`,
+    code, n, g.id, s, pick, pick ? 1 : 0, name, Date.now(), same ? 1 : 0).run();
+    return live();
+  }
+  // An organiser settles a hole
+  if (what === 'fix' && method === 'POST') {
+    if (!await isOrganiser(request, t)) return t2fail('not_organiser', 'Only an organiser can change this', 401);
+    if (shut) return t2fail('closed', shut, 409);
+    const d = await load(), i = parseInt(body.hole, 10), [a, b] = DUAL_SIDES.map(s => d.rows.find(x => x.side === s)?.holes[i]);
+    if (!(i >= 0 && i < dualCount(r)) || (!a && !b)) return t2fail('invalid', 'Nobody has entered that hole yet');
+    // One side's entry as it stands, or other scores worked out on the organiser's phone
+    let e = body.side === 'a' ? a : body.side === 'b' ? b : null;
+    if (!e && body.entry) { e = dualEntries({ units: (a ?? b).u.map((_, j) => { const at = q => ({ [i]: q }); const u = body.entry.u?.[j] ?? []; return { v: at(u[0]), g: at(u[1]), up: at(u[2]) }; }), ...(Array.isArray(body.entry.s) ? { per: body.entry.s.map(q => ({ gross: { [i]: q?.[0] }, pts: { [i]: q?.[1] } })) } : {}), state: { start: dualOffset(r) + i + 1, log: [body.entry] } }, r)[i]; }
+    if (!e || e.u.some(u => u[0] == null)) return t2fail('invalid', 'Those scores are not valid');
+    const { at: _a, o: _o, ...entry } = e, was = { a: a?.k ?? null, b: b?.k ?? null, ...(d.fixes[i] ? { o: d.fixes[i].entry.k } : {}) };
+    await cupRun(env, 'INSERT INTO dual_fixes (code, round, grp, hole, entry, was, by_name, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', code, n, g.id, i, JSON.stringify(entry), JSON.stringify(was), t2text(body.name, 40) || 'The organiser', Date.now()).run();
+    return live();
+  }
+  return err('Not found', 404);
 }
 
 async function handleT2(request, env, ctx, method, path) {
@@ -1795,8 +2069,8 @@ async function handleT2(request, env, ctx, method, path) {
   const [, , rawCode, what, a, b, extra] = path.split('/');
   if (extra != null) return err('Not found', 404);
 
-  // This server knows the Ryder Cup. v 2: and captains who recruit
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2 } : {}) });
+  // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2 } : {}), ...(await dualReady(env) ? { dual: true } : {}) });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
 
   if (!rawCode) {
@@ -1807,6 +2081,7 @@ async function handleT2(request, env, ctx, method, path) {
     if (!f?.name || !f.settings || !f.rounds || !players) return t2fail('invalid', 'Some tournament details are missing or not valid');
     if (!/^[0-9a-f]{64}$/.test(body.organiserHash ?? '')) return t2fail('invalid', 'organiserHash required');
     if (squads(f) && !await cupReady(env)) return t2fail('not_configured', 'The Ryder Cup is not ready on the server yet', 503);
+    if (f.settings.dual && !await dualReady(env)) f.settings.dual = false;
     let code = null;
     for (let i = 0; i < 6 && !code; i++) {
       const c = makeCode(6);
@@ -1863,6 +2138,8 @@ async function handleT2(request, env, ctx, method, path) {
     // An unlock is never undone by a change made from an older copy
     if (t.cup && f.rounds) f.rounds.forEach(r => T2_TEAMS.forEach(k => { r.turns[k] = Math.max(r.turns[k], t.rounds[r.n - 1]?.turns?.[k] ?? 0); }));
     const next = { ...t2bare(t), ...f, updatedAt: Date.now() };
+    // Before anything is frozen, so that cards are always read the way they were kept
+    if (!!next.settings.dual !== !!t.settings.dual) { if (await dualReady(env)) await dualSwitch(env, code, t, next.settings.dual); else next.settings = { ...next.settings, dual: false }; }
     await t2freeze(env, code, t, next);
     if (squads(t)) {
       await cupChange(request, env, ctx, code, t, body, players);
@@ -1945,6 +2222,7 @@ async function handleT2(request, env, ctx, method, path) {
       if (r.groups.length && b !== 'all') return t2fail('revealed', 'The pairings are already out', 409);
       const begun = await Promise.all(r.groups.flatMap(g => [t2get(env, `${code}:claim:${r.n}:${g.id}`), t2get(env, `${code}:card:${r.n}:${g.id}`)]));
       if (begun.some(Boolean)) return t2fail('started', 'A match in this round has started, so the pairings can’t change', 409);
+      if (await dualReady(env)) await cupRun(env, 'DELETE FROM dual_cards WHERE code = ? AND round = ?', code, r.n).run();   // scorers chosen for matches that are gone
       const kept = t2bare(t), up = b === 'all' ? T2_TEAMS : [b];
       const next = { ...kept, updatedAt: Date.now(), rounds: t.rounds.map(x => (x.n !== r.n ? x : { ...x, groups: [], turns: Object.fromEntries(T2_TEAMS.map(k => [k, (x.turns?.[k] ?? 0) + (up.includes(k) ? 1 : 0)])) })) };
       await t2put(env, code, next);
@@ -1953,10 +2231,13 @@ async function handleT2(request, env, ctx, method, path) {
   }
 
   // ── Scoring ───────────────────────────────────────────────────
+  const SCORING = ['claim', 'card', 'check', 'scorer', 'fix'];
   const n = parseInt(a, 10), round = t.rounds.find(r => r.n === n), group = round?.groups.find(g => g.id === b);
   // Storage can take a minute to show both captains' picks everywhere: the phone keeps its scores and tries again
-  if (['claim', 'card'].includes(what) && !group && t.cup && round && !round.groups.length) return t2fail('not_ready', 'The pairings are still arriving. Try again in a minute.', 503);
-  if (['claim', 'card'].includes(what) && !group) return t2fail('no_group', 'That group is not in this round any more', 404);
+  if (SCORING.includes(what) && !group && t.cup && round && !round.groups.length) return t2fail('not_ready', 'The pairings are still arriving. Try again in a minute.', 503);
+  if (SCORING.includes(what) && !group) return t2fail('no_group', 'That group is not in this round any more', 404);
+  if (SCORING.includes(what) && await isDual(env, t)) return handleDual(request, env, code, t, round, group, method, what);
+  if (['check', 'scorer', 'fix'].includes(what)) return t2fail('not_dual', 'The dual-scorer check is off', 409);
   const claimKey = `${code}:claim:${a}:${b}`, cardKey = `${code}:card:${a}:${b}`;
 
   if (what === 'claim' && (method === 'POST' || method === 'DELETE')) {
@@ -1971,7 +2252,7 @@ async function handleT2(request, env, ctx, method, path) {
     if (t.status === 'finished') return t2fail('closed', 'This tournament has finished', 409);
     if (t2frozen(t, round)) return t2fail('closed', `Round ${n} is closed`, 409);
     if (held && held.hash !== key && !body.force) return t2fail('taken', `${held.name || 'Someone'} is already scoring this group`, 409, { name: held.name });
-    await t2put(env, claimKey, { hash: key, name: t2text(body.name, 40), at: Date.now() });
+    await t2put(env, claimKey, { hash: key, name: t2text(body.name, 40), ...(T2_ID.test(body.id ?? '') ? { id: body.id } : {}), at: Date.now() });
     return json({ ok: true });
   }
 
@@ -1988,8 +2269,8 @@ async function handleT2(request, env, ctx, method, path) {
     if (t2frozen(t, round)) return t2fail('closed', `Round ${n} is closed, so its scores can’t change`, 409);
     const held = await t2get(env, claimKey), key = await sha256Hex(t2text(body.scorer, 80));
     if (held && held.hash !== key) return t2fail('taken', `${held.name || 'Someone else'} is now scoring this group`, 409, { name: held.name });
-    const { units, players, thru, count, ld, ntp, sent, state } = card;
-    await t2put(env, cardKey, { units, players, thru, count, ld, ntp, sent: !!sent, state, at: Date.now(), by: t2text(body.name, 40), scorerHash: key });
+    const { units, players, thru, count, ld, ntp, sent, state, per } = card;
+    await t2put(env, cardKey, { units, players, thru, count, ld, ntp, sent: !!sent, state, ...(Array.isArray(per) ? { per: per.slice(0, 4) } : {}), at: Date.now(), by: t2text(body.name, 40), scorerHash: key });
     return json({ ok: true });
   }
   return err('Not found', 404);

@@ -10,8 +10,8 @@
 //   scores   { [round]: { [groupId]: card } }    card = what a scoring phone sends, see groupCard()
 // ================================================================
 
-import { GAMES, gameById, isPairsGame, isScramble, isShamble, MODE_LABELS } from './formats.js?v=20261230b';
-import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20261230b';
+import { GAMES, gameById, isPairsGame, isScramble, isShamble, MODE_LABELS } from './formats.js?v=20261230c';
+import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20261230c';
 
 const sum = a => a.reduce((n, v) => n + (v ?? 0), 0);
 export const MAX_ON_PHONE = 4;
@@ -189,6 +189,18 @@ export function groupCard(gs, { settings, ids, group }) {
   return { units, players, thru: log.length, count, ld: prize(gs.ldResults, 'yards'), ntp: prize(gs.ntpResults, 'cm') };
 }
 
+// Each player's own gross and points on every hole, in card order: what a card's totals are made from.
+// Only the dual-scorer check needs it, as the server puts one card together from two.
+export function holeStats(gs, settings) {
+  if (settings.cup || !ownBall(gameById(settings.game))) return null;
+  const count = gs.numHoles ?? 18;
+  return gs.names.map((_, k) => {
+    const gross = Array(count).fill(null), pts = Array(count).fill(null);
+    gs.log.forEach((e, i) => { const at = (i + (gs.holeShift ?? 0)) % count; gross[at] = e.grosses[k]; pts[at] = stablefordPoints(e.grosses[k], e.extras?.[k] ?? indivStrokesOnHole(gs.playingHandicaps?.[k] ?? 0, e.si ?? gs.si[i]), e.par ?? gs.par[i]); });
+    return { gross, pts };
+  });
+}
+
 // ── The order ────────────────────────────────────────────────────
 // A hole nobody scored counts this much once its round is closed: no points,
 // or in Stroke Play the same as picking up, a net double bogey.
@@ -262,14 +274,16 @@ export function prizes(live, n = null) {
 // ── Rounds ───────────────────────────────────────────────────────
 export const currentRound = t => t.rounds.find(r => !roundClosed(r)) ?? null;
 export const teeOf = r => r?.course ?? null;
+// Holes a group's two scorers have entered differently, by place on the card. Once the round is closed they are settled as shown.
+export const differing = (live, r, id) => (roundClosed(r) ? [] : Object.keys(live.scores?.[r.n]?.[id]?.dual?.x ?? {}).map(Number));
 
 // How each group stands in a round: waiting, playing, scored (all holes in, not sent) or in
 export function groupStates(live, n) {
   const r = live.t.rounds.find(x => x.n === n), { count } = holesOf(r);
   return (r.groups ?? []).filter(g => g.players.length).map((g, i) => {
     // A match is done when it is won, and one the organiser has awarded needs no card
-    const card = live.scores?.[n]?.[g.id], thru = card?.thru ?? 0, done = !!g.award || thru >= count || matchOver(card, count), sent = !!g.award || (!!card?.sent && done);
-    return { ...g, no: Number(g.id.slice(1)) || i + 1, thru, left: done ? 0 : count - thru, sent, scorer: live.claims?.[n]?.[g.id]?.name ?? null, state: sent ? 'in' : done ? 'scored' : thru || live.claims?.[n]?.[g.id] ? 'playing' : 'waiting' };
+    const card = live.scores?.[n]?.[g.id], thru = card?.thru ?? 0, done = !!g.award || thru >= count || matchOver(card, count), differ = g.award ? [] : differing(live, r, g.id), sent = !!g.award || (!!card?.sent && done && !differ.length);
+    return { ...g, no: Number(g.id.slice(1)) || i + 1, thru, left: done ? 0 : count - thru, sent, differ, scorer: live.claims?.[n]?.[g.id]?.name ?? null, state: sent ? 'in' : done ? 'scored' : thru || live.claims?.[n]?.[g.id] ? 'playing' : 'waiting' };
   });
 }
 
