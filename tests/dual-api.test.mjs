@@ -26,7 +26,7 @@ const claim = (phone, who, x = {}, h) => go('POST', '/claim/1/g1', { scorer: pho
 const put = (phone, who, list, x) => go('PUT', '/card/1/g1', { scorer: phone, id: who, name: 'n', card: card(list, x) });
 const h1 = [4, 5, 5, 5], h2 = [4, 4, 4, 6], h2b = [4, 4, 5, 6], h3 = [5, 5, 4, 4];
 
-assert.equal((await call('GET', '/t/cup')).j.dual, true);
+assert.deepEqual((await call('GET', '/t/cup')).j, { ok: true, v: 2, dual: true, dualVersion: 2 });
 // 1. Both agree: the hole locks, the board moves, both see it
 await make(); assert.equal(r.status, 201); assert.equal((await live()).t.settings.dual, true);
 r = await claim('pa', A); assert.equal(r.j.dual.side, 'a');
@@ -95,10 +95,35 @@ await go('DELETE', '/claim/1/g1', { scorer: 'pa', wipe: true }); r = await live(
 await make({ ...cup, settings: { ...cup.settings, dual: false } });
 r = await claim('pa', A); assert.equal(r.j.dual, undefined); r = await claim('pc', C); assert.equal(r.j.code, 'taken'); r = await put('pa', A, [h1, h2]); assert.equal(r.j.dual, undefined);
 r = await live(); assert.deepEqual([r.seats, r.scores[1].g1.dual], [undefined, undefined]); r = await go('POST', '/check/1/g1', { scorer: 'pa' }); assert.equal(r.j.code, 'not_dual');
-r = await go('PUT', '', { settings: { ...cup.settings, dual: true } }, org); assert.equal(r.j.scores[1].g1.thru, 2); assert.equal(r.j.seats[1].g1.a.id, A);
-r = await claim('pc', C); assert.equal(r.j.dual.side, 'b'); r = await put('pc', C, [h1, h2b, h3]); assert.equal(r.j.dual.st.slice(0, 3), '2xw');
+r = await go('PUT', '', { settings: { ...cup.settings, dual: true } }, org); assert.equal(r.j.scores[1].g1.thru, 2); assert.equal(r.j.seats[1].g1.a.id, A); assert.equal(r.j.scores[1].g1.dual.st.slice(0, 3), 'pp-', 'scored without the check: not marked');
+r = await claim('pc', C); assert.equal(r.j.dual.side, 'b'); r = await put('pc', C, [h1, h2b, h3]); assert.equal(r.j.dual.st.slice(0, 3), 'ppw', 'a second scorer is not asked about holes from before');
 r = await go('PUT', '', { settings: { ...cup.settings, dual: false } }, org); assert.equal(r.j.scores[1].g1.thru, 3); assert.equal(r.j.scores[1].g1.dual, undefined);
 r = await put('pa', A, [h1, h2, h3]); assert.equal(r.status, 200); r = await put('pc', C, [h1]); assert.equal(r.j.code, 'taken');
+
+// Switching the check off and on changes only what comes after. Red's scorer is chosen and has not started
+const flip = async dual => { r = await go('PUT', '', { settings: { ...cup.settings, dual } }, org); return r.j; }, st = (j, n = 4) => j.scores[1].g1.dual.st.slice(0, n);
+await make(); await go('POST', '/scorer/1/g1', { side: 'b', pick: D }, org); await go('POST', '/scorer/1/g1', { side: 'a', pick: A }, org);
+await claim('pa', A); await put('pa', A, [h1]); await flip(false); await put('pa', A, [h1, h2]);
+r = await flip(true); assert.equal(st(r), '1p--', 'hole 1 stays single-scored, hole 2 stays unmarked'); assert.deepEqual(r.seats[1].g1, { a: { id: A, name: 'Ana', on: true, named: true }, b: { id: D, name: 'Dee', on: false, named: true } });
+r = await claim('pc', C); assert.equal(r.j.code, 'not_scorer', 'the choice of Dee still counts');
+r = await put('pa', A, [h1, h2, h3]); assert.equal(r.j.dual.st.slice(0, 4), '1p1-', 'checked again from here');
+for (const on of [false, true, false, true]) r = await flip(on); assert.equal(st(r), '1p1-', 'nothing happened, so nothing changed');
+// Dee joins. An entry for hole 2 that Dee's phone sends without having seen it is left out; one Dee chooses to make is not
+r = await claim('pd', D); assert.equal(r.j.dual.a[1].off, 1); r = await put('pd', D, [h1, h2b, h3]); assert.equal(r.j.dual.st.slice(0, 3), '2p2');
+r = await put('pa', A, [h1, h3, h3]); assert.equal(r.j.dual.st.slice(0, 3), '2p2', 'its own scorer can correct it, and it stays unmarked'); assert.equal(r.j.dual.a[1].k, '5-5-4-4');
+const chose = card([h1, h2b, h3]); chose.state.log[1].c = 1; r = await go('PUT', '/card/1/g1', { scorer: 'pd', id: D, card: chose }); assert.equal(r.j.dual.st.slice(0, 3), '2x2');
+// Every other state survives as well: agreed, different, put right by the organiser
+await make(); await claim('pa', A); await claim('pc', C); await put('pa', A, [h1, h2, h2, h1]); await put('pc', C, [h1, h2b, h2b]); await go('POST', '/fix/1/g1', { hole: 2, side: 'b', name: 'Steve' }, org);
+assert.equal(st(await live()), '2xow'); await flip(false); r = await flip(true); assert.equal(st(r), '2xow'); assert.equal(r.scores[1].g1.dual.fix[2].by, 'Steve'); assert.equal(r.seats[1].g1.b.on, true);
+// While it is off the one scorer can change any of them, and what counts now is what was scored then
+await flip(false); await put('pa', A, [h3, h2, h3, h1, h1]); r = await flip(true); assert.equal(st(r, 6), 'pxpwp-'); assert.deepEqual(r.scores[1].g1.units[0].v, [-1, 0, -1, 1, 1]);
+r = await put('pc', C, [h1, h2b, h2b]); assert.equal(r.j.dual.st.slice(0, 6), 'pxpwp-', 'an old copy on the other phone changes nothing');
+r = await go('POST', '/fix/1/g1', { hole: 2, side: 'a' }, org); assert.equal(st(r.j), 'pxow');
+// Sent late: entered while the check was off, so it is not marked either
+await make(); await claim('pa', A); const late = card([h1, h2]); late.state.log[0].f = 1; r = await go('PUT', '/card/1/g1', { scorer: 'pa', id: A, card: late }); assert.equal(r.j.dual.st.slice(0, 2), 'p1');
+// Someone else took over while it was off, and a round cancelled while it was off is gone
+await make(); await claim('pa', A); await put('pa', A, [h1]); await flip(false); await claim('pb', B, { force: true }); await put('pb', B, [h1, h2]); r = await flip(true); assert.equal(st(r), '1p--'); assert.equal(r.seats[1].g1.a.id, B); assert.equal(r.seats[1].g1.b, undefined);
+await flip(false); await go('DELETE', '/claim/1/g1', { scorer: 'pb', wipe: true }); r = await flip(true); assert.equal(r.scores[1].g1, undefined); assert.equal(r.seats[1].g1.a.on, false);
 
 // An ordinary group has no sides: any two of its players. The back nine, starting on hole 12
 await make({ ...cup, cup: undefined, settings: { game: 'stableford', dual: true }, rounds: [{ holes: 'back9', course, groups: [{ id: 'g1', players: [A, B, C] }] }] });

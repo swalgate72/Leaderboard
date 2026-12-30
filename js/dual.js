@@ -7,16 +7,16 @@
 // What a scoring phone gets back is a view: { side, seats, st, start, players, a, b, fix }. a = Blue or the first
 // pair, b = Red or the second. a, b and fix are { [place on the card]: { g, p, pp, k } }, where k is the scores
 // that have to match, as text. st has one letter a hole:
-//   2 both agree   1 one scorer only   w waiting for the other scorer   x they differ   o set by the organiser   - not played
+//   2 both agree   1 one scorer only   w waiting for the other scorer   x they differ   o set by the organiser   p scored while the check was off   - not played
 //
 // The first half is pure and tested in tests/dual.test.mjs. createDual() is the pages; js/tournament.js passes in T.
 // ================================================================
 
-import { gameById, isPairsGame } from './formats.js?v=20261230d';
-import { esc, list } from './setup.js?v=20261230d';
-import { label, seg, firstNames } from './tourn-setup.js?v=20261230d';
-import { ownBall, holesOf, groupOf, roundClosed, currentRound, differing } from './standings.js?v=20261230d';
-import { isCup, cupSettings, teamIds, TEAMS } from './cup.js?v=20261230d';
+import { gameById, isPairsGame } from './formats.js?v=20261230e';
+import { esc, list } from './setup.js?v=20261230e';
+import { label, seg, firstNames } from './tourn-setup.js?v=20261230e';
+import { ownBall, holesOf, groupOf, roundClosed, currentRound, differing } from './standings.js?v=20261230e';
+import { isCup, cupSettings, teamIds, TEAMS } from './cup.js?v=20261230e';
 
 export const SIDES = ['a', 'b'];
 export const otherSide = s => (s === 'a' ? 'b' : 'a');
@@ -70,7 +70,8 @@ export function placeIn({ t, g, seats = {}, me = null, org = false, cap = null }
 export function joinLog(view, count, offset) {
   const start = view.start ?? offset + 1, at = j => (start - 1 - offset + j + count) % count, own = view[view.side] ?? {}, them = view[otherSide(view.side)] ?? {};
   let mine = 0, all = 0;
-  while (mine < count && (view.fix[at(mine)] ?? own[at(mine)])) mine++;
+  // Holes scored while the check was off need no second entry, so they are always filled in
+  while (mine < count && (view.fix[at(mine)] ?? own[at(mine)] ?? (them[at(mine)]?.off && them[at(mine)]))) mine++;
   for (all = mine; all < count && (view.fix[at(all)] ?? own[at(all)] ?? them[at(all)]);) all++;
   const log = [], borrowed = {};
   for (let j = 0; j < (all - mine > 1 ? all : mine); j++) {
@@ -84,9 +85,19 @@ export function joinLog(view, count, offset) {
 export function toAdopt(view, ks, borrowed = {}) {
   const own = view[view.side] ?? {}, them = view[otherSide(view.side)] ?? {};
   return Object.keys(ks).map(Number).map(i => {
-    const [e, why] = view.fix[i] ? [view.fix[i], 'fix'] : view.st[i] === '2' ? [own[i], 'agreed'] : borrowed[i] != null && !own[i] ? [them[i], 'borrowed'] : [];
+    const [e, why] = view.fix[i] ? [view.fix[i], 'fix'] : view.st[i] === '2' ? [own[i], 'agreed'] : !own[i] && (borrowed[i] != null || them[i]?.off) ? [them[i], 'borrowed'] : [];
     return e && e.k !== ks[i] ? { i, ...e, why } : null;
   }).filter(Boolean);
+}
+/** Scored by the other side while the check was off: nobody has to check it or enter it again. */
+export const isOff = (view, i) => !!view?.side && !view.fix[i] && !view[view.side]?.[i] && !!view[otherSide(view.side)]?.[i]?.off;
+/** Those holes, where this phone would be asked for them next. The last hole of a round is left to its scorer. */
+export function toFill(view, ks, count, offset) {
+  const start = view.start ?? offset + 1, at = j => (start - 1 - offset + j + count) % count, list = [];
+  let j = 0;
+  while (j < count && ks[at(j)] != null) j++;
+  for (; j < count - 1 && isOff(view, at(j)); j++) list.push({ i: at(j), ...view[otherSide(view.side)][at(j)], add: true });
+  return list;
 }
 export const disputes = view => [...(view?.st ?? '')].map((s, i) => (s === 'x' ? i : -1)).filter(i => i >= 0);
 const clock = at => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -137,14 +148,18 @@ export function createDual(T) {
     }
     mine.side = view.side; mine.dual = view;
     [...Object.keys(mine.borrowed ?? {})].forEach(i => { if (view.fix[i] || view[view.side]?.[i]) delete mine.borrowed[i]; });
+    Object.keys(mine.redo ?? {}).forEach(i => { if (view.fix[i] || view[view.side]?.[i]) delete mine.redo[i]; });
     // Never while a change made here is still on its way: the answer to that settles it
-    const all = T.pending(rec.code, n) ? [] : toAdopt(view, mine.ks ?? {}, mine.borrowed);
-    all.filter(x => x.why === 'borrowed').forEach(x => { mine.borrowed[x.i] = x.k; });
+    const wait = T.pending(rec.code, n), { count, offset } = holesOf(roundIn(rec, n)), more = wait ? [] : toFill(view, mine.ks ?? {}, count, offset);
+    const all = wait ? [] : [...toAdopt(view, mine.ks ?? {}, mine.borrowed), ...more];
+    if (!wait) Object.keys(mine.ks ?? {}).forEach(i => { if (isOff(view, i)) (mine.borrowed ??= {})[i] = view[otherSide(view.side)][i].k; });
+    all.filter(x => x.why === 'borrowed' || x.add).forEach(x => { (mine.borrowed ??= {})[x.i] = x.k; });
     if (was !== JSON.stringify(view)) { await keep(rec); T.changed(rec); }
     if (all.length) {
       await app.adoptHoles(mine.roundId, all);
-      const x = all.find(q => q.why !== 'borrowed');
+      const x = all.find(q => q.why !== 'borrowed' && !q.add);
       if (x && g) say(x.why === 'fix' ? `The organiser corrected hole ${holeOf(rec, n, x.i)} to ${keyText(x.k, howOf(rec, n, g))}` : `Hole ${holeOf(rec, n, x.i)} was already agreed as ${keyText(x.k, howOf(rec, n, g))}`);
+      else if (more.length) say(`${span(rec, n, more.map(q => q.i)).replace('h', 'H')} filled in, scored while the check was off`);
     }
     tellNew(rec, n);
   }
@@ -225,7 +240,7 @@ export function createDual(T) {
   }
 
   // ── Holes the other scorer entered before this one joined ──────
-  const toCheck = (rec, n) => { const mine = rec.rounds[n], { offset, count } = holesOf(roundIn(rec, n)), first = (mine.dual?.start ?? offset + 1) - 1 - offset, from = i => (i - first + count) % count; return Object.keys(mine.borrowed ?? {}).map(Number).sort((a, b) => from(a) - from(b)); };
+  const toCheck = (rec, n) => { const mine = rec.rounds[n], { offset, count } = holesOf(roundIn(rec, n)), first = (mine.dual?.start ?? offset + 1) - 1 - offset, from = i => (i - first + count) % count; return Object.keys(mine.borrowed ?? {}).map(Number).filter(i => !isOff(mine.dual, i)).sort((a, b) => from(a) - from(b)); };
   function span(rec, n, at) { const x = at.map(i => holeOf(rec, n, i)), run_ = x.length > 2 && x.every((h, k) => !k || h === x[k - 1] + 1); return `${x.length > 1 ? 'holes' : 'hole'} ${run_ ? `${x[0]} to ${x[x.length - 1]}` : list(x.map(String))}`; }
   function checkText(rec, n) {
     const mine = holding(rec, n), g = mine && groupIn(rec, n, mine.group), at = g ? toCheck(rec, n) : [];
@@ -254,7 +269,12 @@ export function createDual(T) {
     return s === '2' ? '✓ Both scorers agree, so this hole is locked.' : s === 'o' ? 'Corrected by the organiser, so it is locked.' : '';
   }
   // The scorer has saved this hole again, so it is their own entry now
-  function touched(gs, j) { const x = mineOf(gs); if (x?.mine.borrowed) delete x.mine.borrowed[at(gs, j)]; }
+  function touched(gs, j) {
+    const x = mineOf(gs), i = x && at(gs, j);
+    if (!x) return;
+    if (isOff(x.mine.dual, i) && x.mine.ks?.[i] != null) (x.mine.redo ??= {})[i] = 1;
+    if (x.mine.borrowed) delete x.mine.borrowed[i];
+  }
   const out = gs => { const x = mineOf(gs); return x?.mine.out ? x.mine.err : ''; };
   /** { sent, wait, unsure, bar: { kind, text, more, run } } for the bar above the scores. */
   function status(gs) {
@@ -263,7 +283,7 @@ export function createDual(T) {
     const { rec, n, mine } = x, g = groupIn(rec, n, mine.group), off = disputes(v);
     if (!g) return null;
     const hole = i => holeOf(rec, n, i), last = gs.log.length ? at(gs, gs.log.length - 1) : null, open = [...v.st].map((s, i) => i).filter(i => v.st[i] === 'w' && v[v.side]?.[i]), check = checkText(rec, n);
-    const sent = off.length ? '⚠ Provisional' : open.length ? `Waiting for ${sideName(rec, n, g, otherSide(v.side))} on hole ${hole(open[0])}` : last == null ? '' : { 2: `✓ Hole ${hole(last)} confirmed`, 1: `Hole ${hole(last)} single-scored`, o: `Hole ${hole(last)} set by the organiser` }[v.st[last]] ?? (mine.borrowed?.[last] != null ? 'Not checked yet' : '');
+    const sent = off.length ? '⚠ Provisional' : open.length ? `Waiting for ${sideName(rec, n, g, otherSide(v.side))} on hole ${hole(open[0])}` : last == null ? '' : { 2: `✓ Hole ${hole(last)} confirmed`, 1: `Hole ${hole(last)} single-scored`, o: `Hole ${hole(last)} set by the organiser` }[v.st[last]] ?? (mine.borrowed?.[last] != null && !isOff(v, last) ? 'Not checked yet' : '');
     return {
       sent, wait: open.length > 0, bad: off.length > 0,
       bar: off.length ? { kind: 'bad', text: alertText(rec, n), more: 'Tap to resolve', run: () => resolve(rec, n) } : check ? { kind: 'check', text: check, more: 'Tap to check them', run: () => checkSheet(rec, n) } : null,

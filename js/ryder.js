@@ -8,18 +8,18 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261230d';
-import { teeTag } from './tee-pill.js?v=20261230d';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261230d';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261230e';
+import { teeTag } from './tee-pill.js?v=20261230e';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261230e';
 import {
   TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
-} from './cup.js?v=20261230d';
-import { dualOn, markHtml, markKey } from './dual.js?v=20261230d';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261230d';
-import { createLineup, fitted, membersOf } from './lineup.js?v=20261230d';
-import { createCaptain, isSquad } from './captain.js?v=20261230d';
-import { isHidden } from './tourn-history.js?v=20261230d';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, RYDER_RULES } from './ryder-setup.js?v=20261230d';
+} from './cup.js?v=20261230e';
+import { dualOn, markHtml, markKey } from './dual.js?v=20261230e';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261230e';
+import { createLineup, fitted, membersOf } from './lineup.js?v=20261230e';
+import { createCaptain, isSquad } from './captain.js?v=20261230e';
+import { isHidden } from './tourn-history.js?v=20261230e';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, RYDER_RULES } from './ryder-setup.js?v=20261230e';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg, dual } = T;

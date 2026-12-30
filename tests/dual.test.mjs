@@ -1,6 +1,6 @@
 // The pure half of js/dual.js. Run: node tests/dual.test.mjs
 import assert from 'node:assert/strict';
-import { holeKey, keyText, differText, sideOf, placeIn, joinLog, toAdopt, disputes } from '../js/dual.js';
+import { holeKey, keyText, differText, sideOf, placeIn, joinLog, toAdopt, toFill, isOff, disputes } from '../js/dual.js';
 import { matchState, cupScore } from '../js/cup.js';
 import { groupStates } from '../js/standings.js';
 
@@ -34,6 +34,14 @@ j = joinLog(v({ start: 1, a: { 0: e('4-4'), 1: e('4-4'), 2: e('9-9'), 3: e('4-4'
 assert.deepEqual([j.log.map(x => x.g.join('-')), j.borrowed], [['4-5', '4-4', '3-3', '4-4'], { 1: '4-4', 3: '4-4' }]);
 // Around the turn
 assert.deepEqual(Object.keys(joinLog(v({ start: 18, a: { 17: e('4'), 0: e('5'), 1: e('6') } }), 18, 0).borrowed), ['0', '1', '17']);
+
+// Scored while the check was off: always filled in, and never something to check
+const off = k => ({ ...e(k), off: 1 }), gone = v({ start: 1, a: { 0: e('4-4'), 1: off('5-4'), 2: off('3-3'), 3: e('4-4') }, b: { 0: e('4-4') } });
+j = joinLog(gone, 18, 0); assert.deepEqual([j.log.length, Object.keys(j.borrowed)], [3, ['1', '2']], 'and one hole behind them is still only slower');
+assert.equal(isOff(gone, 1), true); assert.equal(isOff(gone, 0), false); assert.equal(isOff(gone, 3), false);
+assert.deepEqual(toFill(gone, { 0: '4-4' }, 18, 0).map(x => [x.i, x.k]), [[1, '5-4'], [2, '3-3']]); assert.deepEqual(toFill(gone, {}, 18, 0), []);
+assert.deepEqual(toFill(v({ start: 1, a: { 7: off('4'), 8: off('4') } }), Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(i => [i, '4'])), 9, 0).map(x => x.i), [7], 'the last hole is left to its scorer');
+assert.deepEqual(toAdopt(gone, { 0: '4-4', 1: '9-9' }).map(x => [x.i, x.k, x.why]), [[1, '5-4', 'borrowed']]);
 
 // Only settled holes are changed on this phone, never one still in dispute
 const view = v({ st: '2xo1', start: 1, a: { 0: e('4-4'), 1: e('4-5'), 2: e('4-4'), 3: e('5-5') }, b: { 0: e('4-4'), 1: e('4-4') }, fix: { 2: e('3-3') } });

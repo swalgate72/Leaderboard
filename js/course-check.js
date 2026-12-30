@@ -4,7 +4,7 @@
 // player's answer (looks right, something's wrong, or use it for now).
 // Also the badge every page shows for one.
 // ================================================================
-import { teePill } from './tee-pill.js?v=20261230d';
+import { teePill } from './tee-pill.js?v=20261230e';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PHOTO_MAX = 880 * 1024;   // characters; the server takes up to 900 KB
