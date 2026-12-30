@@ -11,18 +11,18 @@
 // lives in a cookie that no script on the page can read. What each kind of session may do is decided there (ADMIN_ROUTES).
 // ================================================================
 
-import * as Tee from './js/tee-pill.js?v=20261230i';
-import { courseList } from './js/course-list.js?v=20261230i';
-import { agoText } from './js/live.js?v=20261230i';
-import { browserKind } from './js/install.js?v=20261230i';
-import { createUpdater } from './js/update.js?v=20261230i';
-import * as store from './admin-store.js?v=20261230i';
+import * as Tee from './js/tee-pill.js?v=20261230j';
+import { courseList } from './js/course-list.js?v=20261230j';
+import { agoText } from './js/live.js?v=20261230j';
+import { browserKind } from './js/install.js?v=20261230j';
+import { createUpdater } from './js/update.js?v=20261230j';
+import * as store from './admin-store.js?v=20261230j';
 import {
   needs, plural, isOpenRequest, hasCard, teeProblems, holeCount, totalYards, oldTee, cardChanges, cardProblems, mergeCourses,
   tournState, byState, board, scoreLine, readyRound, adminMayApprove, flagText, recheck, seenCourse,
-} from './admin-rules.js?v=20261230i';
+} from './admin-rules.js?v=20261230j';
 
-const ADMIN_BUILD = '20261230i';
+const ADMIN_BUILD = '20261230j';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = v => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
