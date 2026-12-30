@@ -8,16 +8,17 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261229d';
-import { teeTag } from './tee-pill.js?v=20261229d';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261229d';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261230a';
+import { teeTag } from './tee-pill.js?v=20261230a';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261230a';
 import {
   TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, sitting, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
-} from './cup.js?v=20261229d';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261229d';
-import { createPairer, sectionOf, whyNot } from './pairs.js?v=20261229d';
-import { dragOrder } from './setup-ui.js?v=20261229d';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, RYDER_RULES } from './ryder-setup.js?v=20261229d';
+} from './cup.js?v=20261230a';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261230a';
+import { createPairer, sectionOf, whyNot } from './pairs.js?v=20261230a';
+import { dragOrder } from './setup-ui.js?v=20261230a';
+import { isHidden } from './tourn-history.js?v=20261230a';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, RYDER_RULES } from './ryder-setup.js?v=20261230a';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg } = T;
@@ -110,7 +111,7 @@ export function createCup(T) {
       const m = matchState(rec.live, r, g), st = groupStates(rec.live, n).find(x => x.id === id), { offset, count } = holesOf(r), v = rec.live.scores?.[n]?.[id]?.units?.find(u => u.key === 'blue')?.v ?? [];
       let up = 0;
       const holes = Array.from({ length: count }, (_, i) => { const x = v[i]; if (x != null) up += x; return `<div class="${x == null ? '' : x > 0 ? 'is-blue' : x < 0 ? 'is-red' : 'is-half'}"><b>${offset + i + 1}</b><small>${x == null ? '' : up ? `${Math.abs(up)}UP` : 'AS'}</small></div>`; }).join('');
-      const org = isOrg(rec), open = !roundClosed(r) && t.status !== 'finished', here = rec.rounds[n];
+      const org = isOrg(rec), open = !roundClosed(r) && t.status !== 'finished' && !isHidden(rec), here = rec.rounds[n];
       page({
         key: `match-${n}-${id}`, title: `Match ${no(g)}`, meta: `Round ${n}, ${cupGame(r.game).title}`, back,
         body: `<div class="sky is-one">${rowHtml(rec, r, g).replace('data-a="match"', 'disabled')}</div>
@@ -152,6 +153,7 @@ export function createCup(T) {
   // THE HOME PAGE: overall score, what to do now, and every round
   // ================================================================
   function home(rec) {
+    if (isHidden(rec)) { T.pastPage(rec); return; }
     if (rec.gone) { T.downPage(rec); return; }
     show(rec, () => home(T.all.get(rec.code)));
     const { t, players } = rec.live, r = currentRound(t), org = isOrg(rec), cap = capOf(rec);
@@ -192,7 +194,7 @@ export function createCup(T) {
         ${label('Teams')}<div class="cup-names">${TEAMS.map(k => `<div class="is-${k}"><b>${esc(team(rec, k).name)}</b><small>${esc(teamIds(t, k).map(name).join(', ')) || 'Nobody yet'}${team(rec, k).captain ? `<br>${captBadge()} ${esc(team(rec, k).captain.name)}` : ''}</small></div>`).join('')}</div>
         ${t.desc ? `<p class="su-lead su-gap">${esc(t.desc)}</p>` : ''}
         <div class="su-two"><button type="button" class="su-pill" data-a="share">Share code</button>${org ? '<button type="button" class="su-pill" data-a="controls">Organiser controls</button>' : '<button type="button" class="su-pill" data-a="rules">Rules</button>'}</div>
-        ${!rec.me ? '<button type="button" class="tn-link" data-a="joinNow">Join as a player</button>' : ''}<button type="button" class="tn-link" data-a="leave">Remove from this phone</button>`,
+        ${!rec.me ? '<button type="button" class="tn-link" data-a="joinNow">Join as a player</button>' : ''}<button type="button" class="tn-link" data-a="leave">Remove from this device</button>`,
       on: {
         teams: () => teams(rec), captains: () => captains(rec), pick: v => pick(rec, v, 'captain'), approve: () => T.closePage(rec), rounds: () => rounds(rec), carry: () => T.carryOn(rec, r.n), start: v => T.startPage(rec, v), match: v => T.startPage(rec, v),
         session: v => session(rec, Number(v)), share: () => T.published(rec.code), controls: () => controls(rec), rules: () => openRules(RYDER_RULES), joinNow: () => T.check(rec), leave: () => T.leave(rec),
@@ -341,9 +343,10 @@ export function createCup(T) {
         ${label('Teams')}<div class="su-card">${menuRow('teams', 'Teams and captains', 'Move or withdraw players, change a captain')}${r.groups.length ? menuRow('captains', 'Captain links', 'Send a captain their private link') : ''}${menuRow('late', 'Add players', 'Then put them in a team')}
           ${menuRow('hcps', 'Change a handicap', begun ? 'Between rounds only' : `For round ${r.n} on`)}</div>
         ${label('Tournament')}<div class="su-card">${menuRow('details', 'Details and handicaps', 'Name, dates, allowance')}${menuRow('rounds', 'Rounds and formats', 'Until pairings are picked')}${menuRow('code', 'Code and invite link', rec.code)}${menuRow('second', 'Second organiser', 'Send them a private link')}</div>
-        <button type="button" class="tn-red" data-a="finish">Finish tournament early</button>`,
+        <button type="button" class="tn-red" data-a="finish">Finish tournament early</button>
+        <button type="button" class="tn-red" data-a="wipe">Delete for everyone</button>`,
       on: {
-        match: v => match(rec, r.n, v, () => controls(rec)), captains: () => captains(rec), close: () => T.closePage(rec), teams: () => teams(rec), late: () => late(rec), details: () => details(rec), rounds: () => rounds(rec), code: () => T.published(rec.code), second: () => T.secondOrganiser(rec), finish: () => T.finishEarly(rec),
+        match: v => match(rec, r.n, v, () => controls(rec)), captains: () => captains(rec), close: () => T.closePage(rec), teams: () => teams(rec), late: () => late(rec), details: () => details(rec), rounds: () => rounds(rec), code: () => T.published(rec.code), second: () => T.secondOrganiser(rec), finish: () => T.finishEarly(rec), wipe: () => T.wipe(rec),
         hcps: () => { if (begun) say(`Wait until round ${r.n} is closed`); else T.handicaps(rec); },
         again: () => sheet({ title: 'Pick this round again?', text: 'Everyone has seen these pairings. They are thrown away, and both captains have to pick again.', buttons: [{ label: 'Pick again', danger: true, run: () => unlock(rec, r.n, 'all', () => captains(rec)) }, { label: 'Keep them', main: true }] }),
       },
@@ -474,9 +477,9 @@ export function createCup(T) {
     page({
       key: `final-${rec.code}`, title: 'Final result', meta: `${t.name}, ${plural(t.rounds.length, 'round')}`, pill: 'FINAL', back: ctx.hub,
       body: `<div class="sky is-top">${boardTop(rec)}</div><div class="cup-won is-${won === 'draw' ? 'half' : won}"><b>${won === 'draw' ? 'Match drawn' : `${esc(team(rec, won).name)} win`}</b><span>${half(score.blue)} – ${half(score.red)}</span></div>
-        ${label('Rounds')}<div class="su-card">${t.rounds.map(x => sessionRow(rec, x)).join('')}</div><button type="button" class="tn-link" data-a="leave">Remove from this phone</button>`,
+        ${label('Rounds')}<div class="su-card">${t.rounds.map(x => sessionRow(rec, x)).join('')}</div><button type="button" class="tn-link" data-a="leave">Remove from this device</button>${isOrg(rec) ? '<button type="button" class="tn-red" data-a="wipe">Delete for everyone</button>' : ''}`,
       foot: footer('Share result', { note: 'Saved in History for every player who joined' }),
-      on: { next: () => shareResult(rec), session: v => session(rec, Number(v)), leave: () => T.leave(rec) },
+      on: { next: () => shareResult(rec), session: v => session(rec, Number(v)), leave: () => T.leave(rec), wipe: () => T.wipe(rec) },
     });
   }
   function shareResult(rec) {
@@ -493,6 +496,7 @@ export function createCup(T) {
   }
 
   return {
+    top: rec => `<div class="sky is-top">${boardTop(rec)}</div>`,
     home, session, controls, captains, final, pick, notice, wantsPop, homeItem, syncCaptain, beCaptain, hashes, forRound, unlock, tapMatch,
     popOpen: () => !!pop, clearLater: () => later.clear(), wizard: draft => startCupWizard(ctx, { draft }),
     waiting: rec => { const r = pickRound(rec.live); return !!r; },

@@ -315,7 +315,7 @@ export default {
     }
 
     // ── Tournaments, from build 20261223p on (see TOURNAMENTS 2) ──
-    if (path === '/t' || path.startsWith('/t/')) return handleT2(request, env, method, path);
+    if (path === '/t' || path.startsWith('/t/')) return handleT2(request, env, ctx, method, path);
 
     // ── Tournament routes ─────────────────────────────────────────
     // Older tournaments only. Kept so ones already running still open.
@@ -1227,10 +1227,13 @@ async function handleRosterAddPlayer(code, request, env) {
 //   t2:<CODE>:pick:<round>:<team>:<turn>   Ryder Cup: a captain's pairings, in order of play. Never sent to
 //                                  anyone but that captain. Once both teams are in, the round's groups are made
 //                                  from them. Unlocking raises the turn, so an old pick can't come back.
+//   t2del:<CODE>:<time>            an organiser deleted it for everyone then. The tournament keeps deletedAt and
+//                                  can be restored by an organiser for 60 days. t2tidy clears up after that.
 // The order, countback and handicap changes are worked out in the app (js/standings.js).
 // The organiser's secret and each scorer's id are stored only as SHA-256.
 
 const T2_TTL        = 400 * 24 * 3600;
+const T2_DELETED    = 60 * 24 * 3600;   // js/tourn-history.js counts the same 60 days
 const T2_MAX_BODY   = 200 * 1024;
 const T2_MAX_CARD   = 60 * 1024;
 const T2_MAX_PEOPLE = 144;
@@ -1400,7 +1403,43 @@ async function t2live(env, code, t) {
   return { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now() };
 }
 
-async function handleT2(request, env, method, path) {
+// Deleted by an organiser: nobody can open, join or score it until an organiser restores it
+const t2gone = t => t2fail('deleted', 'The organiser has deleted this tournament', 410, { at: t.deletedAt });
+const t2delKey = (code, at) => `t2del:${code}:${at}`;
+
+async function t2delete(env, code, t) {
+  if (t.deletedAt) return json({ ok: true, deletedAt: t.deletedAt });
+  const deletedAt = Date.now();
+  await env.GAMES.put(t2delKey(code, deletedAt), '1');
+  await env.GAMES.put('t2:' + code, JSON.stringify({ ...t, deletedAt }), { expirationTtl: T2_DELETED });
+  return json({ ok: true, deletedAt });
+}
+async function t2restore(env, code, t) {
+  const { deletedAt, ...kept } = t;
+  if (!deletedAt) return json(await t2live(env, code, await t2reveal(env, code, t)));
+  if (Date.now() - deletedAt >= T2_DELETED * 1000) return t2fail('not_found', 'That code did not work', 404);
+  // Always later than the deletion, so a phone can tell this copy from one read before it
+  const next = { ...kept, restoredAt: Math.max(Date.now(), deletedAt + 1) };
+  await t2put(env, code, next);
+  await env.GAMES.delete(t2delKey(code, deletedAt));
+  return json(await t2live(env, code, await t2reveal(env, code, next)));
+}
+// The tournament itself expires after 60 days. This takes its players and scores with it, a tournament or two at a time.
+async function t2tidy(env) {
+  const due = (await kvKeys(env, 't2del:', 1000)).map(k => k.name.split(':')).filter(([, , at]) => Date.now() - Number(at) >= T2_DELETED * 1000).slice(0, 2);
+  for (const [, code, at] of due) {
+    const t = await t2get(env, code);
+    if (!t || t.deletedAt === Number(at)) {
+      const names = (await kvKeys(env, `t2:${code}:`, 401)).map(k => k.name);
+      await Promise.all([...(t ? ['t2:' + code] : []), ...names.slice(0, 400)].map(k => env.GAMES.delete(k)));
+      if (names.length > 400) continue;   // the rest next time
+    }
+    await env.GAMES.delete(t2delKey(code, at));
+  }
+}
+const t2tidySoon = (env, ctx) => ctx?.waitUntil(t2tidy(env).catch(e => console.error('t2tidy', e)));
+
+async function handleT2(request, env, ctx, method, path) {
   if (!env.GAMES) return t2fail('not_configured', 'Tournaments are not set up on the server', 503);
   const [, , rawCode, what, a, b, extra] = path.split('/');
   if (extra != null) return err('Not found', 404);
@@ -1418,9 +1457,10 @@ async function handleT2(request, env, method, path) {
     for (let i = 0; i < 6 && !code; i++) {
       const c = makeCode(6);
       const used = await Promise.all(['t2:', 'tourn:', 'game:'].map(k => env.GAMES.get(k + c)));
-      if (!used.some(Boolean)) code = c;
+      if (!used.some(Boolean) && !(await kvKeys(env, `t2del:${c}:`, 1)).length) code = c;
     }
     if (!code) return t2fail('busy', 'Could not make a code. Try again.', 503);
+    t2tidySoon(env, ctx);
     const t = { desc: '', starts: null, ends: null, organiser: '', ...f, v: 2, code, status: 'open', organiserHash: body.organiserHash, createdAt: Date.now() };
     await Promise.all([t2put(env, code, t), t2put(env, code + ':players', players)]);
     return json({ code }, 201);
@@ -1428,8 +1468,18 @@ async function handleT2(request, env, method, path) {
 
   const code = decodeURIComponent(rawCode).toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code)) return t2fail('not_found', 'That code did not work', 404);
-  const t = await t2reveal(env, code, await t2get(env, code));
-  if (!t) return t2fail('not_found', 'That code did not work', 404);
+  const saved = await t2get(env, code);
+  if (!saved) return t2fail('not_found', 'That code did not work', 404);
+
+  // Deleting for everyone, and bringing it back
+  if ((!what && method === 'DELETE') || (what === 'restore' && a == null && method === 'POST')) {
+    if (!await isOrganiser(request, saved)) return t2fail('not_organiser', 'Only an organiser can change this', 401);
+    if (what) return t2restore(env, code, saved);
+    t2tidySoon(env, ctx);
+    return t2delete(env, code, saved);
+  }
+  if (saved.deletedAt) return t2gone(saved);
+  const t = await t2reveal(env, code, saved);
 
   if (!what && method === 'GET') return json(await t2live(env, code, t));
 
@@ -1590,7 +1640,7 @@ const timeOf = v => (v == null ? 0 : new Date(v).getTime() || 0);
 async function handleAdminTournaments(env, method, path) {
   if (!env.GAMES) return err('KV not configured', 503);
   const [, , , rawCode, what, extra] = path.split('/');
-  if (!rawCode && method === 'GET') return json(await adminTournList(env));
+  if (!rawCode && method === 'GET') { await t2tidy(env).catch(e => console.error('t2tidy', e)); return json(await adminTournList(env)); }
   const code = (rawCode ?? '').toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code) || extra != null) return err('Not found', 404);
   if (what === 'close' && method === 'POST') return adminTournClose(env, code);
@@ -1624,7 +1674,7 @@ async function adminTournList(env) {
       const known = new Set((players ?? []).map(p => p.id));
       const added = Object.entries(joined ?? {}).filter(([id, j]) => j.name && !known.has(id)).length;
       return {
-        v: 2, code: x.code, name: t.name, organiser: t.organiser ?? '', status: t.status, starts: t.starts ?? null, ends: t.ends ?? null,
+        v: 2, code: x.code, name: t.name, organiser: t.organiser ?? '', status: t.deletedAt ? 'deleted' : t.status, ...(t.deletedAt ? { deletedAt: t.deletedAt } : {}), starts: t.starts ?? null, ends: t.ends ?? null,
         createdAt: t.createdAt ?? null, lastActivity: x.saved || t.updatedAt || t.createdAt || 0,
         rounds: t.rounds.length, round: t.rounds.find(r => r.status !== 'closed')?.n ?? null,
         players: known.size + added, joined: Object.keys(joined ?? {}).length, scored: x.cards > 0,
@@ -1647,6 +1697,7 @@ async function adminTournList(env) {
 async function adminTournClose(env, code) {
   const live = await t2reveal(env, code, await t2get(env, code));
   if (!live) return err('That tournament can’t be closed. It may have been deleted already.', 404);
+  if (live.deletedAt) return err('Its organiser has deleted that tournament', 409);
   if (live.status === 'finished') return json({ ok: true, code, status: 'finished', rounds: live.rounds.length });
   const { picks: _p, ...t } = live;
   const played = await Promise.all(t.rounds.map(async r => r.status === 'closed' || r.groups.some(g => g.award) || Object.values(await t2cards(env, code, t, r.n)).some(c => c.thru > 0)));
@@ -1661,7 +1712,7 @@ async function adminTournClose(env, code) {
 
 async function adminTournDelete(env, code) {
   // Whole codes only: the colon stops one code matching another. The tournament itself goes first, so nothing new can be saved to it.
-  const under = (await Promise.all(['t2', 'roster', 'claimed', 'scores'].map(k => kvKeys(env, `${k}:${code}:`, ADMIN_TOURN_DELETE)))).flat().map(k => k.name);
+  const under = (await Promise.all(['t2', 't2del', 'roster', 'claimed', 'scores'].map(k => kvKeys(env, `${k}:${code}:`, ADMIN_TOURN_DELETE)))).flat().map(k => k.name);
   const main = [];
   for (const k of ['t2:', 'tourn:', 'roster:']) if (await env.GAMES.get(k + code)) main.push(k + code);
   if (!main.length && !under.some(k => k.startsWith('t2:'))) return err('That tournament has already gone', 404);

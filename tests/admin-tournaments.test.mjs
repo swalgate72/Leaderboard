@@ -72,6 +72,13 @@ await call('PUT', `/t/${late}`, { rounds: r }, org); await score(late, 4, 2);
 await call('POST', `/admin-api/tournaments/${late}/close`, null, admin);
 r = (await call('GET', `/t/${late}`)).j; assert.deepEqual(r.t.rounds.map(x => x.status), ['closed', 'closed']); assert.deepEqual([r.scores[1].g1.thru, r.scores[2].g1.thru], [18, 4]);
 
+// one its organiser deleted is listed as that, can't be closed, and can be deleted for good
+const bin = await make('Binned');
+await call('DELETE', `/t/${bin}`, null, org);
+r = (await list()).tournaments.find(t => t.code === bin); assert.equal(r.status, 'deleted'); assert.ok(r.deletedAt);
+assert.equal((await call('POST', `/admin-api/tournaments/${bin}/close`, null, admin)).status, 409);
+assert.equal((await call('DELETE', `/admin-api/tournaments/${bin}`, null, admin)).status, 200); assert.deepEqual(keysOf(bin), []);
+
 // deleting takes everything under that code and nothing else
 const others = kv._m.size - keysOf(cup).length;
 r = await call('DELETE', `/admin-api/tournaments/${cup.toLowerCase()}`, null, admin); assert.equal(r.status, 200); assert.equal(r.j.left, 0);

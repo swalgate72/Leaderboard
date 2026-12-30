@@ -5,13 +5,13 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261229d';
-import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20261229d';
-import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20261229d';
-import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20261229d';
-import { teePicker, teeTag } from './tee-pill.js?v=20261229d';
-import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261229d';
-import { shortNames } from '../scoring.js?v=20261229d';
+import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261230a';
+import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20261230a';
+import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20261230a';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20261230a';
+import { teePicker, teeTag } from './tee-pill.js?v=20261230a';
+import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261230a';
+import { shortNames } from '../scoring.js?v=20261230a';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -33,7 +33,7 @@ export const courseProblem = r => { const { offset, count } = holesOf(r); return
 const DRAFT = 'lb-tourn-draft';
 export const readDraft  = () => { try { const d = JSON.parse(localStorage.getItem(DRAFT)); return d?.v === 2 ? d : null; } catch { return null; } };
 export const clearDraft = () => { try { localStorage.removeItem(DRAFT); } catch {} };
-const saveDraft = d => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
+export const saveDraft = d => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
 
 export { label, seg, footer };
 const optRow = (title, text, value, a) => `<div class="su-row"><span class="su-id"><b>${title}</b><small>${text}</small></span><button type="button" class="su-pill" data-a="${a}">${esc(value)}</button></div>`;
@@ -365,6 +365,7 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
     Object.assign(d, seed);
     if (me) { d.me = newId(); d.players.push({ id: d.me, name: me.name, hcp: me.hcp }); }
   }
+  d.id ??= newId();   // names it in Tournaments, History
   // A draft from when every group had one size keeps the groups it has
   if (d.size) { d.moved ||= d.groups.length > 1; delete d.size; d.settings.size = MAX_ON_PHONE; }
   // A draft from before pairs were made by hand has them in the order of each group
