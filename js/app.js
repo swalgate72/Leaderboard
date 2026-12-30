@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261230d';
+window.APP_BUILD = '20261230e';
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
 // If the scorer hasn't chosen their tee yet, open their card first and run `fn` after Confirm/Cancel
@@ -51,12 +51,12 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261230d';
+} from '../provider.js?v=20261230e';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261230d';
-import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261230d';
-import { courseList } from './course-list.js?v=20261230d';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261230d';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261230e';
+import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261230e';
+import { courseList } from './course-list.js?v=20261230e';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261230e';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -73,17 +73,17 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261230d';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261230d';
-import { packRound, slimState } from './round-link.js?v=20261230d';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20261230d';
-import { markHtml } from './dual.js?v=20261230d';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261230d';
-import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261230d';
-import { scanQr, leaderboardCode } from './scan.js?v=20261230d';
-import { createUpdater } from './update.js?v=20261230d';
-import { createInstall } from './install.js?v=20261230d';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261230d';
+} from '../scoring.js?v=20261230e';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261230e';
+import { packRound, slimState } from './round-link.js?v=20261230e';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20261230e';
+import { markHtml } from './dual.js?v=20261230e';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261230e';
+import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261230e';
+import { scanQr, leaderboardCode } from './scan.js?v=20261230e';
+import { createUpdater } from './update.js?v=20261230e';
+import { createInstall } from './install.js?v=20261230e';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261230e';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -92,12 +92,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261230d';
+} from './cloud.js?v=20261230e';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261230d';
+} from './cloud-backup.js?v=20261230e';
 
 
 // ================================================================
@@ -4711,8 +4711,15 @@ async function _adoptHoles(id, list) {
   if (!was) return false;
   const count = was.numHoles ?? 18, places = [];
   let gs = was;
-  list.forEach(({ i, g, p, pp }) => {
+  list.forEach(({ i, g, p, pp, add }) => {
     const j = (i - (was.holeShift ?? 0) + count) % count;
+    // The next hole, already scored on the other phone while the dual-scorer check was off
+    if (add && j === (gs.log?.length ?? 0)) {
+      gs = processHole(gs, g); places.push(j);
+      if (p) gs.log[j].pickups = p;
+      if (pp) gs.log[j].pairPickups = pp;
+      return;
+    }
     if (j >= (gs.log?.length ?? 0)) return;
     // Whose drive was used is not something the scorers compare: what this phone has stays unless the other entry says
     const had = gs.log[j].grosses;
@@ -4720,7 +4727,7 @@ async function _adoptHoles(id, list) {
     if (p) gs.log[j].pickups = p; else delete gs.log[j].pickups;
     if (pp) gs.log[j].pairPickups = pp; else delete gs.log[j].pairPickups;
   });
-  gs.hole = was.hole;
+  gs.hole = was.hole >= (was.log?.length ?? 0) ? Math.max(was.hole, Math.min(gs.log.length, count - 1)) : was.hole;
   if (gs.matchDecided && _matchLead(gs) != null && !matchPlayIsOver(_matchLead(gs), gs.log.length, count)) gs.matchDecided = false;
   if (!on) {
     if (held) await roundSaveState(id, gs, gs.names);
@@ -4734,7 +4741,7 @@ async function _adoptHoles(id, list) {
   if (document.getElementById('screen-end-round').classList.contains('active')) { await showEndRound(); return true; }
   renderScoreHeader(); _paintHoleDots();
   // Scores half entered for the next hole are not disturbed
-  if (places.includes(gs.hole)) renderHolePanel();
+  if (places.includes(gs.hole) || gs.hole !== was.hole) renderHolePanel();
   if (document.getElementById('amend-overlay')?.style.display === 'block') _renderAmendScorecard();
   return true;
 }
@@ -18222,7 +18229,7 @@ window.addEventListener('pagehide', () => {
 // UPDATES — js/update.js finds, fetches and applies a new build. This part
 // says when the app can be left, and puts the same page back afterwards.
 // ================================================================
-const APP_BUILD = '20261230d';
+const APP_BUILD = '20261230e';
 const RETURN_KEY = 'lb-update-return';
 let _booted = false;        // sign-in has finished, so there is a page to come back to
 let _holeTouched = false;   // something on the hole's scoring panel has been tapped

@@ -9,22 +9,22 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261230d';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261230d';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261230d';
-import { teeTag } from './tee-pill.js?v=20261230d';
-import { boardHtml, signed } from './board.js?v=20261230d';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261230e';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261230e';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261230e';
+import { teeTag } from './tee-pill.js?v=20261230e';
+import { boardHtml, signed } from './board.js?v=20261230e';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261230d';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261230d';
-import { createCup } from './ryder.js?v=20261230d';
-import { isSquad } from './captain.js?v=20261230d';
-import { RYDER_RULES } from './ryder-setup.js?v=20261230d';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20261230d';
-import { createDual, dualOn, joinLog, holeKey, otherSide, markHtml, markKey } from './dual.js?v=20261230d';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261230d';
+} from './standings.js?v=20261230e';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261230e';
+import { createCup } from './ryder.js?v=20261230e';
+import { isSquad } from './captain.js?v=20261230e';
+import { RYDER_RULES } from './ryder-setup.js?v=20261230e';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20261230e';
+import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey } from './dual.js?v=20261230e';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261230e';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
@@ -168,7 +168,16 @@ export function createTournaments(app) {
     const two = dualOn(rec);   // with two scorers the server puts the card together, and always has the latest
     Object.entries(rec.rounds).forEach(([n, r]) => { const c = live.scores?.[n]?.[r.group]; if (!two && r.card && editable(live.t, live.t.rounds[n - 1]) && !r.lost && (!c || (c.at ?? 0) < (r.sentAt ?? 0))) { (live.scores[n] ??= {})[r.group] = r.card; } });
     // A round that was closed before this phone finished it is over here too
-    Object.entries(rec.rounds).forEach(([n, r]) => { if (r.roundId && !r.done && (r.out || !editable(live.t, live.t.rounds[n - 1])) && app.endRound(r.roundId)) r.done = true; if (!two) { delete r.dual; delete r.borrowed; } });
+    Object.entries(rec.rounds).forEach(([n, r]) => { if (r.roundId && !r.done && (r.out || !editable(live.t, live.t.rounds[n - 1])) && app.endRound(r.roundId)) r.done = true; if (!two) delete r.dual; });
+    // The check has just been switched on. The scorers' places were kept, so this phone takes up its own again, also
+    // when it was told it was not the scorer while the check was off.
+    if (two) Object.entries(rec.rounds).forEach(([n, r]) => {
+      if (!r.roundId || r.dual || (r.lost && !r.lostOff)) return;
+      const seats = live.seats?.[n]?.[r.group] ?? {}, side = Object.keys(seats).find(k => seats[k].on && rec.me && seats[k].id === rec.me);
+      if (!side) return;
+      r.side = side; delete r.lost; delete r.lostOff; delete r.err;
+      dual.forget(rec.code, n); setTimeout(() => dual.look(true), 0);
+    });
     if (inIt(rec) || rec.watch || rec.removedAt) keep(rec);
     const r = currentRound(live.t);
     if (r && isOrg(rec) && !hiddenNow() && !allIn(rec, r.n)) sawOut.add(`${rec.code}:${r.n}`);
@@ -985,16 +994,19 @@ export function createTournaments(app) {
     const T = gs.tourn, rec = T && await get(T.code);
     if (!rec) return;
     const mine = rec.rounds[T.round] ??= { group: T.group, roundId: null, done: false }, two = dualOn(rec);
-    if (mine.lost) return;
+    const count = gs.numHoles ?? 18, at = j => (j + (gs.holeShift ?? 0)) % count, had = mine.ks ?? {};
+    mine.ks = Object.fromEntries(gs.log.map((e, j) => [at(j), holeKey(gs, e)]));
+    // Remembered for when the check is switched on: these were scored without it
+    if (!two) Object.entries(mine.ks).forEach(([i, k]) => { if (had[i] !== k) (mine.free ??= {})[i] = k; });
+    if (mine.lost) { await keep(rec); return; }
     const card = { ...groupCard(gs, { settings: T.settings, ids: T.ids, group: T.group }), sent: sent ?? (mine.done && (gs.log.length >= (gs.numHoles ?? 18) || (!!T.settings.cup && over1(gs)))) };
-    const own_ = holeStats(gs, T.settings), count = gs.numHoles ?? 18, at = j => (j + (gs.holeShift ?? 0)) % count;
+    const own_ = holeStats(gs, T.settings);
     if (own_) card.per = own_;
     const state = { start: (gs.holeOffset ?? 0) + (gs.holeShift ?? 0) + 1, log: gs.log.map(e => ({ g: e.grosses, ...(e.pickups ? { p: e.pickups } : {}), ...(e.pairPickups ? { pp: e.pairPickups } : {}), k: holeKey(gs, e) })) };
     if (two) {
-      mine.ks = Object.fromEntries(state.log.map((e, j) => [at(j), e.k]));
       // A borrowed hole that was changed here is this scorer's own entry now
-      Object.entries(mine.borrowed ?? {}).forEach(([i, k]) => { if (mine.ks[i] !== k) delete mine.borrowed[i]; });
-      state.log.forEach((e, j) => { if (mine.borrowed?.[at(j)] != null) e.o = 0; });
+      Object.entries(mine.borrowed ?? {}).forEach(([i, k]) => { if (mine.ks[i] !== k) { delete mine.borrowed[i]; if (isOff(mine.dual, i)) (mine.redo ??= {})[i] = 1; } });
+      state.log.forEach((e, j) => { const i = at(j); if (mine.borrowed?.[i] != null) e.o = 0; if (mine.redo?.[i]) e.c = 1; if (mine.free?.[i] === e.k) e.f = 1; });
     }
     const same = JSON.stringify(two ? [card, state] : card);
     if (mine.last === same) { flush(); return; }
@@ -1040,7 +1052,7 @@ export function createTournaments(app) {
           // Trying again won't help. The scores stay on this phone.
           const b = outbox(); delete b[key]; write(OUTBOX, b);
           const mine = rec.rounds[o.round];
-          if (mine) { mine.err = e.code === 'not_found' ? DOWN : e.message; mine.lost = true; if (dualOn(rec) && ['taken', 'not_scorer'].includes(e.code)) mine.out = true; await keep(rec); if (mine.out) app.lostScoring(mine.roundId); }
+          if (mine) { mine.err = e.code === 'not_found' ? DOWN : e.message; mine.lost = true; if (dualOn(rec) && ['taken', 'not_scorer'].includes(e.code)) mine.out = true; else if (e.code === 'taken' && mine.side) mine.lostOff = true; await keep(rec); if (mine.out) app.lostScoring(mine.roundId); }
           went = o.code;
         } else { retry = setTimeout(flush, 30000); return; }
       }
