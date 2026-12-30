@@ -7,11 +7,11 @@
 // For a Ryder Cup with t.cup.min, where the captains recruit. The server only sends a captain their own team.
 // ================================================================
 
-import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20261230e';
-import { TEAMS, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20261230e';
-import { currentRound } from './standings.js?v=20261230e';
-import { label, seg, addPage, newId } from './tourn-setup.js?v=20261230e';
-import { captBadge } from './ryder-setup.js?v=20261230e';
+import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20261230g';
+import { TEAMS, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20261230g';
+import { currentRound } from './standings.js?v=20261230g';
+import { label, seg, addPage, newId } from './tourn-setup.js?v=20261230g';
+import { captBadge } from './ryder-setup.js?v=20261230g';
 
 export const isSquad = rec => !!(rec?.squads || rec?.live?.t.cup?.min);
 const TEXT = 500;

@@ -8,18 +8,18 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261230e';
-import { teeTag } from './tee-pill.js?v=20261230e';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261230e';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261230g';
+import { teeTag } from './tee-pill.js?v=20261230g';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261230g';
 import {
   TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
-} from './cup.js?v=20261230e';
-import { dualOn, markHtml, markKey } from './dual.js?v=20261230e';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261230e';
-import { createLineup, fitted, membersOf } from './lineup.js?v=20261230e';
-import { createCaptain, isSquad } from './captain.js?v=20261230e';
-import { isHidden } from './tourn-history.js?v=20261230e';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, RYDER_RULES } from './ryder-setup.js?v=20261230e';
+} from './cup.js?v=20261230g';
+import { dualOn, markHtml, markKey } from './dual.js?v=20261230g';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261230g';
+import { createLineup, fitted, membersOf } from './lineup.js?v=20261230g';
+import { createCaptain, isSquad } from './captain.js?v=20261230g';
+import { isHidden } from './tourn-history.js?v=20261230g';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, RYDER_RULES } from './ryder-setup.js?v=20261230g';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg, dual } = T;
@@ -274,14 +274,15 @@ export function createCup(T) {
         sheet({ title: `Lock in ${x.name}?`, text: theirs ? `${them.name} are already in — locking will reveal both pairings.` : `Nobody sees them until ${them.name} are in.`, buttons: [{ label: 'Lock them in', main: true, run: send }, { label: 'Keep picking', quiet: true }] });
         // Pages wait while a question is open, so this one looks for the other team itself
         const box = $('setup-sheet'), asked = box.firstElementChild, open = () => asked.isConnected && box.classList.contains('open');
+        let asked_ = Date.now();
         const look = setInterval(async () => {
           if (!open()) { clearInterval(look); return; }
           if (document.visibilityState !== 'visible') return;
-          await T.refresh(rec.code).catch(() => {});
+          if (!T.pushed(rec.code) && Date.now() - asked_ > 3900) { asked_ = Date.now(); await T.refresh(rec.code).catch(() => {}); }
           const got = T.all.get(rec.code) ?? rec;
           if (!open() || (isIn(got, r, other(k)) === theirs && !isIn(got, r, k))) return;
           clearInterval(look); T.closeSheet(); draw(); ask?.();
-        }, 4000);
+        }, 1000);
       };
       async function send() {
         const btn = document.querySelector('#screen-tourn .su-next'), ids = chosen.slice();
