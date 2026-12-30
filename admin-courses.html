@@ -647,7 +647,7 @@ async function submitCourseJson() {
   if (problems.length) { msg.style.color = 'var(--red)'; msg.textContent = 'Not sent. Please fix:\n' + problems.join('\n'); return; }
 
   // Auto-assign colour from tee name — match first word, ignoring "(Men)"/"(Women)" suffix
-  const PALETTE_KEYS = new Set(Object.keys((Tee ??= await import('/js/tee-pill.js?v=20261229d')).TEE_COLOURS));
+  const PALETTE_KEYS = new Set(Object.keys((Tee ??= await import('/js/tee-pill.js?v=20261230a')).TEE_COLOURS));
   if (Array.isArray(data.tees)) {
     data.tees = data.tees.map(t => {
       if (!t.color) {
@@ -1025,21 +1025,22 @@ function agoText(at) {
 const tournName = t => t.name || 'Leftover scores';
 
 function renderTourns() {
-  const open = allTourns.filter(t => t.status !== 'finished'), shown = showFinished ? allTourns : open, finished = allTourns.length - open.length;
+  const open = allTourns.filter(t => !['finished', 'deleted'].includes(t.status)), shown = showFinished ? allTourns : open, finished = allTourns.length - open.length;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   document.getElementById('tourns-count').textContent = `(${open.filter(t => t.status === 'open').length} open)`;
   const toggle = document.getElementById('tourns-toggle');
-  toggle.textContent = showFinished ? 'Hide finished' : `Show ${finished} finished`;
+  toggle.textContent = showFinished ? 'Hide finished and deleted' : `Show ${finished} finished or deleted`;
   toggle.style.display = finished ? '' : 'none';
   document.getElementById('tourns-list').innerHTML = (shown.map(t => {
     const last = `<span>Last activity ${esc(agoText(t.lastActivity))}</span>`, btn = (act, label, cls) => `<button class="btn btn-sm ${cls}" data-act="${act}">${label}</button>`;
-    const badge = { open: t.scored === false ? 'Open, no scores yet' : 'Open', finished: 'Finished', leftover: 'Already deleted' }[t.status] ?? esc(t.status);
+    const badge = { open: t.scored === false ? 'Open, no scores yet' : 'Open', finished: 'Finished', leftover: 'Already deleted', deleted: 'Deleted by its organiser' }[t.status] ?? esc(t.status);
     const dates = [...new Set([t.starts, t.ends].filter(Boolean).map(d => fmtDate(d)))].join(' to ');
     return `<div class="req-row ${t.status === 'open' ? 'is-new' : ''}" data-code="${esc(t.code)}">
       <div class="course-main"><span class="course-name">${esc(tournName(t))}</span><span class="tourn-code">${esc(t.code)}</span><span class="req-badge">${badge}</span></div>
       ${t.status === 'leftover' ? `<div class="course-meta">${last}</div><p>A phone sent scores after this tournament was deleted. Safe to delete.</p>` : `
       <div class="course-meta">${t.organiser ? `<span>Organiser ${esc(t.organiser)}</span>` : ''}<span>${plural(t.players, 'player')}${t.joined == null ? '' : `, ${t.joined} joined`}</span><span>${t.status === 'open' && t.round && t.rounds > 1 ? `Round ${esc(t.round)} of ${esc(t.rounds)}` : plural(t.rounds, 'round')}</span></div>
       <div class="course-meta">${dates ? `<span>${esc(dates)}</span>` : ''}${t.createdAt ? `<span>Set up ${fmtDate(t.createdAt)}</span>` : ''}${last}</div>
+      ${t.status === 'deleted' ? `<p style="color:var(--muted);">Deleted ${fmtDate(t.deletedAt)}. Its organiser can restore it for 60 days, unless you delete it here.</p>` : ''}
       ${t.v === 1 ? '<p style="color:var(--muted);">Made in an older version of the app, so it can only be deleted.</p>' : ''}`}
       <div class="req-actions">${t.v === 2 && t.status === 'open' ? btn('close', 'Close', 'btn-outline') : ''}${btn('delete', 'Delete', 'btn-danger')}</div></div>`;
   }).join('') || '<div class="empty" style="padding:1rem;">No open tournaments.</div>')
@@ -1070,7 +1071,7 @@ let allPending  = [];
 
 async function loadCourses() {
   try {
-    Tee ??= await import('/js/tee-pill.js?v=20261229d');
+    Tee ??= await import('/js/tee-pill.js?v=20261230a');
     const [aRes, pRes] = await Promise.all([
       adminFetch('/courses?limit=200'),
       adminFetch('/courses/pending?limit=200'),

@@ -4,12 +4,12 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES } from './formats.js?v=20261229d';
-import { openRules } from './setup.js?v=20261229d';
-import { esc, plural, list, avatar, answer, num, gate, personRow, shuffleMotion } from './setup-ui.js?v=20261229d';
-import { holesOf } from './standings.js?v=20261229d';
-import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261229d';
-import { label, seg, footer, newId, firstNames, roundsPart, addPage, quickAdd, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20261229d';
+import { ALLOWANCES } from './formats.js?v=20261230a';
+import { openRules } from './setup.js?v=20261230a';
+import { esc, plural, list, avatar, answer, num, gate, personRow, shuffleMotion } from './setup-ui.js?v=20261230a';
+import { holesOf } from './standings.js?v=20261230a';
+import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261230a';
+import { label, seg, footer, newId, firstNames, roundsPart, addPage, quickAdd, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20261230a';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -171,6 +171,7 @@ export function startCupWizard(ctx, { draft }) {
       own: [], open: 0, back: false,
     });
   }
+  d.id ??= newId();
   const save = () => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
   ctx.keepDraft = save;
   const wctx = { ...ctx, saved: save };
@@ -194,7 +195,7 @@ export function startCupWizard(ctx, { draft }) {
         ${label('Teams', 'Tap to rename')}<div class="cup-names">${TEAMS.map(k => `<button type="button" class="is-${k}" data-a="team" data-v="${k}"><b>${esc(d.cup.teams[k].name)}</b><small>${esc(d.cup.teams[k].short)} on the board</small></button>`).join('')}</div>
         <button type="button" class="tn-link" data-a="rules">How a Ryder Cup works</button>`,
       foot: footer(ahead('Next: rounds'), { why: detailsWhy(d) }),
-      segs: { kind: v => { if (v === 'points') { clearDraft(); ctx.startPlain({ name: d.name, desc: d.desc, starts: d.starts, ends: d.ends }); } } },
+      segs: { kind: v => { if (v === 'points') { clearDraft(); ctx.startPlain({ id: d.id, name: d.name, desc: d.desc, starts: d.starts, ends: d.ends }); ctx.keepDraft(); } } },
       on: {
         rules: () => openRules(RYDER_RULES), team: k => renameTeam(ctx, d.cup, k, redraw),
         next: () => {

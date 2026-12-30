@@ -4968,6 +4968,19 @@ select.is-tee option { background: #fff; color: #000; }
   .home-count.is-pressing, .home-count:active, .home-wide:active, .su-next:active, .su-pill:active, .su-second:active, .su-seg button:active { transform: none !important; }
 }
 
+/* Tournaments, History */
+.th-tabs { margin-bottom: 12px; }
+#th-list { margin-top: 11px; }
+.tn-dark + .sky { margin-top: 12px; }
+.tn-tag.is-grey, .su-row em.tn-tag.is-grey { background: #e4e9e5; color: #44574b; }
+.th-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 5px 0 4px; }
+.th-line .tn-tag { max-width: none; font-size: 12px; padding: 4px 9px; }
+.th-line small, .th-top small { margin: 0; font-size: 13px; color: var(--text-muted); }
+.th-top { margin: 2px 0 12px; }
+.su-id small.th-left { margin-top: 3px; color: #6b3403; font-weight: 700; }
+.tn-link + .tn-red { margin-top: 4px; }
+.tn-red + .tn-red { margin-top: 9px; }
+
 /* On a computer these pages sit in a phone, not in a strip down an empty window */
 @media (min-width: 900px) and (min-height: 560px) and (hover: hover) and (pointer: fine) {
   body:has(> :is(#screen-home, #screen-games, #screen-setup, #screen-tourn).active) { background: radial-gradient(1100px 700px at 18% 8%, #127a4b, transparent 70%), radial-gradient(900px 700px at 88% 96%, #0c5c3a, transparent 70%), #06281b; }

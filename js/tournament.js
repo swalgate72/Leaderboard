@@ -9,19 +9,20 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261229d';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261229d';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261229d';
-import { teeTag } from './tee-pill.js?v=20261229d';
-import { boardHtml, signed } from './board.js?v=20261229d';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261230a';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261230a';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261230a';
+import { teeTag } from './tee-pill.js?v=20261230a';
+import { boardHtml, signed } from './board.js?v=20261230a';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261229d';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261229d';
-import { createCup } from './ryder.js?v=20261229d';
-import { RYDER_RULES } from './ryder-setup.js?v=20261229d';
-import { startWizard, readDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261229d';
+} from './standings.js?v=20261230a';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261230a';
+import { createCup } from './ryder.js?v=20261230a';
+import { RYDER_RULES } from './ryder-setup.js?v=20261230a';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20261230a';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261230a';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
@@ -41,11 +42,13 @@ export const peekPending = () => { const p = read(PENDING, null); return p?.code
 
 // app: { courses(), friends(), me(), homeCourse(), lastTee(course), addCourse(cb), saveGuest(name, index), nameMatches, fmtIndex, parseIndex,
 //        showScreen(id), showNav(on), goHome(), sheet, closeSheet, store, workerUrl, siteUrl, qr(url), scan(),
-//        startRound(opts), openRound(id), endRound(id), round(), homeOn(), older: { list(), open(code), find(code) }, toast(text) }
+//        startRound(opts), openRound(id), endRound(id), round(), homeOn(), older: { list(), open(code), find(code) }, toast(text), changed() }
 export function createTournaments(app) {
   const $ = id => document.getElementById(id);
   const { sheet, closeSheet } = app;
-  const all = new Map();         // code → record kept on this phone
+  const all = new Map();         // code → record kept on this phone, removed ones too (see js/tourn-history.js)
+  let drafts = [];               // setups never published, as records
+  let tab = 'now';               // the Tournaments page: 'now' or 'past'
   let shown = null;              // key of the page on screen
   let view = null;               // { code, draw } to repaint when new scores arrive
   let backTo = null;             // where the leaderboard was opened from: 'round' or null
@@ -69,9 +72,28 @@ export function createTournaments(app) {
 
   // ── What this phone knows ──────────────────────────────────────
   async function loadAll() {
-    const rows = await app.store.getAll().catch(() => []);
-    rows.filter(r => r.v === 2).forEach(r => { if (!all.has(r.code)) all.set(r.code, r); });
-    return rows;
+    await shelve();
+    const rows = await app.store.getAll().catch(() => []), kept = rows.map(r => all.get(r.code) ?? r).filter(r => r.v !== 2 || !isOver(r)), stay = new Set(kept.map(r => r.code));
+    // Kept as long as it should be: gone for good
+    await Promise.all(rows.filter(r => !stay.has(r.code)).map(r => forget(r)));
+    kept.filter(r => r.v === 2 && !r.draft).forEach(r => all.set(r.code, r));
+    drafts = kept.filter(r => r.draft);
+    return kept;
+  }
+  async function forget(rec) {
+    all.delete(rec.code); drafts = drafts.filter(d => d.code !== rec.code);
+    if (rec.draft && readDraft()?.id === rec.draft.id) clearDraft();
+    await app.store.delete(rec.code).catch(() => {});
+  }
+  // The setup being worked on lives in localStorage. A copy goes with the tournaments, so it is listed, backed up
+  // and still there after a different one is started.
+  async function shelve() {
+    const d = readDraft();
+    if (!d || !(d.name || d.step > 1)) return;
+    if (!d.id) { d.id = newId(); saveDraft(d); }
+    const code = `draft-${d.id}`, was = await app.store.get(code).catch(() => null);
+    if (was && !was.removedAt && JSON.stringify(was.draft) === JSON.stringify(d)) return;
+    await app.store.put({ code, v: 2, draft: d, name: d.name, editedAt: Date.now() }).catch(e => console.warn('[tournament] setup not kept', e));
   }
   async function get(code) { if (!all.has(code)) { const r = await app.store.get(code).catch(() => null); if (r?.v === 2) all.set(code, r); } return all.get(code) ?? null; }
   async function keep(rec) { rec.updatedAt = Date.now(); all.set(rec.code, rec); await app.store.put(JSON.parse(JSON.stringify(rec))).catch(e => console.warn('[tournament] not kept', e)); return rec; }
@@ -90,12 +112,24 @@ export function createTournaments(app) {
     }
     return rec;
   }
+  // The organiser deleted it for everyone. Marked with the server's time, so an old copy is never taken for news.
+  async function markDeleted(rec, at) {
+    if (rec.deletedAt || !rec.live || !(at > (rec.live.t.restoredAt ?? 0))) return !!rec.deletedAt;
+    rec.deletedAt = at; delete rec.gone;
+    if (pop?.code === rec.code) closePop();
+    if (inIt(rec) || rec.watch || rec.removedAt) { await keep(rec); app.changed(); }
+    if (app.homeOn()) paintHome();
+    if (view?.code === rec.code && isShown()) pastPage(rec);
+    paint();
+    return true;
+  }
   // Deleted on the server by the admin. rec.gone keeps it out of the way and stops the checks for news. A finished one
   // stays as it was: this phone has the result. A new one gets five minutes, as the server can take a moment to know it.
   const DOWN = 'This tournament has been taken down';
   const isDown = rec => !!rec.live && rec.live.t.status !== 'finished' && Date.now() - (rec.live.t.createdAt ?? 0) > 5 * 60e3;
   async function latest(rec) {
     try { return await api(`/${rec.code}`); } catch (e) {
+      if (e.code === 'deleted') await markDeleted(rec, e.data.at);
       if (e.code === 'not_found' && isDown(rec)) { e.message = DOWN; if (!rec.gone) await takenDown(rec); }
       throw e;
     }
@@ -104,9 +138,14 @@ export function createTournaments(app) {
     rec.gone = true;
     if (inIt(rec) || rec.watch) await keep(rec);
     if (app.homeOn()) paintHome();
-    if (view?.code === rec.code && isShown()) downPage(rec);
+    if (view?.code === rec.code && isShown()) home(rec);
   }
   function take(rec, live) {
+    if (rec.deletedAt) {
+      // Only a restored tournament is newer than the deletion. Anything else is an old copy.
+      if (!((live.t.restoredAt ?? 0) > rec.deletedAt)) return rec;
+      delete rec.deletedAt; setTimeout(flush, 0);
+    }
     rec.live = live; rec.seenAt = Date.now(); rec.stale = false; delete rec.gone;
     rec.name = live.t.name; rec.status = live.t.status;
     // The server can answer with a slightly old copy of this phone's own card
@@ -114,7 +153,7 @@ export function createTournaments(app) {
     Object.entries(rec.rounds).forEach(([n, r]) => { const c = live.scores?.[n]?.[r.group]; if (r.card && editable(live.t, live.t.rounds[n - 1]) && !r.lost && (!c || (c.at ?? 0) < (r.sentAt ?? 0))) { (live.scores[n] ??= {})[r.group] = r.card; } });
     // A round that was closed before this phone finished it is over here too
     Object.entries(rec.rounds).forEach(([n, r]) => { if (r.roundId && !r.done && !editable(live.t, live.t.rounds[n - 1]) && app.endRound(r.roundId)) r.done = true; });
-    if (inIt(rec) || rec.watch) keep(rec);
+    if (inIt(rec) || rec.watch || rec.removedAt) keep(rec);
     const r = currentRound(live.t);
     if (r && isOrg(rec) && !hiddenNow() && !allIn(rec, r.n)) sawOut.add(`${rec.code}:${r.n}`);
     setTimeout(() => notice(rec), 0);
@@ -171,7 +210,9 @@ export function createTournaments(app) {
         try { await api('/cup'); } catch (e) { throw e.code === 'offline' ? e : new Error('The Ryder Cup is not ready on the server yet. Your setup is saved, so try again later.'); }
         t = { ...t, cup: { ...t.cup, hashes: await cup.hashes(secret, t.cup) } };
       }
-      const { code } = await api('', 'POST', { ...t, organiser: who?.name ?? t.players.find(p => p.id === me)?.name ?? '', organiserHash: await sha256(secret) });
+      const made = readDraft()?.id, { code } = await api('', 'POST', { ...t, organiser: who?.name ?? t.players.find(p => p.id === me)?.name ?? '', organiserHash: await sha256(secret) });
+      clearDraft();
+      if (made) await forget({ code: `draft-${made}` });
       const rec = { ...blank(code), me, secret, name: t.name, status: 'open' };
       // Until the server has answered, show what was just sent
       take(rec, { t: { ...t, code, v: 2, status: 'open', organiser: who?.name ?? '' }, players: t.players.map(p => ({ from: 1, adj: p.hcp, ...p })), joined: me ? [me] : [], scores: {}, claims: {}, picks: {} });
@@ -202,17 +243,21 @@ export function createTournaments(app) {
   // ================================================================
   // THE LIST
   // ================================================================
-  async function hub() {
-    view = null; backTo = null;
+  const tabs = () => `<div class="th-tabs">${seg('tab', [['now', 'Current'], ['past', 'History']], tab)}</div>`, tabSegs = { tab: v => hub(v) };
+  async function hub(to = tab) {
+    tab = to; view = null; backTo = null;
     const rows = await loadAll(), older = rows.filter(r => r.v !== 2), draft = readDraft();
-    const mine = () => [...all.values()].filter(r => r.live && (inIt(r) || r.watch)).sort((a, b) => (b.live.t.createdAt ?? b.seenAt) - (a.live.t.createdAt ?? a.seenAt));
+    if (tab !== to) return;   // the other tab was tapped meanwhile
+    if (tab === 'past') { past(older); return; }
+    const mine = () => [...all.values()].filter(r => r.live && !isHidden(r) && (inIt(r) || r.watch)).sort((a, b) => (b.live.t.createdAt ?? b.seenAt) - (a.live.t.createdAt ?? a.seenAt));
     const draw = () => {
-      const on = mine().filter(r => r.status !== 'finished' && !r.gone), down = mine().filter(r => r.gone), over = mine().filter(r => r.status === 'finished');
+      const on = mine().filter(r => r.status !== 'finished' && !r.gone), down = mine().filter(r => r.gone), over = mine().filter(r => r.status === 'finished'), unsent = drafts.filter(d => !d.removedAt).sort((a, b) => b.editedAt - a.editedAt);
       page({
         key: 'hub', title: 'Tournaments', meta: 'Several groups, one leaderboard', nav: true, back: () => app.goHome(),
-        body: `<button type="button" class="tn-big is-lime" data-a="new"><span class="su-id"><b>Start new tournament</b><small>Pick the format, courses and players</small></span>${chevron}</button>
+        segs: tabSegs,
+        body: `${tabs()}<button type="button" class="tn-big is-lime" data-a="new"><span class="su-id"><b>Start new tournament</b><small>Pick the format, courses and players</small></span>${chevron}</button>
           <button type="button" class="tn-big" data-a="join"><span class="su-id"><b>Join a tournament</b><small>Enter a code, scan a QR or open a link</small></span>${chevron}</button>
-          ${draft?.name || draft?.step > 1 ? `${label('Not published yet')}<div class="su-card"><div class="su-row"><button type="button" class="tn-open su-id" data-a="draft"><b>${esc(draft.name || 'New tournament')}</b><small>Carry on setting it up</small></button><button type="button" class="su-pill" data-a="bin">Delete</button></div></div>` : ''}
+          ${unsent.length ? `${label('Not published yet')}<div class="su-card">${unsent.map(d => `<div class="su-row"><button type="button" class="tn-open su-id" data-a="draft" data-v="${d.code}"><b>${esc(d.name || 'New tournament')}</b><small>${['Carry on setting it up', countdown(d)].filter(Boolean).join('. ')}</small></button><button type="button" class="su-pill" data-a="bin" data-v="${d.code}" aria-label="Remove ${esc(d.name || 'New tournament')}">Remove</button></div>`).join('')}</div>` : ''}
           ${on.length ? `${label('On now')}<div class="su-card">${on.map(r => {
             const t = r.live.t, n = currentRound(t)?.n ?? t.rounds.length;
             const live = Object.values(r.live.scores?.[n] ?? {}).some(c => c.thru > 0);
@@ -223,15 +268,144 @@ export function createTournaments(app) {
           ${older.length ? `${label('From before this version')}<div class="su-card">${older.map(r => `<button type="button" class="su-row" data-a="older" data-v="${esc(r.code)}"><span class="su-id"><b>${esc(r.name ?? r.code)}</b><small>Opens the way it used to</small></span>${chevron}</button>`).join('')}</div>` : ''}
           <button type="button" class="tn-link" data-a="rules">How tournaments work</button>`,
         on: {
-          new: () => { if (draft?.name) askDraft(); else startWizard(ctx); }, draft: () => startWizard(ctx, { resume: true }), join: () => join(),
-          bin: () => { clearDraft(); hub(); }, open: v => open(v), older: v => app.older.open(v), rules: () => openRules(TOURNEY_RULES),
+          new: () => { if (draft?.name) askDraft(); else startWizard(ctx); }, draft: v => carryDraft(v), join: () => join(),
+          bin: v => leave(drafts.find(d => d.code === v)), open: v => open(v), older: v => app.older.open(v), rules: () => openRules(TOURNEY_RULES),
         },
       });
     };
-    const askDraft = () => sheet({ title: `Finish setting up ${draft.name}?`, text: 'It is saved as far as you got.', buttons: [{ label: 'Carry on', main: true, run: () => startWizard(ctx, { resume: true }) }, { label: 'Start a different one', run: () => { clearDraft(); startWizard(ctx); } }, { label: 'Cancel', quiet: true }] });
+    const askDraft = () => sheet({ title: `Finish setting up ${draft.name}?`, text: 'It is saved as far as you got. If you start a different one, this one stays on your list.', buttons: [{ label: 'Carry on', main: true, run: () => startWizard(ctx, { resume: true }) }, { label: 'Start a different one', run: () => { clearDraft(); startWizard(ctx); } }, { label: 'Cancel', quiet: true }] });
     draw();
     const live = mine().filter(r => r.status !== 'finished').sort((a, b) => !!a.gone - !!b.gone).slice(0, 6);
     if (live.length) { await Promise.allSettled(live.map(r => refresh(r.code))); if (shown === 'hub' && isShown()) draw(); }
+    lookAgain(() => shown === 'hub' && isShown() && draw());
+  }
+
+  // ── History: everything set up or joined, and the removed ones ─
+  const STATUS = { draft: ['Draft', 'amber'], live: ['Live', 'lime'], open: ['Not started', ''], finished: ['Finished', ''], removed: ['Removed', 'grey'] };
+  const statusTag = rec => tag(...STATUS[statusOf(rec)]);
+  const dateText = at => (at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+  const whoRemoved = rec => (rec.deletedAt ? (isOrg(rec) ? 'Deleted for everyone' : 'Deleted by the organiser') : rec.gone ? 'Taken down' : '');
+  const formatOf = t => (isCup(t) ? 'Ryder Cup' : gameName(t.settings) || 'Game not chosen');
+  function past(older) {
+    let q = '';
+    const mine = () => [...[...all.values()].filter(r => r.live && (inIt(r) || r.watch || r.removedAt)), ...drafts];
+    const row = r => {
+      const t = r.draft ?? r.live.t, n = (r.draft ?? r.live).players.length, name = esc(r.name || t.name || 'New tournament'), left = [whoRemoved(r), countdown(r)].filter(Boolean).join('<br>');
+      const words = `<b>${name}</b><span class="th-line">${statusTag(r)}<small>${dateText(dayOf(r))}</small></span><small>${esc(formatOf(t))}, ${plural(t.rounds.length, 'round')}, ${plural(n, 'player')}</small>${left ? `<small class="th-left">${left}</small>` : ''}`;
+      return canRestore(r) ? `<div class="su-row"><button type="button" class="tn-open su-id" data-a="past" data-v="${r.code}">${words}</button><button type="button" class="su-pill" data-a="restore" data-v="${r.code}" aria-label="Restore ${name}">Restore</button></div>`
+        : `<button type="button" class="su-row" data-a="past" data-v="${r.code}"><span class="su-id">${words}</span>${chevron}</button>`;
+    };
+    const rows = () => {
+      const got = historyList(mine(), q), old = older.filter(r => String(r.name ?? r.code).toLowerCase().includes(q.trim().toLowerCase()));
+      return `${got.length ? `<div class="su-card">${got.map(row).join('')}</div>` : ''}${old.length ? `${label('From before this version')}<div class="su-card">${old.map(r => `<button type="button" class="su-row" data-a="older" data-v="${esc(r.code)}"><span class="su-id"><b>${esc(r.name ?? r.code)}</b><small>Opens the way it used to</small></span>${chevron}</button>`).join('')}</div>` : ''}${got.length + old.length ? '' : '<p class="su-lead">No tournament with that name.</p>'}`;
+    };
+    const draw = () => {
+      const n = mine().length + older.length, note = `Tournaments you remove will appear here for ${KEEP_REMOVED} days.`;
+      page({
+        key: 'past', title: 'Tournaments', meta: 'Every one you set up or joined', nav: true, back: () => app.goHome(), segs: tabSegs,
+        body: `${tabs()}${!n ? `<div class="empty-card"><b>Nothing here yet</b><p>${note}</p><p>Every tournament you set up or join is listed here too, with its result.</p></div>`
+          : `${n > 6 || q ? `<label class="su-field"><input type="search" id="th-q" placeholder="Search by name" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search tournaments" value="${esc(q)}"></label>` : ''}<div id="th-list">${rows()}</div>
+            ${mine().some(isHidden) ? '' : `<p class="su-lead su-gap">${note}</p>`}`}`,
+        on: { past: v => { const d = drafts.find(x => x.code === v); if (d) draftPage(d); else open(v); }, older: v => app.older.open(v), restore: (v, b) => restore(all.get(v) ?? drafts.find(d => d.code === v), b) },
+        wire: el => el.querySelector('#th-q')?.addEventListener('input', e => { q = e.target.value; el.querySelector('#th-list').innerHTML = rows(); }),
+      });
+    };
+    draw();
+    lookAgain(() => shown === 'past' && isShown() && document.activeElement?.id !== 'th-q' && draw(), true);
+  }
+  // Has the organiser deleted one of these, or brought one back? Each is asked about once every few minutes at most.
+  const looked = new Map();
+  async function lookAgain(then, every = false) {
+    const due = [...all.values()].filter(r => r.live && !r.gone && (every ? inIt(r) || r.watch || r.removedAt : r.deletedAt && !r.removedAt) && Date.now() - Math.max(looked.get(r.code) ?? 0, r.deletedAt ? 0 : r.seenAt) > 60e3).sort((a, b) => (looked.get(a.code) ?? 0) - (looked.get(b.code) ?? 0) || isHidden(b) - isHidden(a)).slice(0, 8);
+    if (!due.length || !navigator.onLine) return;
+    due.forEach(r => looked.set(r.code, Date.now()));
+    await Promise.allSettled(due.map(r => refresh(r.code)));
+    then();
+  }
+
+  const removeText = `You can restore it from Tournaments > History for ${KEEP_REMOVED} days.`;
+  // Off this phone's list. Nothing is lost: the record keeps everything and says when it was removed.
+  function leave(rec) {
+    const name = rec.name || 'this setup';
+    sheet({ title: `Remove ${name} from this device?`, text: removeText, buttons: [{ label: 'Remove', danger: true, run: async () => {
+      rec.removedAt = Date.now();
+      if (rec.draft) { if (readDraft()?.id === rec.draft.id) clearDraft(); await app.store.put(rec).catch(() => {}); } else await keep(rec);
+      app.changed(); await hub('now'); say('Removed. It is in History');
+    } }, { label: 'Cancel', quiet: true }] });
+  }
+  // For everyone, by an organiser
+  function wipe(rec) {
+    const n = rec.live.players.length;
+    sheet({ title: `Delete ${rec.name} for everyone?`, text: `${n > 1 ? `All ${n} players lose it` : 'Everyone loses it'}: the groups, the scores and the leaderboard. Players can’t bring it back. An organiser can restore it from Tournaments > History for ${KEEP_REMOVED} days, then it is gone for good.`, buttons: [{ label: 'Delete for everyone', danger: true, run: () => run(null, '', async () => {
+      let at;
+      try { at = (await api(`/${rec.code}`, 'DELETE', null, rec.secret)).deletedAt; } catch (e) { if (e.code === 'server_old') e.message = 'Deleting for everyone is not ready on the server yet. Try again later.'; throw e; }
+      if (pop?.code === rec.code) closePop();
+      rec.deletedAt = at; await keep(rec);
+      app.changed(); await hub('now'); say('Deleted for everyone');
+    }) }, { label: 'Cancel', quiet: true }] });
+  }
+  async function restore(rec, btn) {
+    if (!rec || !canRestore(rec)) return;
+    if (rec.draft) { delete rec.removedAt; rec.editedAt = Date.now(); await app.store.put(rec).catch(() => {}); }
+    else if (rec.deletedAt) {
+      const ok = await run(btn, 'Restoring…', async () => {
+        let live;
+        try { live = await api(`/${rec.code}/restore`, 'POST', {}, rec.secret); } catch (e) { if (e.code === 'not_found') e.message = 'It has been wiped, so it can’t be restored.'; throw e; }
+        take(rec, live); return true;
+      });
+      if (!ok) return;
+    } else {
+      if (btn) { btn.disabled = true; btn.textContent = 'Restoring…'; }
+      // The organiser may have deleted it since. With no signal it comes back as it was, and the next check settles it.
+      await Promise.race([refresh(rec.code).catch(() => {}), new Promise(r => setTimeout(r, 2500))]);
+      if (rec.deletedAt) { await hub('past'); say('The organiser has deleted this tournament'); return; }
+    }
+    if (!rec.draft) await wanted(rec);
+    app.changed(); await hub('now'); say('Tournament restored'); flush();
+  }
+  async function wanted(rec) { if (rec.removedAt) looked.delete(rec.code); delete rec.removedAt; rec.backAt = Date.now(); await keep(rec); }
+  function forgetNow(rec) {
+    sheet({ title: `Delete ${rec.name || 'this setup'} for good?`, text: 'It goes from History now, and you won’t be able to restore it.', buttons: [{ label: 'Delete for good', danger: true, run: async () => { await forget(rec); app.changed(); await hub('past'); say('Deleted for good'); } }, { label: 'Cancel', quiet: true }] });
+  }
+
+  function carryDraft(code) {
+    const rec = drafts.find(d => d.code === code);
+    if (!rec) { hub(); return; }
+    saveDraft(rec.draft); startWizard(ctx, { resume: true });
+  }
+  // What was set up: format, rounds, who is playing and in which group or team
+  function setupHtml(t, players) {
+    const name = firstNames(players), fact = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, line = (head, ids) => `<div class="su-row"><span class="su-id"><b>${head}</b><small>${esc(ids.map(name).join(', ')) || 'Nobody yet'}</small></span></div>`;
+    const r = t.rounds.find(x => x.groups?.length), groups = (r?.groups ?? []).filter(g => g.players.length);
+    return `<dl class="su-card su-gap tn-facts">${fact('Format', esc(formatOf(t)))}${t.rounds.map((x, i) => fact(`Round ${i + 1}`, `${isCup(t) ? `${cupGame(x.game).title}<br>` : ''}${esc(x.course?.name ?? 'Course to be picked')}${x.date ? `, ${dayText(x.date)}` : ''}`)).join('')}${fact('Players', players.length)}</dl>
+      ${isCup(t) ? `${label('Teams')}<div class="su-card">${['blue', 'red'].map(k => line(esc(t.cup.teams[k].name), t.cup.teams[k].players)).join('')}</div>`
+        : groups.length ? `${label(`Round ${t.rounds.indexOf(r) + 1} groups`)}<div class="su-card">${groups.map(g => line(`Group ${g.id.slice(1)}`, g.players)).join('')}</div>` : players.length ? `${label('Players')}<p class="su-lead">${esc(players.map(p => p.name).join(', '))}</p>` : ''}`;
+  }
+  const pastTop = rec => `<div class="th-line th-top">${statusTag(rec)}<small>${[whoRemoved(rec), countdown(rec)].filter(Boolean).join('. ')}</small></div>`;
+  function draftPage(rec) {
+    view = null;
+    const d = rec.draft, cupT = d.kind === 'cup', t = { settings: d.settings, cup: cupT ? d.cup : null, rounds: d.rounds.map((r, i) => (i || cupT ? r : { ...r, groups: d.groups ?? [] })) };
+    page({
+      key: rec.code, title: d.name || 'New tournament', meta: 'Setup, never published', nav: true, back: () => hub(),
+      body: `${pastTop(rec)}${setupHtml(t, d.players)}${rec.removedAt ? '<button type="button" class="tn-dark" data-a="restore">Restore</button><button type="button" class="tn-link" data-a="forget">Delete now</button>'
+        : '<button type="button" class="tn-dark" data-a="carry">Carry on setting it up</button><button type="button" class="tn-link" data-a="leave">Remove from this device</button>'}`,
+      on: { restore: (_, b) => restore(rec, b), forget: () => forgetNow(rec), carry: () => carryDraft(rec.code), leave: () => leave(rec) },
+    });
+  }
+  // A tournament that was removed or deleted. Players see nothing of one the organiser deleted.
+  function pastPage(rec) {
+    view = { code: rec.code, draw: () => home(all.get(rec.code) ?? rec) };
+    const { t, players } = rec.live, can = canRestore(rec), cupT = isCup(t), begun = t.rounds.some(r => roundStarted(rec.live, r)), s = can && begun && !cupT ? standings(rec.live) : null;
+    page({
+      key: `past-${rec.code}`, title: rec.name, meta: t.status === 'finished' ? 'Finished' : begun ? `Round ${currentRound(t)?.n ?? t.rounds.length} of ${t.rounds.length}` : 'Not started', nav: true, back: () => hub(),
+      body: `${pastTop(rec)}${!can ? '<div class="empty-card"><b>The organiser deleted this tournament</b><p>Only the organiser can bring it back. Any rounds you scored on this phone are still in your History.</p></div>'
+        : `<button type="button" class="tn-dark tn-first" data-a="restore">${rec.deletedAt ? 'Restore for everyone' : 'Restore'}</button>${rec.deletedAt ? '<p class="su-lead su-gap">It comes back for every player, with the same code.</p>' : ''}
+          ${cupT && begun ? cup.top(rec) : ''}${s ? `${label(t.status === 'finished' ? 'Final leaderboard' : 'Leaderboard so far')}${s.rows.map(r => rowHtml(rec, s, r, { sub: esc(r.sub ?? '') })).join('')}` : ''}
+          ${begun ? `<button type="button" class="su-second tn-wide" data-a="board">${cupT ? 'See every match' : 'Hole by hole'}</button>` : ''}
+          ${setupHtml(t, players)}`}
+        <button type="button" class="tn-link" data-a="forget">Delete now</button>`,
+      on: { restore: (_, b) => restore(rec, b), forget: () => forgetNow(rec), board: () => board(rec, { from: null }), who: v => player(rec, v, () => pastPage(rec)) },
+    });
   }
   const isShown = () => $('screen-tourn').classList.contains('active') && !$('setup-sheet').classList.contains('open');
   const winners = rec => { if (isCup(rec.live.t)) return cup.winner(rec); const top = standings(rec.live).rows.filter(r => r.pos === 1); return top.length ? list(top.map(r => (top.length > 1 ? rowName(rec.live.players)(r) : r.name))) : ''; };
@@ -265,6 +439,7 @@ export function createTournaments(app) {
     busyPage('Join a tournament', () => join(code));
     try {
       const rec = await refresh(code);
+      if (rec.removedAt) { await wanted(rec); app.changed(); say('Tournament restored'); }
       if (rec.me && rec.live.players.some(p => p.id === rec.me)) { open(code); return; }
       check(rec);
     } catch (e) {
@@ -279,7 +454,7 @@ export function createTournaments(app) {
     if (captain) {
       try {
         const { team } = await api(`/${code}/captain`, 'POST', { key: captain }), rec = (await get(code)) ?? blank(code);
-        rec.cap = { team, key: captain }; all.set(code, rec);
+        rec.cap = { team, key: captain }; delete rec.removedAt; all.set(code, rec);
         await refresh(code);
         say(`You are captain of ${rec.live.t.cup.teams[team].name}`);
         // A playing captain is matched to their own name; the rest just see the tournament
@@ -292,7 +467,7 @@ export function createTournaments(app) {
       try {
         await api(`/${code}/organiser`, 'GET', null, secret);
         const rec = (await get(code)) ?? blank(code);
-        rec.secret = secret; all.set(code, rec);
+        rec.secret = secret; delete rec.removedAt; all.set(code, rec);
         await refresh(code);
         if (!rec.me) { say('You are now an organiser'); check(rec); return; }
         open(code); return;
@@ -366,7 +541,7 @@ export function createTournaments(app) {
       return;
     }
     // Joined, but the server lost track of it: joining again is harmless
-    if (rec.me && rec.status !== 'finished' && !rec.live.joined.includes(rec.me)) { const p = rec.live.players.find(x => x.id === rec.me); const u = p ?? app.me(); if (u) api(`/${code}/join`, 'POST', { id: rec.me, name: u.name, hcp: u.adj ?? u.hcp }).catch(() => {}); }
+    if (rec.me && !isHidden(rec) && rec.status !== 'finished' && !rec.live.joined.includes(rec.me)) { const p = rec.live.players.find(x => x.id === rec.me); const u = p ?? app.me(); if (u) api(`/${code}/join`, 'POST', { id: rec.me, name: u.name, hcp: u.adj ?? u.hcp }).catch(() => {}); }
     if (!view) home(rec); else if (view.code === code && isShown()) view.draw();
     flush();
   }
@@ -379,11 +554,12 @@ export function createTournaments(app) {
       key: `down-${rec.code}`, title: rec.name, back: hub, nav: true,
       body: `<div class="empty-card"><b>${DOWN}</b><p>Nobody can join it or send scores any more. Any rounds you scored on this phone are still in History.</p></div>
         ${scored ? '<button type="button" class="su-second tn-wide" data-a="board">Last leaderboard seen</button>' : ''}
-        <button type="button" class="tn-link" data-a="leave">Remove from this phone</button>`,
+        <button type="button" class="tn-link" data-a="leave">Remove from this device</button>`,
       on: { board: () => board(rec), leave: () => leave(rec) },
     });
   }
   function home(rec) {
+    if (isHidden(rec)) { pastPage(rec); return; }
     if (rec.gone) { downPage(rec); return; }
     if (isCup(rec.live.t)) { cup.home(rec); return; }
     view = { code: rec.code, draw: () => home(all.get(rec.code)) };
@@ -416,7 +592,7 @@ export function createTournaments(app) {
         ${t.desc ? `<p class="su-lead su-gap">${esc(t.desc)}</p>` : ''}
         <div class="su-two"><button type="button" class="su-pill" data-a="share">Share code</button>${org ? '<button type="button" class="su-pill" data-a="controls">Organiser controls</button>' : '<button type="button" class="su-pill" data-a="rules">Rules</button>'}</div>
         ${!rec.me ? '<button type="button" class="tn-link" data-a="joinNow">Join as a player</button>' : ''}
-        <button type="button" class="tn-link" data-a="leave">Remove from this phone</button>`,
+        <button type="button" class="tn-link" data-a="leave">Remove from this device</button>`,
       on: {
         course: () => editRounds(rec), setGroups: () => nextGroups(rec), carry: () => carryOn(rec, r.n), fix: () => fix(rec, r.n), approve: () => closePage(rec),
         start: v => startPage(rec, v), board: () => board(rec), between: () => between(rec, last.n), share: () => published(rec.code), controls: () => controls(rec),
@@ -432,9 +608,6 @@ export function createTournaments(app) {
     });
   }
   const settingsText = s => settingsLine({ ...s, holes: '', game: gameById(s.game) });
-  function leave(rec) {
-    sheet({ title: `Remove ${rec.name}?`, text: rec.gone ? 'It has been taken down, so you can’t get it back with the code.' : `It goes from this phone only. ${isOrg(rec) ? 'You are an organiser: without another organiser, nobody will be able to close rounds.' : 'You can join again with the code.'}`, buttons: [{ label: 'Remove from this phone', danger: true, run: async () => { all.delete(rec.code); await app.store.delete(rec.code).catch(() => {}); hub(); } }, { label: 'Keep it', main: true }] });
-  }
   async function fix(rec, n) { if (!await app.openRound(rec.rounds[n].roundId, { fix: true })) gone(rec, n); }
   async function carryOn(rec, n) { if (!await app.openRound(rec.rounds[n].roundId)) gone(rec, n); }
   // The round was deleted from this phone. Starting again picks up the scores already sent.
@@ -566,6 +739,8 @@ export function createTournaments(app) {
   // SENDING SCORES
   // ================================================================
   const outbox = () => read(OUTBOX, {});
+  // Scores that can still be sent. Those of a deleted tournament wait on the phone without holding anything up.
+  const unsent = () => Object.values(outbox()).filter(o => !all.get(o.code)?.deletedAt).length;
   const pendingFor = (code, n) => Object.values(outbox()).find(o => o.code === code && o.round === n) ?? null;
   let sending = null, retry = null;
 
@@ -598,6 +773,7 @@ export function createTournaments(app) {
     for (const key of Object.keys(outbox())) {
       const o = outbox()[key], rec = await get(o.code);
       if (!rec) { const b = outbox(); delete b[key]; write(OUTBOX, b); continue; }
+      if (rec.deletedAt) continue;   // kept, in case the organiser brings it back
       const name = rec.live?.players.find(p => p.id === rec.me)?.name ?? app.me()?.name ?? '';
       try {
         await api(`/${o.code}/card/${o.round}/${o.group}`, 'PUT', { scorer: phoneId(), name, card: { ...o.card, state: o.state } });
@@ -606,6 +782,7 @@ export function createTournaments(app) {
         if (b[key]?.no === o.no) { delete b[key]; write(OUTBOX, b); }
         went = o.code;
       } catch (e) {
+        if (e.code === 'deleted' && await markDeleted(rec, e.data.at)) continue;
         if (['taken', 'closed', 'no_group', 'not_found'].includes(e.code)) {
           // Trying again won't help. The scores stay on this phone.
           const b = outbox(); delete b[key]; write(OUTBOX, b);
@@ -616,7 +793,7 @@ export function createTournaments(app) {
       }
     }
     if (went) { try { await refresh(went); } catch {} if (view?.code === went && isShown()) view.draw(); }
-    if (Object.keys(outbox()).length) retry = setTimeout(flush, 1500);
+    if (unsent()) retry = setTimeout(flush, 1500);
   }
   window.addEventListener('online', () => flush());
   document.addEventListener('visibilitychange', () => {
@@ -636,6 +813,7 @@ export function createTournaments(app) {
   // The state of play for the scoring screen: { title, sub, sent, bad, place(i) }
   function forRound(gs) {
     const T = gs?.tourn, rec = T && all.get(T.code);
+    if (rec?.deletedAt) return { title: 'Tournament deleted', sub: 'The organiser deleted it', sent: 'Scores stay on this phone', bad: true, place: () => '' };
     if (rec?.live && isCup(rec.live.t)) {
       const mine = rec.rounds[T.round] ?? {}, box = pendingFor(T.code, T.round);
       return { ...cup.forRound(rec, T), sent: mine.lost ? mine.err : sending ? 'Sending…' : box ? 'No signal. Not sent yet' : gs.log?.length ? 'Scores sent' : '', bad: !!mine.lost, wait: !!box && !sending, place: () => '' };
@@ -738,7 +916,7 @@ export function createTournaments(app) {
   // Called whenever there is something new about a tournament. Shows, updates or clears the pop-up and the Home card.
   let again = null;
   function notice(rec) {
-    if (!rec?.live || !inIt(rec)) return;
+    if (!rec?.live || !inIt(rec) || isHidden(rec)) return;
     if (app.homeOn()) paintHome();
     if (pop) {
       if (pop.code !== rec.code) return;
@@ -774,11 +952,12 @@ export function createTournaments(app) {
   async function tell({ code, round }) {
     hold = 0;
     const rec = await get(code);
+    if (rec && isHidden(rec)) { if (rec.rounds[round]) delete rec.rounds[round].tell; await keep(rec); return; }
     if (rec?.live && rec.rounds[round]?.tell) { const kind = kindOf(rec, round); if (kind) showPop(rec, round, kind); else { delete rec.rounds[round].tell; keep(rec); say('Scores sent'); } }
   }
 
   // ── Home: what each tournament is waiting for ──────────────────
-  const following = () => [...all.values()].filter(r => r.live && inIt(r)).sort((a, b) => (b.live.t.createdAt ?? b.seenAt) - (a.live.t.createdAt ?? a.seenAt));
+  const following = () => [...all.values()].filter(r => r.live && inIt(r) && !isHidden(r)).sort((a, b) => (b.live.t.createdAt ?? b.seenAt) - (a.live.t.createdAt ?? a.seenAt));
   function homeItem(rec) {
     const { t } = rec.live, r = currentRound(t), org = isOrg(rec);
     if (rec.gone) return null;
@@ -821,6 +1000,7 @@ export function createTournaments(app) {
     paintHome();
     const ask = following().filter(r => r.status !== 'finished' && !r.gone && (r.follow || homeItem(r)) && Date.now() - r.seenAt > 5000).slice(0, 5);
     await Promise.allSettled(ask.map(r => refresh(r.code).catch(() => {}).then(() => notice(all.get(r.code)))));
+    lookAgain(() => app.homeOn() && paintHome());
     if (app.homeOn()) paintHome();
   }
   // An organiser whose own card is in is told about the last group wherever they are in the app
@@ -836,7 +1016,7 @@ export function createTournaments(app) {
     waitingFor().filter(r => Date.now() - r.seenAt > 15000).forEach(r => refresh(r.code).catch(() => {}));
   }, 20000);
   document.addEventListener('visibilitychange', () => {
-    if (hiddenNow()) { sawOut.clear(); putOff.clear(); cup.clearLater(); return; }
+    if (hiddenNow()) { shelve(); sawOut.clear(); putOff.clear(); cup.clearLater(); return; }
     if (app.homeOn()) atHome(); else waitingFor().forEach(r => refresh(r.code).catch(() => {}));
   });
 
@@ -993,9 +1173,9 @@ export function createTournaments(app) {
         ${tie ? `<p class="su-lead">${esc(first(tie[0]))} and ${esc(first(tie[1]))} tied. ${esc(first(tie[0]))} ${s.low ? 'scored fewer' : 'scored more'} in ${tie[0].why}, so ${esc(first(tie[0]))} wins on countback.</p>` : ''}
         ${prizeList(rec).length ? `${label('Prizes')}${prizeCard(rec)}` : ''}
         ${scored ? '<button type="button" class="su-second tn-wide" data-a="board">See all players and rounds</button>' : ''}
-        <button type="button" class="tn-link" data-a="leave">Remove from this phone</button>`,
+        <button type="button" class="tn-link" data-a="leave">Remove from this device</button>${isOrg(rec) ? '<button type="button" class="tn-red" data-a="wipe">Delete for everyone</button>' : ''}`,
       foot: scored ? footer('Share result', { note: 'Saved in History for every player who joined' }) : '',
-      on: { next: () => shareStandings(rec), board: () => board(rec, { from: null }), who: v => player(rec, v, () => finalPage(rec)), leave: () => leave(rec) },
+      on: { next: () => shareStandings(rec), board: () => board(rec, { from: null }), who: v => player(rec, v, () => finalPage(rec)), leave: () => leave(rec), wipe: () => wipe(rec) },
     });
   }
 
@@ -1040,9 +1220,10 @@ export function createTournaments(app) {
         ${label('Tournament')}
         <div class="su-card">${menuRow('details', 'Edit details and options', 'Name, dates, ties, prizes')}${menuRow('rounds', 'Courses and rounds', 'Rounds that have not started')}
           ${menuRow('code', 'Code and invite link', rec.code)}${menuRow('second', 'Second organiser', 'Send them a private link')}</div>
-        <button type="button" class="tn-red" data-a="finish">Finish tournament early</button>`,
+        <button type="button" class="tn-red" data-a="finish">Finish tournament early</button>
+        <button type="button" class="tn-red" data-a="wipe">Delete for everyone</button>`,
       on: {
-        close: () => closePage(rec), late: () => late(rec), groups: () => (groups.length ? moveGroups(rec) : nextGroups(rec)), details: () => editDetails(rec), out: () => takeOut(rec), rounds: () => editRounds(rec), code: () => published(rec.code), second: () => secondOrganiser(rec), finish: () => finishEarly(rec),
+        close: () => closePage(rec), late: () => late(rec), groups: () => (groups.length ? moveGroups(rec) : nextGroups(rec)), details: () => editDetails(rec), out: () => takeOut(rec), rounds: () => editRounds(rec), code: () => published(rec.code), second: () => secondOrganiser(rec), finish: () => finishEarly(rec), wipe: () => wipe(rec),
         hcps: () => { if (begun) say(`Wait until round ${r.n} is closed`); else handicaps(rec); },
       },
     });
@@ -1279,7 +1460,7 @@ export function createTournaments(app) {
   ctx.pickCourse = done => plainPick((course, cancelled) => (cancelled ? startWizard(ctx, { resume: true }) : done(course)));
 
   const cup = createCup({
-    app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, take, refresh, isOrg, all, sha256, seenText, linkFor, roundStarted, allIn, leave, check, fix, carryOn, startPage, closePage, published, downPage, secondOrganiser, handicaps, finishEarly, finalPage,
+    app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, take, refresh, isOrg, all, sha256, seenText, linkFor, roundStarted, allIn, leave, wipe, pastPage, check, fix, carryOn, startPage, closePage, published, downPage, secondOrganiser, handicaps, finishEarly, finalPage,
     pickCourse: (...a) => pickCourse(...a), repaintHome: () => { if (app.homeOn()) paintHome(); }, shownKey: () => (isShown() ? shown : null),
     show: (rec, draw) => { view = { code: rec.code, draw }; }, viewing: draw => view?.draw === draw && isShown(),
   });
@@ -1296,21 +1477,23 @@ export function createTournaments(app) {
     waitingFor().forEach(r => refresh(r.code).catch(() => {}));
     return false;
   }
-  const finished = async () => { await loadAll(); return [...all.values()].filter(r => r.live && r.status === 'finished' && inIt(r)).map(r => ({ code: r.code, name: r.name, meta: `${gameName(r.live.t.settings)}, ${plural(r.live.t.rounds.length, 'round')}`, won: winners(r), at: Math.max(0, ...r.live.t.rounds.map(x => x.closedAt ?? 0)), mine: isCup(r.live.t) ? '' : (() => { const s = standings(r.live), m = s.rows.find(x => x.ids.includes(r.me)); return m?.pos ? ORD(m.pos) : ''; })() })); };
+  const finished = async () => { await loadAll(); return [...all.values()].filter(r => r.live && r.status === 'finished' && inIt(r) && !isHidden(r)).map(r => ({ code: r.code, name: r.name, meta: `${gameName(r.live.t.settings)}, ${plural(r.live.t.rounds.length, 'round')}`, won: winners(r), at: Math.max(0, ...r.live.t.rounds.map(x => x.closedAt ?? 0)), mine: isCup(r.live.t) ? '' : (() => { const s = standings(r.live), m = s.rows.find(x => x.ids.includes(r.me)); return m?.pos ? ORD(m.pos) : ''; })() })); };
 
   // ── Leaving for an update, and coming back ──────────────────────
   // Where we are, if back() can open it again. null on pages holding changes that are not saved yet.
   function place() {
     if (!isShown() || !shown) return null;
     if (/^(new[\d.]+|cup\d)$/.test(shown)) { ctx.keepDraft?.(); return readDraft() ? { at: 'draft' } : null; }
-    if (shown === 'hub') return { at: 'hub' };
-    const code = view?.code, [kind, of, tab] = shown.split('-');
+    if (shown === 'hub' || shown === 'past') return { at: 'hub', tab };
+    if (shown.startsWith('draft-')) return { at: 'setup', code: shown };
+    const code = view?.code, [kind, of, sub] = shown.split('-');
     if (!code || of !== code) return null;
-    if (['home', 'final', 'down'].includes(kind)) return { at: 'open', code };
-    return ['board', 'sky'].includes(kind) ? { at: 'board', code, tab: kind === 'board' ? tab : undefined, round: backTo === 'round' } : null;
+    if (['home', 'final', 'down', 'past'].includes(kind)) return { at: 'open', code };
+    return ['board', 'sky'].includes(kind) ? { at: 'board', code, tab: kind === 'board' ? sub : undefined, round: backTo === 'round' } : null;
   }
   async function back(p) {
-    if (p.at === 'hub') { await hub(); return true; }
+    if (p.at === 'hub') { await hub(p.tab ?? 'now'); return true; }
+    if (p.at === 'setup') { await loadAll(); const d = drafts.find(x => x.code === p.code); if (!d) return false; tab = 'past'; draftPage(d); return true; }
     if (p.at === 'draft') { startWizard(ctx, { resume: true }); return true; }
     const rec = await get(p.code);
     if (!rec?.live) return false;
@@ -1319,7 +1502,7 @@ export function createTournaments(app) {
   }
 
   return {
-    place, back, hub, open, join, arrive, exists, start, unsent: () => Object.keys(outbox()).length, flush, saved, send, tell, atHome, dropped, forRound, finishing, finished, get,
+    place, back, hub: () => hub('now'), open, join, arrive, exists, start, unsent, flush, saved, send, tell, atHome, dropped, forRound, finishing, finished, get,
     boardFor: async code => { const rec = await get(code); if (rec?.live) board(rec, { from: 'round' }); },
     onPaint: fn => { painter = fn; }, watch: code => refresh(code).then(paint).catch(() => {}),
   };
