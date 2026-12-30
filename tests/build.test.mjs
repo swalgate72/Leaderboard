@@ -18,5 +18,16 @@ for (const f of files) for (const [, path] of read(f).matchAll(/^(?!\s*\/\/).*fr
   const u = new URL(path, new URL(f, 'http://x/')), url = u.pathname + u.search;
   assert.ok(essential.includes(url), `${f} imports ${url}, which sw2.js does not download`);
 }
-for (const [url] of read('admin-courses.html').matchAll(/\/js\/tee-pill\.js\?v=\w+/g)) assert.ok(essential.includes(url), `Course Admin loads ${url}: give admin-courses.html the new build tag too`);
+
+// The admin app updates the same way, with its own worker, cache and files
+const admin = read('admin-app.js'), adminSw = read('admin-sw.js');
+assert.ok(admin.includes(`const ADMIN_BUILD = '${build}'`), 'admin-app.js says the same build');
+assert.ok(adminSw.includes(`const BUILD = '${build}'`), 'admin-sw.js says the same build');
+const adminList = adminSw.slice(adminSw.indexOf('ESSENTIAL_URLS = ['), adminSw.indexOf('OPTIONAL_URLS = [')).match(/'\/[^']*'/g).map(s => s.slice(1, -1)), listed = new Set(adminList);
+for (const url of [...adminList, ...adminSw.match(/OPTIONAL_URLS = \[(.*)\]/)[1].match(/\/[^']+/g)]) assert.ok(existsSync(new URL('.' + url.split('?')[0], root)), `${url} exists`);
+for (const [, url] of read('admin-courses.html').matchAll(/(?:src|href)="(\/[^"]+\.(?:js|css)\?[^"]*)"/g)) assert.ok(listed.has(url), `Course Admin loads ${url}, which admin-sw.js does not download`);
+// Everything it reaches, through every import
+const seen = new Set(), follow = f => { if (seen.has(f)) return; seen.add(f); for (const [, path] of read(f).matchAll(/^(?!\s*\/\/).*from '(\.[^']+)'/gm)) { const u = new URL(path, new URL(f, 'http://x/')); assert.ok(listed.has(u.pathname + u.search), `${f} imports ${u.pathname + u.search}, which admin-sw.js does not download`); follow(u.pathname.slice(1)); } };
+follow('admin-app.js');
+assert.ok(!essential.some(u => u.startsWith('/admin')) && /startsWith\('admin-/.test(sw), 'the player app leaves the admin app alone');
 console.log('build tags ok', build);

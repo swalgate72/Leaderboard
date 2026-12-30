@@ -5,6 +5,10 @@
       "destination": "https://leaderboardsync.sw-77d.workers.dev/admin-api/:path*"
     },
     {
+      "source": "/admin",
+      "destination": "/admin-courses.html"
+    },
+    {
       "source": "/live",
       "destination": "/live.html"
     },
@@ -43,7 +47,7 @@
       ]
     },
     {
-      "source": "/(admin-courses.html|admin-codes.html)",
+      "source": "/(admin|admin-courses.html|admin-codes.html|admin-sw.js)",
       "headers": [
         {
           "key": "X-Robots-Tag",
@@ -62,8 +66,8 @@
   ],
   "redirects": [
     {
-      "source": "/(admin|Admin)",
-      "destination": "/admin-courses.html",
+      "source": "/Admin",
+      "destination": "/admin",
       "permanent": false
     },
     {

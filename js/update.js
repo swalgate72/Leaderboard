@@ -13,7 +13,6 @@
 // files are fetched again first. After that a Refresh bar is shown. Profiles and rounds are never touched.
 // ================================================================
 
-const TRIES = 'lb-update-tries';
 const HOUR = 3600000, RETRY = 120000, SHOWN_FOR = 1200;
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -62,8 +61,15 @@ const valueOf = el => (['checkbox', 'radio'].includes(el.type) ? String(el.check
  * app.barHere()  true on pages where the Refresh bar hides nothing that matters
  * app.kept(el)   true for a field that is put back after a reload
  * app.leave()    save everything needed to come back; resolves false if that failed
+ * The admin app (admin-app.js) is a second app on the same site, so it also gives its own words, tries, page, script and registration.
  */
-export function createUpdater(app) {
+const PLAYER_APP = {
+  triesKey: 'lb-update-tries', page: '/index.html', script: '/js/app.js',
+  registration: () => navigator.serviceWorker?.getRegistration(),
+  words: { title: 'Updating app', text: 'Your scores are safe. This takes a moment.', failed: 'The app couldn’t finish updating. Your scores are safe.' },
+};
+export function createUpdater(given) {
+  const app = { ...PLAYER_APP, ...given }, TRIES = app.triesKey;
   let target = null;      // the newer build, once one is known
   let ready = false;      // it is fully on this phone
   let bad = 0;            // downloads the server refused (files missing), not lost signal
@@ -72,7 +78,7 @@ export function createUpdater(app) {
 
   const tries = () => { try { const t = JSON.parse(localStorage.getItem(TRIES)); return t?.build === target ? t.n : 0; } catch { return 0; } };
   const setTries = n => { try { n ? localStorage.setItem(TRIES, JSON.stringify({ build: target, n })) : localStorage.removeItem(TRIES); } catch {} };
-  const registration = async () => { try { return await navigator.serviceWorker?.getRegistration(); } catch { return null; } };
+  const registration = async () => { try { return await app.registration(); } catch { return null; } };
 
   // ── Watching for unsaved typing ──────────────────────────────────
   document.addEventListener('focusin', e => { if ('value' in e.target && !was.has(e.target)) was.set(e.target, valueOf(e.target)); }, true);
@@ -136,9 +142,9 @@ export function createUpdater(app) {
   // No service worker here (some private windows): the reload itself fetches the new build
   async function downloadPlain() {
     try {
-      const page = await get('/index.html');
-      if (!page.ok || !page.text.includes(`app.js?v=${target}`)) return 'later';
-      return (await get(`/js/app.js?v=${target}`, 60000)).ok ? 'ready' : 'broken';
+      const page = await get(app.page);
+      if (!page.ok || !page.text.includes(`${app.script}?v=${target}`)) return 'later';
+      return (await get(`${app.script}?v=${target}`, 60000)).ok ? 'ready' : 'broken';
     } catch { return 'later'; }
   }
 
@@ -177,8 +183,8 @@ export function createUpdater(app) {
   function showCover() {
     const el = document.createElement('div');
     el.className = 'up-cover'; el.tabIndex = -1;
-    el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Updating app');
-    el.innerHTML = '<div class="up-box"><i class="up-spin" aria-hidden="true"></i><b>Updating app…</b><span>Your scores are safe. This takes a moment.</span></div>';
+    el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', app.words.title);
+    el.innerHTML = `<div class="up-box"><i class="up-spin" aria-hidden="true"></i><b>${app.words.title}…</b><span>${app.words.text}</span></div>`;
     ['keydown', 'click', 'touchmove'].forEach(ev => el.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); }, { passive: false }));
     document.body.appendChild(el);
     el.focus({ preventScroll: true });
@@ -190,7 +196,7 @@ export function createUpdater(app) {
     let el = document.getElementById('update-bar');
     if (!on) { if (el && !el.dataset.busy) el.remove(); return; }
     if (el) return;
-    el = Object.assign(document.createElement('div'), { id: 'update-bar', className: 'up-bar', innerHTML: '<span>The app couldn’t finish updating. Your scores are safe.</span><button type="button">Refresh</button>' });
+    el = Object.assign(document.createElement('div'), { id: 'update-bar', className: 'up-bar', innerHTML: `<span>${app.words.failed}</span><button type="button">Refresh</button>` });
     el.setAttribute('role', 'status');
     const btn = el.querySelector('button');
     btn.addEventListener('click', async () => {
