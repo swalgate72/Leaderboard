@@ -5,12 +5,13 @@
 //
 // A Ryder Cup is a tournament with t.cup = { teams: { blue, red }, out: [ids withdrawn] }, where a team is
 // { name, short, players: [ids], captain: { id, name } | null, turn }. Each round has its own game.
+// With cup.min, captains recruit their own teams, and a phone only knows the players it may see (js/captain.js).
 // A match is a group whose players are Blue's first, then Red's. Blue is always on the left.
 // cloudflare-worker.js has the same sums for need() and the reveal.
 // ================================================================
 
-import { gameById } from './formats.js?v=20261230a';
-import { matchRun, currentRound, roundClosed, holesOf } from './standings.js?v=20261230a';
+import { gameById } from './formats.js?v=20261230b';
+import { matchRun, currentRound, roundClosed, holesOf } from './standings.js?v=20261230b';
 
 export const TEAMS = ['blue', 'red'];
 export const other = team => (team === 'blue' ? 'red' : 'blue');
@@ -36,10 +37,11 @@ export function cupSettings(t, r) {
 // ── Teams and matches ────────────────────────────────────────────
 export const teamIds = (t, team) => t.cup.teams[team].players.filter(id => !(t.cup.out ?? []).includes(id));
 export const teamOf = (t, id) => TEAMS.find(k => t.cup.teams[k].players.includes(id)) ?? null;
-// Worked out from the smaller team. A round with its matches made keeps them.
+// Set by the organiser's minimum team size, t.cup.min, however many are recruited. In older Ryder Cups it is worked
+// out from the smaller team. A round with its matches made keeps them.
 export function matchCount(t, r) {
   if (r.groups?.length) return r.groups.length;
-  return roundClosed(r) ? 0 : Math.floor(Math.min(...TEAMS.map(k => teamIds(t, k).length)) / cupGame(r.game).size);
+  return roundClosed(r) ? 0 : Math.floor((t.cup.min || Math.min(...TEAMS.map(k => teamIds(t, k).length))) / cupGame(r.game).size);
 }
 export const need = (t, r) => matchCount(t, r) * cupGame(r.game).size;
 export const sitting = (t, r, team) => teamIds(t, team).length - need(t, r);
