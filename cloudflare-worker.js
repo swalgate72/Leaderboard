@@ -2124,14 +2124,12 @@ async function handleDual(request, env, code, t, r, g, method, what) {
 //   t2_changes   one row for each change to a tournament, so a phone can ask what is new since the last one it saw
 // A tournament from before then is read from KV until each part of it is next saved. <CODE>:#all says D1 has every part.
 //
-// The app asks GET /t/<CODE>/live?rev=N&once=1 every 2 seconds while a live page is on screen, and is answered in JSON:
-// { rev } when nothing is new, or the news below. Phones still on build 20261230g to i use the open connection instead.
-// It uses far fewer requests, so it stays for if many people watch at once.
-//
 // GET /t/<CODE>/live?rev=N keeps the connection open (server-sent events) and looks for news once a second:
 //   hello   the connection works            tick   still here, every few seconds
 //   news    { rev, cards: { [round]: { [group]: card } } } when only scores changed, or { rev, all: 1 } = fetch the tournament
 //   again   open a new connection. One request may only use the database so many times.
+// With &once=1 it answers straight away in JSON: { rev } or the same news. The app asks that every 2 seconds, only while
+// the open connection is not getting through.
 // News never says who did what or holds anything private: a Ryder Cup phone fetches with its own keys.
 const LIVE_TABLES = [
   `CREATE TABLE IF NOT EXISTS t2_now (k TEXT PRIMARY KEY, v TEXT, at INTEGER NOT NULL)`,

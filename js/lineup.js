@@ -8,8 +8,8 @@
 // The top half is plain rules, tested in tests/lineup.test.mjs. createLineup() is the page part.
 // ================================================================
 
-import { mixed } from './pairs.js?v=20261230j';
-import { teeGroupAt } from './cup.js?v=20261230j';
+import { mixed } from './pairs.js?v=20261230k';
+import { teeGroupAt } from './cup.js?v=20261230k';
 
 const matchOf = (at, size) => Math.floor(at / size);
 export const membersOf = (slots, size, m) => slots.slice(m * size, m * size + size);
