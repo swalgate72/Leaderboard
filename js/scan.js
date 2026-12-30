@@ -7,8 +7,8 @@
 // fetched the first time the scanner opens. sw2.js keeps a copy for offline use.
 // ================================================================
 
-import { inviteFromLocation, normaliseInviteCode } from './cloud.js?v=20261230b';
-import { tournamentFromLocation } from './tournament.js?v=20261230b';
+import { inviteFromLocation, normaliseInviteCode } from './cloud.js?v=20261230c';
+import { tournamentFromLocation } from './tournament.js?v=20261230c';
 
 const OUR_SITES = ['https://ldrbd.app', 'https://www.ldrbd.app'];
 const JSQR = '/jsQR.min.js?v=1.4.0';

@@ -300,6 +300,9 @@ export const RULES = {
 };
 
 // Not a game: the page behind "How tournaments work"
+/** The dual-scorer check (js/dual.js) in words, for every page that offers it. */
+export const DUAL_TITLE = 'Dual-scorer check', DUAL_TEXT = 'Two people score each match or group on their own phones. A hole locks when both have the same scores, and if only one of them scores, play carries on.';
+
 export const TOURNAMENT_RULES = {
   lead: 'Several groups, one leaderboard.',
   chips: ['One or more rounds', 'Each phone scores one group', 'Live leaderboard'],
@@ -308,6 +311,6 @@ export const TOURNAMENT_RULES = {
   scoring: ['Scores from every round are added together.', 'Stroke Play is shown as net score to par, so groups on different holes can be compared.', 'If a round is closed early, missing holes score no points. In Stroke Play they score a net double bogey.', 'Countback: the best last round wins, then its last 9, 6, 3 and 1 holes. The organiser can choose to share the place instead.'],
   handicaps: 'The organiser sets the allowance for everyone. Handicaps can stay the same, be changed by hand between rounds, or move automatically by a third of the gap between a player’s points and the average.',
   example: 'Alex and Iwan both finish on 73 points. Alex scored 37 in the last round and Iwan 35, so Alex wins on countback.',
-  choices: ['Format, allowance and groups of two, three or four', 'Same course or different courses', 'Longest drive and nearest the pin holes', 'Second organiser'],
+  choices: ['Format, allowance and groups of two, three or four', 'Same course or different courses', 'Longest drive and nearest the pin holes', 'Dual-scorer check: two scorers in each group, and a hole locks when they agree', 'Second organiser'],
   note: 'A player does not need the app to take part. Whoever scores for the group can enter their scores.',
 };

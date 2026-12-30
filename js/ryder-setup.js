@@ -4,23 +4,23 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES } from './formats.js?v=20261230b';
-import { openRules } from './setup.js?v=20261230b';
-import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20261230b';
-import { holesOf } from './standings.js?v=20261230b';
-import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261230b';
-import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20261230b';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20261230c';
+import { openRules } from './setup.js?v=20261230c';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20261230c';
+import { holesOf } from './standings.js?v=20261230c';
+import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261230c';
+import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20261230c';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
   lead: 'Two teams, one point for every match.',
   chips: ['Two teams', 'Match Play', 'Captains pick'],
   aim: 'Win more points than the other team. Every match is worth 1 point, and a halved match gives each side ½.',
-  how: ['Each player is in Blue or Red. Each team has a captain, who can play or not.', 'Captains recruit their own players. The organiser sets the fewest a team can have, and a team can have more.', 'Before each round, both captains choose their pairings in order of play without seeing the other team’s.', 'When both are in, everyone sees the matches at the same moment.', 'Each match is scored on one phone, hole by hole.'],
+  how: ['Each player is in Blue or Red. Each team has a captain, who can play or not.', 'Captains recruit their own players. The organiser sets the fewest a team can have, and a team can have more.', 'Before each round, both captains choose their pairings in order of play without seeing the other team’s.', 'When both are in, everyone sees the matches at the same moment.', 'Each team has one scorer in a match, and both enter every hole. A hole locks when they agree. With the dual-scorer check off, one phone scores each match.'],
   scoring: ['The side that wins more holes wins the match and 1 point.', 'A match level after the last hole gives each side ½.', 'A match ends as soon as one side is further ahead than the holes left. 3&2 means three up with two to play.', 'The target is half the points on offer plus ½. If the teams finish level, the match is drawn.'],
   handicaps: 'The lowest handicap in each match plays off zero and the others get the difference, at the allowance the organiser chose. Pairs playing one ball use a pair handicap.',
   example: 'Ten players a side play five Foursomes, five Better Ball and ten Singles. That is 20 points, so 10½ wins.',
-  choices: ['Foursomes, Better Ball, Greensomes, Scramble, Shamble or Singles for each round', 'Handicap allowance, or scratch'],
+  choices: ['Foursomes, Better Ball, Greensomes, Scramble, Shamble or Singles for each round', 'Handicap allowance, or scratch', 'Dual-scorer check, on or off at any time'],
   note: 'A team can have more players than play in a round. The captain chooses who sits out.',
 } };
 
@@ -166,14 +166,15 @@ export const sizeStep = (n, by) => Math.min(MOST, Math.max(2, n + by));
 export const sizeCard = n => `<div class="su-card"><div class="su-row cap-size"><span class="su-id"><b>${num('min', plural(n, 'player'))}</b><small>This many play in each round. A team can have more, and rest some.</small></span><button type="button" data-a="size" data-v="-1" aria-label="One fewer"${n > 2 ? '' : ' disabled'}>−</button><button type="button" data-a="size" data-v="1" aria-label="One more"${n < MOST ? '' : ' disabled'}>+</button></div></div>`;
 
 // ── Handicaps ────────────────────────────────────────────────────
-export function cupOptions(ctx, s, redraw) {
+export function cupOptions(ctx, s, redraw, { begun = false } = {}) {
   const set = (k, f = x => x) => v => { s[k] = f(v); ctx.saved?.(); redraw(); };
   return {
-    html: `${label('Handicap allowance')}${seg('pct', [...ALLOWANCES.map(p => [p, `${p}%`]), [0, 'Scratch']], s.pct)}
+    html: `${begun ? '' : `${label('Handicap allowance')}${seg('pct', [...ALLOWANCES.map(p => [p, `${p}%`]), [0, 'Scratch']], s.pct)}
       <p class="su-lead su-gap">${s.pct ? 'The lowest handicap in each match plays off zero. The others get the difference.' : 'Nobody gets any shots.'}</p>
       ${s.pct ? `${label('Handicaps from')}${seg('basis', [['course', 'Course handicap'], ['index', 'Index']], s.basis)}
-      ${label('Change handicaps between rounds')}${seg('change', [['off', 'Off'], ['hand', 'By hand']], s.change)}` : ''}`,
-    segs: { pct: set('pct', Number), basis: set('basis'), change: set('change') },
+      ${label('Change handicaps between rounds')}${seg('change', [['off', 'Off'], ['hand', 'By hand']], s.change)}` : ''}`}
+      ${label(DUAL_TITLE, 'Suggested: On')}${seg('dual', [['on', 'On'], ['off', 'Off']], s.dual ? 'on' : 'off')}<p class="su-lead su-gap">${s.dual ? DUAL_TEXT : 'Each match is scored on one phone.'}</p>`,
+    segs: { pct: set('pct', Number), basis: set('basis'), change: set('change'), dual: set('dual', v => v === 'on') },
   };
 }
 
@@ -200,7 +201,7 @@ export function startCupWizard(ctx, { draft }) {
     const first = d.rounds[0], team = (name, short) => ({ name, short, players: [], captain: null, turn: 0 });
     Object.assign(d, {
       kind: 'cup', step: 1, cup: { min: MIN_TEAM, teams: { blue: team('Blue', 'BLU'), red: team('Red', 'RED') }, out: [] },
-      settings: { game: 'ryder', pct: 100, basis: 'course', change: 'off', ties: 'share', lock: 'closed', ld: [], ntp: [], size: 4, relief: 'club1' },
+      settings: { game: 'ryder', pct: 100, basis: 'course', change: 'off', ties: 'share', lock: 'closed', ld: [], ntp: [], size: 4, relief: 'club1', dual: true },
       rounds: ['foursomes', 'betterball', 'singles'].map((game, i) => ({ ...first, n: i + 1, game, turns: { blue: 0, red: 0 }, date: null, groups: [] })),
       own: [], open: 0, back: false,
     });
@@ -307,7 +308,8 @@ export function startCupWizard(ctx, { draft }) {
           ${answer('Minimum team size', plural(d.cup.min, 'player'), 1)}
           ${answer('Captains', TEAMS.map(k => `${esc(d.cup.teams[k].name)}: ${esc(d.cup.teams[k].captain?.name ?? 'not chosen')}`).join('<br>'), 4)}
           ${answer('Players so far', d.players.length ? TEAMS.map(k => `${esc(d.cup.teams[k].name)}, ${d.cup.teams[k].players.length}`).join('<br>') : 'The captains recruit them', 5)}
-          ${answer('Handicaps', s.pct ? `${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}, off the lowest in the match` : 'Scratch, no shots', 3)}</div>
+          ${answer('Handicaps', s.pct ? `${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}, off the lowest in the match` : 'Scratch, no shots', 3)}
+          ${answer(DUAL_TITLE, s.dual ? 'On, a scorer for each team' : 'Off, one phone for each match', 3)}</div>
         ${loose.length ? `<div class="su-note is-amber"><b>${plural(loose.length, 'player')} without a team</b><span>${esc(list(loose.map(p => p.name)))}. You can put them in a team after you publish.</span></div>` : ''}
         ${noCap.length ? `<div class="su-note is-amber"><b>${esc(list(noCap.map(k => d.cup.teams[k].name)))} ${noCap.length > 1 ? 'have' : 'has'} no captain</b><span>You can choose one later. Until then you recruit and pick for them.</span></div>` : ''}
         ${loose.length ? '<button type="button" class="su-second tn-wide" data-a="teams">Change the teams</button>' : ''}<p class="su-err" id="tw-pub"></p>`,
