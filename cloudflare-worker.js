@@ -85,7 +85,7 @@
 // set-up link goes. Called by the admin pages through ldrbd.app/admin-api/*, with a session cookie:
 //   /admin-api/auth/*     — sign in (email, password, emailed code), assistant sign-in, set-up and reset links, sign out
 //   /admin-api/account/*  — settings: password, sessions, assistant tokens, audit list
-//   /admin-api/courses, /course-requests, /tournaments, /kv-list, /kv-get — see ADMIN_ROUTES for each one and who may use it
+//   /admin-api/courses, /course-requests, /tournaments, /live, /flags, /kv-list, /kv-get — see ADMIN_ROUTES for each one and who may use it
 // ================================================================
 
 // ── CORS headers ─────────────────────────────────────────────────
@@ -483,6 +483,7 @@ async function handleCourseSubmit(request, env) {
   };
 
   await env.COURSE_LIBRARY.put('course:pending:' + id, JSON.stringify(record));
+  await libraryChanged(env);
 
   return json({ id, status: 'pending', version: 1 }, 201);
 }
@@ -583,6 +584,7 @@ async function handleAdminPositions(request, env) {
     const now = await env.COURSE_LIBRARY.get(CATALOGUE, { type: 'json' }), ids = new Set(added.map(c => c.id));
     const rest = (now?.courses ?? await allCourses(env, 'course:approved:')).filter(c => !ids.has(c.id));
     await saveCatalogue(env, [...rest, ...added], Date.now() + 120e3);
+    await libraryChanged(env);
   }
   return apiOk({ added: added.map(c => c.id) });
 }
@@ -608,6 +610,7 @@ async function handleAdminEditPending(id, request, env) {
   };
 
   await env.COURSE_LIBRARY.put('course:pending:' + id, JSON.stringify(updated));
+  await libraryChanged(env);
 
   return json({ id });
 }
@@ -617,6 +620,7 @@ async function handleAdminDeletePending(id, env) {
   const existing = await env.COURSE_LIBRARY.get('course:pending:' + id, { type: 'json' });
   if (!existing) return err('Pending course not found', 404);
   await env.COURSE_LIBRARY.delete('course:pending:' + id);
+  await libraryChanged(env);
   return json({ id, deleted: true });
 }
 
@@ -2267,9 +2271,11 @@ async function routeT2(request, env, ctx, method, path) {
       await env.DB.batch(T2_TEAMS.map(k => cupRun(env, 'INSERT INTO cup_teams (code, team, touched_at) VALUES (?, ?, ?)', code, k, Date.now())));
       await cupChange(request, env, ctx, code, t, body, players);
       await t2put(env, code, t);
+      if (env.live) env.live.code = code;   // so that the admin's phone hears of it
       return json({ code }, 201);
     }
     await Promise.all([t2put(env, code, t), t2put(env, code + ':players', players)]);
+    if (env.live) env.live.code = code;
     return json({ code }, 201);
   }
 
@@ -2471,15 +2477,34 @@ async function kvKeys(env, prefix, max = Infinity) {
 }
 const timeOf = v => (v == null ? 0 : new Date(v).getTime() || 0);
 
-async function handleAdminTournaments(env, method, path) {
+async function handleAdminTournaments(env, method, path, body = null) {
   if (!env.GAMES) return err('KV not configured', 503);
   const [, , , rawCode, what, extra] = path.split('/');
   if (!rawCode && method === 'GET') { await t2tidy(await t2env(env)).catch(e => console.error('t2tidy', e)); return json(await adminTournList(env)); }
   const code = (rawCode ?? '').toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code) || extra != null) return err('Not found', 404);
+  if (what == null && method === 'GET') return adminTournOne(env, code);
+  if (what === 'approve' && method === 'POST') return adminTournApprove(env, code, body);
   if (what === 'close' && method === 'POST') return adminTournClose(env, code);
   if (what == null && method === 'DELETE') return adminTournDelete(env, code);
   return err('Not found', 404);
+}
+
+/** A tournament as the admin's list shows it. x: { code, main, cards, saved } from its keys. Null if it has just been deleted. */
+async function adminTournRow(env, x) {
+  // Scores that reached the server after the tournament was deleted
+  if (!x.main) return { v: 2, code: x.code, status: 'leftover', lastActivity: x.saved };
+  let [t, players, joined] = await Promise.all([t2get(env, x.code), t2get(env, x.code + ':players'), t2get(env, x.code + ':joined')]);
+  if (!t) return null;   // deleted a moment ago
+  if (squads(t)) { const people = await cupAll(env, 'SELECT id, joined_at FROM cup_people WHERE code = ?', x.code).catch(() => []); players = people; joined = Object.fromEntries(people.filter(p => p.joined_at).map(p => [p.id, {}])); }
+  const known = new Set((players ?? []).map(p => p.id));
+  const added = Object.entries(joined ?? {}).filter(([id, j]) => j.name && !known.has(id)).length;
+  return {
+    v: 2, code: x.code, name: t.name, organiser: t.organiser ?? '', status: t.deletedAt ? 'deleted' : t.status, ...(t.deletedAt ? { deletedAt: t.deletedAt } : {}), starts: t.starts ?? null, ends: t.ends ?? null,
+    createdAt: t.createdAt ?? null, lastActivity: x.saved || t.updatedAt || t.createdAt || 0,
+    rounds: t.rounds.length, round: t.rounds.find(r => r.status !== 'closed')?.n ?? null,
+    players: known.size + added, joined: Object.keys(joined ?? {}).length, scored: x.cards > 0,
+  };
 }
 
 async function adminTournList(env) {
@@ -2500,21 +2525,7 @@ async function adminTournList(env) {
   const now = all.slice(0, ADMIN_TOURN_LIST), then = old.slice(0, ADMIN_TOURN_LIST - now.length);
 
   const rows = await Promise.all([
-    ...now.map(async x => {
-      // Scores that reached the server after the tournament was deleted
-      if (!x.main) return { v: 2, code: x.code, status: 'leftover', lastActivity: x.saved };
-      let [t, players, joined] = await Promise.all([t2get(env, x.code), t2get(env, x.code + ':players'), t2get(env, x.code + ':joined')]);
-      if (!t) return null;   // deleted a moment ago
-      if (squads(t)) { const people = await cupAll(env, 'SELECT id, joined_at FROM cup_people WHERE code = ?', x.code).catch(() => []); players = people; joined = Object.fromEntries(people.filter(p => p.joined_at).map(p => [p.id, {}])); }
-      const known = new Set((players ?? []).map(p => p.id));
-      const added = Object.entries(joined ?? {}).filter(([id, j]) => j.name && !known.has(id)).length;
-      return {
-        v: 2, code: x.code, name: t.name, organiser: t.organiser ?? '', status: t.deletedAt ? 'deleted' : t.status, ...(t.deletedAt ? { deletedAt: t.deletedAt } : {}), starts: t.starts ?? null, ends: t.ends ?? null,
-        createdAt: t.createdAt ?? null, lastActivity: x.saved || t.updatedAt || t.createdAt || 0,
-        rounds: t.rounds.length, round: t.rounds.find(r => r.status !== 'closed')?.n ?? null,
-        players: known.size + added, joined: Object.keys(joined ?? {}).length, scored: x.cards > 0,
-      };
-    }),
+    ...now.map(x => adminTournRow(env, x)),
     ...then.map(async code => {
       const [t, roster] = await Promise.all([env.GAMES.get('tourn:' + code, { type: 'json' }), env.GAMES.get('roster:' + code, { type: 'json' })]);
       if (!t) return null;
@@ -2526,6 +2537,36 @@ async function adminTournList(env) {
     }),
   ]);
   return { tournaments: rows.filter(Boolean).sort((a, b) => b.lastActivity - a.lastActivity), total: all.length + old.length, read: now.length + then.length };
+}
+
+/** One tournament with its scores, as its organiser sees it: { row, live }. live.rev is the last change it includes. */
+async function adminTournOne(env, code) {
+  env = await t2env(env);
+  const rev = await env.GAMES.all?.(code) ?? 0, t = await t2get(env, code);
+  if (!t) return err('That tournament has gone', 404);
+  const keys = env.live ? await cupAll(env, 'SELECT k, at FROM t2_now WHERE k >= ?1 AND k < ?2 AND v IS NOT NULL', `t2:${code}:`, `t2:${code};`) : [];
+  const row = await adminTournRow(env, { code, main: true, cards: keys.filter(r => r.k.includes(':card:')).length, saved: Math.max(0, ...keys.map(r => r.at)) });
+  if (t.deletedAt) return json({ row, live: null });
+  if (env.live) env.live.rev = rev;
+  return json({ row, live: await t2live(env, code, await t2reveal(env, code, t), squads(t) ? { org: true } : null) });
+}
+
+// Closing the round being played, once every score is in. { round, rev }: what the admin was looking at
+async function adminTournApprove(env, code, body) {
+  env = await t2env(env);
+  const rev = await env.GAMES.all?.(code) ?? 0, live = await t2reveal(env, code, await t2get(env, code));
+  if (!live || live.deletedAt) return err('That tournament has been deleted', 404);
+  const r = live.rounds.find(x => x.status !== 'closed'), next = live.rounds.some(x => x.n > r?.n);
+  if (live.status === 'finished' || !r || r.n !== body?.round) return err('That round has already been closed', 409);
+  if (rev !== body.rev) return err('New scores have just come in. Look at the board again, then approve.', 409);
+  // The new handicaps are worked out on the organiser's phone
+  if (next && live.settings.change === 'auto') return err('Only its organiser can approve this round, because handicaps change before the next one', 409);
+  const t = t2bare(live), now = Date.now();
+  const to = { ...t, rounds: t.rounds.map(x => (x.n === r.n ? { ...x, status: 'closed', closedAt: now } : x)), ...(next ? {} : { status: 'finished', closedBy: 'admin' }), updatedAt: now };
+  await t2freeze(env, code, t, to);
+  await t2put(env, code, to);
+  if (env.live) await liveTell(env, code, '*');
+  return json({ ok: true, code, status: to.status });
 }
 
 // The same as an organiser finishing early: rounds with scores are closed as they stand, later ones are taken out
@@ -4703,6 +4744,7 @@ async function saveCatalogue(env, courses, recheckAt) {
 
 /** A library course was added or changed, or removed when course is null. */
 async function catalogueChanged(env, id, course) {
+  await libraryChanged(env);
   try {
     const now = await env.COURSE_LIBRARY.get(CATALOGUE, { type: 'json' });
     const rest = (now?.courses ?? await allCourses(env, 'course:approved:')).filter(c => c.id !== id);
@@ -5069,7 +5111,7 @@ const nameInKv = kind => async (env, [id]) => {
 const nameOfRequest = async (env, [id]) => { const r = await requestById(env, id); return r ? `${r.course_name} (${id})` : id; };
 const tournTarget = async (env, [raw]) => { const code = raw.toUpperCase(), t = await env.GAMES?.get('t2:' + code, { type: 'json' }); return t?.name ? `${t.name} (${code})` : code; };
 const viaRequests = c => handleCourseRequests(c.request, c.env, c.ctx, c.url, c.path.split('/').filter(Boolean), c.method, c.session.role === 'admin' ? 'admin' : 'courses');
-const viaTournaments = c => handleAdminTournaments(c.env, c.method, '/admin' + c.path);
+const viaTournaments = async c => handleAdminTournaments(c.env, c.method, '/admin' + c.path, c.method === 'POST' ? (await readJson(c.request)).body : null);
 
 const ADMIN_ROUTES = [
   ['GET',    /^\/courses$/,                        'both',  null, c => handleCourseList(c.request, c.env, c.url, true)],
@@ -5089,10 +5131,14 @@ const ADMIN_ROUTES = [
   ['POST',   /^\/course-requests\/([\w-]+)\/course$/,  'both',  'Corrected a provisional course', viaRequests, nameOfRequest],
   ['POST',   /^\/course-requests\/([\w-]+)\/approve$/, 'admin', 'Approved a requested course', viaRequests, nameOfRequest],
   ['GET',    /^\/tournaments$/,                    'admin', null, viaTournaments],
+  ['GET',    /^\/tournaments\/([A-Za-z0-9]+)$/,    'admin', null, viaTournaments],
+  ['POST',   /^\/tournaments\/([A-Za-z0-9]+)\/approve$/, 'admin', 'Approved a tournament round', viaTournaments, tournTarget],
   ['POST',   /^\/tournaments\/([A-Za-z0-9]+)\/close$/, 'admin', 'Closed a tournament', viaTournaments, tournTarget],
   ['DELETE', /^\/tournaments\/([A-Za-z0-9]+)$/,    'admin', 'Deleted a tournament', viaTournaments, tournTarget],
   ['GET',    /^\/kv-list$/,                        'admin', null, c => handleAdminKvList(c.request, c.env, c.url)],
   ['GET',    /^\/kv-get$/,                         'admin', null, c => handleAdminKvGet(c.request, c.env, c.url)],
+  ['GET',    /^\/live$/,                           'both',  null, adminLive],
+  ['GET',    /^\/flags$/,                          'admin', null, adminFlags],
   ['GET',    /^\/account$/,                        'admin', null, adminAccount],
   ['GET',    /^\/account\/audit$/,                 'admin', null, adminAuditList],
   ['POST',   /^\/account\/password$/,              'admin', 'Changed the password', adminChangePassword],
@@ -5124,6 +5170,49 @@ async function adminDispatch(request, env, ctx, url, path, method) {
   headers.set('Cache-Control', 'no-store');
   for (const h of Object.keys(CORS)) headers.delete(h);
   return new Response(res.body, { status: res.status, headers });
+}
+
+// ── What is new, for the admin app ───────────────────────────────
+// GET /admin-api/live?t=N is asked every few seconds while the app is open, so it only reads D1, never a KV list
+// (the free plan allows 1,000 of those a day). Each part is a mark that moves when that part should be fetched again:
+//   requests   course requests, cards, checks and reports
+//   courses    the pending and approved lists in KV. libraryChanged() counts it up
+//   audit      the audit list, where the security flags come from (admin only)
+//   tourns     { rev, codes }: tournaments changed since change number N (admin only)
+let pulseMade = false;
+async function pulseReady(env) {
+  if (!env.DB) return false;
+  if (pulseMade) return true;
+  try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS admin_pulse (what TEXT PRIMARY KEY, n INTEGER NOT NULL)').run(); pulseMade = true; } catch (e) { console.error('pulse table', e && e.message); }
+  return pulseMade;
+}
+/** The course lists have changed. Never fails what caused it. */
+async function libraryChanged(env) {
+  try { if (await pulseReady(env)) await env.DB.prepare(`INSERT INTO admin_pulse (what, n) VALUES ('courses', 1) ON CONFLICT (what) DO UPDATE SET n = n + 1`).run(); }
+  catch (e) { console.error('pulse', e && e.message); }
+}
+async function adminLive({ env, url, session }) {
+  await pulseReady(env);
+  const admin = session.role === 'admin', since = Math.max(0, parseInt(url.searchParams.get('t'), 10) || 0);
+  const r = await env.DB.prepare(`SELECT (SELECT COUNT(*) || '|' || COALESCE(MAX(updated_at), '') FROM course_requests) AS a, (SELECT COUNT(*) || '|' || COALESCE(MAX(updated_at), '') || '|' || COALESCE(MAX(checked_at), '') FROM request_courses) AS b,
+    (SELECT COUNT(*) FROM course_reports WHERE resolved_at IS NULL) AS c, (SELECT n FROM admin_pulse WHERE what = 'courses') AS n, (SELECT MAX(rowid) FROM admin_audit) AS audit`).first();
+  const out = { requests: `${r.a}|${r.b}|${r.c}`, courses: r.n ?? 0 };
+  if (admin) {
+    out.audit = r.audit ?? 0;
+    if (await liveReady(env)) {
+      const { rev } = await env.DB.prepare('SELECT MAX(id) AS rev FROM t2_changes').first();
+      out.tourns = { rev: Math.max(since, rev ?? 0), codes: since ? (await cupAll(env, 'SELECT DISTINCT code FROM t2_changes WHERE id > ? LIMIT 60', since)).map(x => x.code) : [] };
+    }
+  }
+  return apiOk(out);
+}
+
+/** Things in the audit list from the last 14 days that an admin should know about. */
+async function adminFlags({ env }) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, at, kind, who, action, target, result FROM admin_audit WHERE at > ?1 AND (result IN ('refused', 'email failed') OR action LIKE 'Locked for%' OR action LIKE 'Sign-in stopped%'
+        OR action = 'Sign-in failed: wrong or revoked assistant token' OR action LIKE 'Password reset asked for, but%') ORDER BY at DESC, rowid DESC LIMIT 30`).bind(inMs(-14 * 864e5)).all();
+  return apiOk({ flags: results });
 }
 
 /** An approved course goes to every phone, so an assistant's card must pass the full check, and only the card changes. */

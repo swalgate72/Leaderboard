@@ -174,3 +174,16 @@ Until step 2, the confirmation screen works but can't say which profile the link
 4. **Check it.** `https://leaderboardsync.sw-77d.workers.dev/api/health` should show `"emailMove":true`.
 
 Until then, an address on another profile is refused, as before.
+
+---
+
+# The admin app (build 20261230i)
+
+No database step and no new secrets. The small table it uses (`admin_pulse`) is made by the Worker itself.
+
+1. **Merge the pull request.**
+2. **Update the Worker code.** Edit code → replace everything with `cloudflare-worker.js` → Deploy.
+3. **Check it.** Open `https://www.ldrbd.app/admin` and sign in. The amber card "The server needs its update" has gone.
+
+Until step 2 the app works, but looks for new requests every 45 seconds instead of every 5, and has no tournament boards, round
+approval or security flags.

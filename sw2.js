@@ -32,7 +32,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20261230h';
+const CACHE_NAME = 'leaderboard-v20261230i';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -49,7 +49,7 @@ const CLOUDFLARE_ORIGIN = 'https://leaderboardsync.sw-77d.workers.dev';
 // Same-origin path prefixes that bypass the cache entirely.
 const PASSTHROUGH_PREFIXES = [
   '/api/',          // Vercel serverless functions (push, guest, invite)
-  '/admin',         // Course Admin and /admin-api — signed in, never from a cache
+  '/admin',         // the admin app, which has its own worker (admin-sw.js), and /admin-api
   '/live',          // live.html — depends on Cloudflare, useless offline
   '/view',          // view.html — a shared round, opened from a link
   '/onboard',       // onboard.html — Supabase-dependent, useless offline
@@ -70,40 +70,40 @@ const ESSENTIAL_URLS = [
   '/',
   '/index.html',
   '/privacy.html',
-  '/styles.css?v=20261230h',
+  '/styles.css?v=20261230i',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20261230h',
-  '/js/board.js?v=20261230h',
-  '/js/round-link.js?v=20261230h',
-  '/js/formats.js?v=20261230h',
-  '/js/setup.js?v=20261230h',
-  '/js/setup-ui.js?v=20261230h',
-  '/js/pairs.js?v=20261230h',
-  '/js/standings.js?v=20261230h',
-  '/js/tourn-setup.js?v=20261230h',
-  '/js/tournament.js?v=20261230h',
-  '/js/tourn-history.js?v=20261230h',
-  '/js/live.js?v=20261230h',
-  '/js/cup.js?v=20261230h',
-  '/js/dual.js?v=20261230h',
-  '/js/ryder.js?v=20261230h',
-  '/js/ryder-setup.js?v=20261230h',
-  '/js/lineup.js?v=20261230h',
-  '/js/captain.js?v=20261230h',
-  '/js/scan.js?v=20261230h',
-  '/js/update.js?v=20261230h',
-  '/js/install.js?v=20261230h',
-  '/js/cloud.js?v=20261230h',
-  '/js/course-sync.js?v=20261230h',
-  '/js/course-list.js?v=20261230h',
-  '/js/tee-pill.js?v=20261230h',
-  '/js/course-check.js?v=20261230h',
-  '/js/cloud-backup.js?v=20261230h',
-  '/scoring.js?v=20261230h',
+  '/js/app.js?v=20261230i',
+  '/js/board.js?v=20261230i',
+  '/js/round-link.js?v=20261230i',
+  '/js/formats.js?v=20261230i',
+  '/js/setup.js?v=20261230i',
+  '/js/setup-ui.js?v=20261230i',
+  '/js/pairs.js?v=20261230i',
+  '/js/standings.js?v=20261230i',
+  '/js/tourn-setup.js?v=20261230i',
+  '/js/tournament.js?v=20261230i',
+  '/js/tourn-history.js?v=20261230i',
+  '/js/live.js?v=20261230i',
+  '/js/cup.js?v=20261230i',
+  '/js/dual.js?v=20261230i',
+  '/js/ryder.js?v=20261230i',
+  '/js/ryder-setup.js?v=20261230i',
+  '/js/lineup.js?v=20261230i',
+  '/js/captain.js?v=20261230i',
+  '/js/scan.js?v=20261230i',
+  '/js/update.js?v=20261230i',
+  '/js/install.js?v=20261230i',
+  '/js/cloud.js?v=20261230i',
+  '/js/course-sync.js?v=20261230i',
+  '/js/course-list.js?v=20261230i',
+  '/js/tee-pill.js?v=20261230i',
+  '/js/course-check.js?v=20261230i',
+  '/js/cloud-backup.js?v=20261230i',
+  '/scoring.js?v=20261230i',
   '/game.js?v=20260704l',
-  '/db.js?v=20261230h',
-  '/provider.js?v=20261230h',
-  '/local.js?v=20261230h',
+  '/db.js?v=20261230i',
+  '/provider.js?v=20261230i',
+  '/local.js?v=20261230i',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not
@@ -165,7 +165,7 @@ self.addEventListener('activate', event => {
     caches.keys()
       .then(keys => Promise.all(
         keys
-          .filter(k => k !== CACHE_NAME)
+          .filter(k => k !== CACHE_NAME && !k.startsWith('admin-'))   // the admin app's files are admin-sw.js's to look after
           .map(k => {
             console.log('[SW] Deleting old cache:', k);
             return caches.delete(k);
