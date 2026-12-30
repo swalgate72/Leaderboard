@@ -9,24 +9,24 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261230j';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261230j';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261230j';
-import { teeTag } from './tee-pill.js?v=20261230j';
-import { isSinglesGroup, singlesParts } from '../scoring.js?v=20261230j';
-import { boardHtml, signed } from './board.js?v=20261230j';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261230k';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261230k';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261230k';
+import { teeTag } from './tee-pill.js?v=20261230k';
+import { isSinglesGroup, singlesParts } from '../scoring.js?v=20261230k';
+import { boardHtml, signed } from './board.js?v=20261230k';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261230j';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds, teeGroup, teeGroupNo } from './cup.js?v=20261230j';
-import { createCup } from './ryder.js?v=20261230j';
-import { isSquad } from './captain.js?v=20261230j';
-import { RYDER_RULES } from './ryder-setup.js?v=20261230j';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20261230j';
-import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20261230j';
-import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20261230j';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261230j';
+} from './standings.js?v=20261230k';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds, teeGroup, teeGroupNo } from './cup.js?v=20261230k';
+import { createCup } from './ryder.js?v=20261230k';
+import { isSquad } from './captain.js?v=20261230k';
+import { RYDER_RULES } from './ryder-setup.js?v=20261230k';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20261230k';
+import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20261230k';
+import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20261230k';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261230k';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
@@ -1192,7 +1192,7 @@ export function createTournaments(app) {
     return (waitingFor()[0] ?? near.find(going))?.code ?? null;
   }
   const live = createLive({
-    want: onScreen, every: () => (screenIs('screen-tourn') ? 2000 : 5000),   // Home and the scoring screen show less of it
+    want: onScreen, every: () => (screenIs('screen-tourn') ? 2000 : 5000),   // only when the connection does not hold
     rec: code => all.get(code), url: path => `${app.workerUrl}/t${path}`,
     async full(code) { const rec = await refresh(code).catch(e => { lookSoon(); throw e; }); if (rec.stale) throw new Error('offline'); arrived(rec, null); },
     // Only scores: put them into what is already here
@@ -1229,7 +1229,7 @@ export function createTournaments(app) {
     const el = $('tn-seen'), rec = el && view && all.get(view.code);
     if (!el) return;
     const off = !navigator.onLine || rec?.stale, state = off ? 'off' : live.state(rec?.code), text = rec?.live && rec.status !== 'finished' && !isHidden(rec) && (state || off) ? liveText(state, rec.seenAt) : '';
-    el.hidden = !text; el.classList.toggle('is-on', state === 'live');
+    el.hidden = !text; el.classList.toggle('is-on', state === 'push');
     if (el.textContent !== text) el.textContent = text;
   }
   setInterval(() => { if (!hiddenNow() && screenIs('screen-tourn')) paintSeen(); }, 1000);

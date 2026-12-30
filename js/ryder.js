@@ -8,19 +8,19 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261230j';
-import { shortNames } from '../scoring.js?v=20261230j';
-import { teeTag } from './tee-pill.js?v=20261230j';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor, matchRun } from './standings.js?v=20261230j';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20261230k';
+import { shortNames } from '../scoring.js?v=20261230k';
+import { teeTag } from './tee-pill.js?v=20261230k';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor, matchRun } from './standings.js?v=20261230k';
 import {
   TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches, teeGroupAt, teeGroup, teeGroupNo,
-} from './cup.js?v=20261230j';
-import { dualOn, markHtml, markKey, slotOf, slotsOf } from './dual.js?v=20261230j';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261230j';
-import { createLineup, fitted, membersOf } from './lineup.js?v=20261230j';
-import { createCaptain, isSquad } from './captain.js?v=20261230j';
-import { isHidden } from './tourn-history.js?v=20261230j';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, RYDER_RULES } from './ryder-setup.js?v=20261230j';
+} from './cup.js?v=20261230k';
+import { dualOn, markHtml, markKey, slotOf, slotsOf } from './dual.js?v=20261230k';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261230k';
+import { createLineup, fitted, membersOf } from './lineup.js?v=20261230k';
+import { createCaptain, isSquad } from './captain.js?v=20261230k';
+import { isHidden } from './tourn-history.js?v=20261230k';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, RYDER_RULES } from './ryder-setup.js?v=20261230k';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg, dual } = T;
