@@ -26,7 +26,7 @@ const claim = (phone, who, x = {}, h) => go('POST', '/claim/1/g1', { scorer: pho
 const put = (phone, who, list, x) => go('PUT', '/card/1/g1', { scorer: phone, id: who, name: 'n', card: card(list, x) });
 const h1 = [4, 5, 5, 5], h2 = [4, 4, 4, 6], h2b = [4, 4, 5, 6], h3 = [5, 5, 4, 4];
 
-assert.deepEqual((await call('GET', '/t/cup')).j, { ok: true, v: 2, dual: true, dualVersion: 3 });
+assert.deepEqual((await call('GET', '/t/cup')).j, { ok: true, v: 2, dual: true, dualVersion: 3, live: true });
 // 1. Both agree: the hole locks, the board moves, both see it
 await make(); assert.equal(r.status, 201); assert.equal((await live()).t.settings.dual, true);
 r = await claim('pa', A); assert.equal(r.j.dual.side, 'a');

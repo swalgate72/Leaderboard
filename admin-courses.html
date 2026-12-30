@@ -647,7 +647,7 @@ async function submitCourseJson() {
   if (problems.length) { msg.style.color = 'var(--red)'; msg.textContent = 'Not sent. Please fix:\n' + problems.join('\n'); return; }
 
   // Auto-assign colour from tee name — match first word, ignoring "(Men)"/"(Women)" suffix
-  const PALETTE_KEYS = new Set(Object.keys((Tee ??= await import('/js/tee-pill.js?v=20261230g')).TEE_COLOURS));
+  const PALETTE_KEYS = new Set(Object.keys((Tee ??= await import('/js/tee-pill.js?v=20261230h')).TEE_COLOURS));
   if (Array.isArray(data.tees)) {
     data.tees = data.tees.map(t => {
       if (!t.color) {
@@ -1071,7 +1071,7 @@ let allPending  = [];
 
 async function loadCourses() {
   try {
-    Tee ??= await import('/js/tee-pill.js?v=20261230g');
+    Tee ??= await import('/js/tee-pill.js?v=20261230h');
     const [aRes, pRes] = await Promise.all([
       adminFetch('/courses?limit=200'),
       adminFetch('/courses/pending?limit=200'),
