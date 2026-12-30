@@ -9,22 +9,22 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261230c';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261230c';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261230c';
-import { teeTag } from './tee-pill.js?v=20261230c';
-import { boardHtml, signed } from './board.js?v=20261230c';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261230d';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261230d';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261230d';
+import { teeTag } from './tee-pill.js?v=20261230d';
+import { boardHtml, signed } from './board.js?v=20261230d';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261230c';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261230c';
-import { createCup } from './ryder.js?v=20261230c';
-import { isSquad } from './captain.js?v=20261230c';
-import { RYDER_RULES } from './ryder-setup.js?v=20261230c';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20261230c';
-import { createDual, dualOn, joinLog, holeKey, otherSide, markHtml, markKey } from './dual.js?v=20261230c';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261230c';
+} from './standings.js?v=20261230d';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261230d';
+import { createCup } from './ryder.js?v=20261230d';
+import { isSquad } from './captain.js?v=20261230d';
+import { RYDER_RULES } from './ryder-setup.js?v=20261230d';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20261230d';
+import { createDual, dualOn, joinLog, holeKey, otherSide, markHtml, markKey } from './dual.js?v=20261230d';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261230d';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
