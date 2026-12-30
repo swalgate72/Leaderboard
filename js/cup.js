@@ -160,4 +160,7 @@ export const shortOf = name => { const w = String(name ?? '').trim().split(/\s+/
 
 // A captain's own link. Made from the organiser's key, so every organiser can send it again.
 export const captainKey = async (secret, team, turn, sha256) => (await sha256(`${secret}:${team}:${turn}`)).slice(0, 40);
+// Four players go off together: two singles matches, or one match of pairs. The number of the tee group that starts
+// with match m (from 0), or null. Only for show: the order of play is still 1 to n.
+export const teeGroupAt = (size, count, m) => (size === 1 && count > 2 && m % 2 === 0 ? m / 2 + 1 : null);
 export const matches = n => `${n} match${n === 1 ? '' : 'es'}`;

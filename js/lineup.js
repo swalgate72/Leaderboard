@@ -9,6 +9,7 @@
 // ================================================================
 
 import { mixed } from './pairs.js?v=20261230g';
+import { teeGroupAt } from './cup.js?v=20261230g';
 
 const matchOf = (at, size) => Math.floor(at / size);
 export const membersOf = (slots, size, m) => slots.slice(m * size, m * size + size);
@@ -95,7 +96,8 @@ export function createLineup(o) {
       const mine = `<div class="ln-mine${full ? ' is-full' : ''}">${full ? `<div class="pk-pill" data-pair="${m}"><button type="button" class="ln-grip" data-pair="${m}" aria-label="Match ${m + 1}, ${esc(ids.map(nameOf).join(' and '))}. Move or split this pair"><span aria-hidden="true">≡</span>${x.badge ? `<em>${esc(x.badge)}</em>` : ''}</button><div class="pk-two"><i class="pk-bg"></i>${tile(ids[0], x.subs?.[0], 'left')}${tile(ids[1], x.subs?.[1], 'right')}</div></div>`
         : ids.map((id, i) => (id == null ? hole(m * size + i) : `<div class="ln-in" data-slot="${m * size + i}">${tile(id)}</div>`)).join('')}</div>`;
       const them = `<div class="ln-them" aria-label="${esc(o.them)}, hidden until both teams are in"><span aria-hidden="true">?</span></div>`, no = `<div class="ln-no"><small>Match</small><b>${m + 1}</b></div>`;
-      return `<div class="ln-row" data-m="${m}">${blue ? mine + no + them : them + no + mine}</div>`;
+      const tee = teeGroupAt(size, slots.length / size, m);
+      return `${tee ? `<div class="ln-tee">Group ${tee}</div>` : ''}<div class="ln-row" data-m="${m}">${blue ? mine + no + them : them + no + mine}</div>`;
     }).join('');
     pit.innerHTML = `<div class="su-label"><span>${left ? 'Bench' : out.length ? 'Sitting out' : 'Everyone is playing'}</span><span>${out.length ? out.length : ''}</span></div>${out.length ? `<div class="ln-strip${out.length > 3 ? ' is-two' : ''}">${out.map(id => tile(id)).join('')}</div>` : '<p>Drag someone here to rest them.</p>'}`;
     const strip = pit.querySelector('.ln-strip'); if (strip) { strip.scrollLeft = across; strip.classList.toggle('is-wide', strip.scrollWidth > strip.clientWidth + 2); }
@@ -216,8 +218,15 @@ export function createLineup(o) {
   const targetAt = (x, y, d) => {
     const under = document.elementsFromPoint(x, y).filter(n => root.contains(n));
     if (d.pair != null) return under.map(n => n.closest('.ln-row')).find(Boolean) ?? null;
-    return under.map(n => n.closest('.pk-tile, [data-slot]')).find(n => n && n !== d.el && !n.contains(d.el)) ?? under.map(n => n.closest('[data-bench]')).find(Boolean) ?? null;
+    return under.map(n => n.closest('.pk-tile, [data-slot]')).find(n => n && n !== d.el && !n.contains(d.el)) ?? under.map(n => n.closest('[data-bench]')).find(Boolean) ?? between(x, y, under);
   };
+  // Let go on the line between two groups, or between two matches: the nearest match, not the bench
+  function between(x, y, under) {
+    const r = list.getBoundingClientRect();
+    if (o.get().size !== 1 || !under.length || y < r.top || y > r.bottom || under.some(n => n.closest('.ln-row'))) return null;
+    const away = el => Math.abs(middle(el).y - y), row = [...list.querySelectorAll('.ln-row')].reduce((a, b) => (away(b) < away(a) ? b : a));
+    return row.querySelector('.pk-tile, .ln-slot');
+  }
   function follow() {
     const d = drag;
     if (!d?.up) return;
@@ -232,7 +241,7 @@ export function createLineup(o) {
     if (to !== d.over) {
       d.over?.classList.remove('is-over'); to?.classList.add('is-over'); d.over = to;
       const y = to?.dataset.id, { slots, size } = o.get(), solo = y && size === 2 && (slots.includes(y) ? slots[slots.indexOf(y) ^ 1] == null : !slots.includes(d.id));
-      sayHint(!to ? undefined : d.pair != null ? (Number(to.dataset.m) === d.pair ? undefined : `Let go to play as match ${Number(to.dataset.m) + 1}.`) : y ? `Let go to ${solo ? 'pair' : 'swap'} ${nameOf(d.id)} ${solo ? 'with' : 'and'} ${nameOf(y)}.`
+      sayHint(!to || to === d.el ? undefined : d.pair != null ? (Number(to.dataset.m) === d.pair ? undefined : `Let go to play as match ${Number(to.dataset.m) + 1}.`) : y ? `Let go to ${solo ? 'pair' : 'swap'} ${nameOf(d.id)} ${solo ? 'with' : 'and'} ${nameOf(y)}.`
         : to.dataset.slot != null ? `Let go to put ${nameOf(d.id)} in match ${matchOf(Number(to.dataset.slot), size) + 1}.` : slots.includes(d.id) ? `Let go to rest ${nameOf(d.id)}.` : undefined);
     }
     d.frame = requestAnimationFrame(follow);
@@ -266,6 +275,7 @@ export function createLineup(o) {
     const { slots, size } = o.get();
     if (d.pair != null) { membersOf(slots, size, d.pair).forEach((id, i) => was.set(id, { x: at.x + (i ? 1 : -1) * d.src.offsetWidth / 4, y: at.y })); change(to ? trade(slots, size, d.pair, Number(to.dataset.m)) : null, was); return; }
     was.set(d.id, at); note = '';
+    if (to === d.el) { change(null, was); return; }   // back where it was
     if (!to) { change(slots.includes(d.id) ? bench(slots, d.id) : null, was); return; }
     if (to.dataset.id) { const next = meet(slots, size, d.id, to.dataset.id); if (!next && size === 2 && !slots.includes(d.id) && !slots.includes(to.dataset.id)) full(); change(next, was); return; }
     change(to.dataset.slot != null ? put(slots, d.id, Number(to.dataset.slot)) : bench(slots, d.id), was);

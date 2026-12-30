@@ -12,7 +12,7 @@ import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=2
 import { teeTag } from './tee-pill.js?v=20261230g';
 import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor } from './standings.js?v=20261230g';
 import {
-  TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches,
+  TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, teamIds, teamOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches, teeGroupAt,
 } from './cup.js?v=20261230g';
 import { dualOn, markHtml, markKey } from './dual.js?v=20261230g';
 import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20261230g';
@@ -76,7 +76,8 @@ export function createCup(T) {
   }
   const standsLine = rec => { const { stands } = cupScore(rec.live); return `${esc(team(rec, 'blue').short)} ${half(stands.blue)} – ${half(stands.red)} ${esc(team(rec, 'red').short)}`; };
   const skyFoot = (rec, r) => { const over = roundClosed(r) || !(r.groups ?? []).some(g => matchState(rec.live, r, g).state === 'live'); return `<div class="sky-foot"><span>ROUND ${r.n}</span><span><b>${esc(r.course?.name ?? 'Course to be picked')}</b></span><span>${cupGame(r.game).title}</span><small>${over ? '' : 'AS IT STANDS '}${standsLine(rec)}</small></div>`; };
-  const sky = (rec, r) => `<div class="sky">${boardTop(rec)}${r.groups.length ? r.groups.map(g => rowHtml(rec, r, g)).join('') : `<div class="sky-none">${bothIn(rec, r) ? 'Both teams are in. The pairings will show here in a moment.' : roundClosed(r) ? 'No matches were played' : 'Pairings are not out yet'}</div>`}${skyFoot(rec, r)}</div>`;
+  const teeLine = (r, i, cls, count = r.groups.length) => { const tee = teeGroupAt(cupGame(r.game).size, count, i); return tee ? `<div class="${cls}">Group ${tee}</div>` : ''; };
+  const sky = (rec, r) => `<div class="sky">${boardTop(rec)}${r.groups.length ? r.groups.map((g, i) => teeLine(r, i, 'sky-tee') + rowHtml(rec, r, g)).join('') : `<div class="sky-none">${bothIn(rec, r) ? 'Both teams are in. The pairings will show here in a moment.' : roundClosed(r) ? 'No matches were played' : 'Pairings are not out yet'}</div>`}${skyFoot(rec, r)}</div>`;
 
   // A round's result so far: "3–2", or what it is waiting for
   function sessionRow(rec, r) {
@@ -233,7 +234,7 @@ export function createCup(T) {
       if (done) {
         const ids = sentHere(rec, r, k) && (as === 'captain' || d.by === 'organiser') ? d.ids : null;
         page({ ...head, body: `${status}<div class="su-note is-mint"><b>${esc(x.name)} are in</b><span>Nobody can see these until ${esc(them.name)} are in too. Then everyone sees every match at once.</span></div>
-          ${ids ? `${label('Order of play')}<div class="su-card">${Array.from({ length: ids.length / g.size }, (_, i) => `<div class="su-row">${badge(i + 1, true)}<span class="su-id"><b>${esc(ids.slice(i * g.size, (i + 1) * g.size).map(name).join(' & '))}</b></span></div>`).join('')}</div>` : ''}
+          ${ids ? `${label('Order of play')}<div class="su-card">${Array.from({ length: ids.length / g.size }, (_, i) => `${teeLine(r, i, 'ln-tee', ids.length / g.size)}<div class="su-row">${badge(i + 1, true)}<span class="su-id"><b>${esc(ids.slice(i * g.size, (i + 1) * g.size).map(name).join(' & '))}</b></span></div>`).join('')}</div>` : ''}
           <p class="su-lead su-gap">${isOrg(rec) ? 'To change them, unlock them on Captains and pairings.' : 'To change them, ask the organiser to unlock them.'}</p>` });
         return;
       }
@@ -327,7 +328,7 @@ export function createCup(T) {
     const el = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'su-shade app-ask tn-pop open' })), names = firstNames(rec.live.players);
     pop = { code: rec.code, n: r.n, el };
     el.innerHTML = `<div class="sheet su-sheet" role="alertdialog" aria-modal="true" aria-label="The pairings are out" tabindex="-1"><small class="tn-pop-in">${esc(rec.live.t.name)}, round ${r.n} of ${rec.live.t.rounds.length}</small><h2>The pairings are out</h2>
-      <div class="cup-reveal"><div class="is-head"><b class="is-blue">${esc(team(rec, 'blue').name)}</b><i>${cupGame(r.game).title}</i><b class="is-red">${esc(team(rec, 'red').name)}</b></div>${r.groups.map(g => `<div><b>${esc(sideIds(g, 'blue').map(names).join(' & '))}</b><i>${no(g)}</i><b>${esc(sideIds(g, 'red').map(names).join(' & '))}</b></div>`).join('')}</div>
+      <div class="cup-reveal"><div class="is-head"><b class="is-blue">${esc(team(rec, 'blue').name)}</b><i>${cupGame(r.game).title}</i><b class="is-red">${esc(team(rec, 'red').name)}</b></div>${r.groups.map((g, i) => `${teeLine(r, i, 'is-tee')}<div><b>${esc(sideIds(g, 'blue').map(names).join(' & '))}</b><i>${no(g)}</i><b>${esc(sideIds(g, 'red').map(names).join(' & '))}</b></div>`).join('')}</div>
       <button type="button" data-i="0" class="su-next">See the board</button><button type="button" data-i="1" class="su-second">Later</button></div>`;
     el.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; closePop(); if (b.dataset.i === '0') session(T.all.get(rec.code) ?? rec, r.n); else { later.add(`${rec.code}:${r.n}`); T.repaintHome(); } };
     el.firstElementChild.focus({ preventScroll: true });
