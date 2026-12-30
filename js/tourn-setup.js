@@ -5,13 +5,13 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261230a';
-import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20261230a';
-import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20261230a';
-import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20261230a';
-import { teePicker, teeTag } from './tee-pill.js?v=20261230a';
-import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261230a';
-import { shortNames } from '../scoring.js?v=20261230a';
+import { ALLOWANCES, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261230b';
+import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20261230b';
+import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20261230b';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20261230b';
+import { teePicker, teeTag } from './tee-pill.js?v=20261230b';
+import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261230b';
+import { shortNames } from '../scoring.js?v=20261230b';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -211,7 +211,8 @@ export function pairsPart(ctx, st, changed, { players, settings, round, locked =
 // ── Friends as cards with an Add button, as in a round ───────────
 const byPlays = app => [...app.friends()].sort((a, b) => (b.playCount ?? 0) - (a.playCount ?? 0) || String(a.name).localeCompare(String(b.name)));
 const noIndex = x => x.hcp == null || x.hcp === '';
-const asPlayer = x => ({ name: x.name.trim().slice(0, 40), hcp: Number(x.hcp) || 0 });
+// cid: a friend's Leaderboard account, so a Ryder Cup can tell them
+const asPlayer = x => ({ name: x.name.trim().slice(0, 40), hcp: Number(x.hcp) || 0, ...(x.cloudPlayerId ? { cid: x.cloudPlayerId } : {}) });
 const friendRow = (app, x, action) => personRow({ name: x.name, sub: noIndex(x) ? 'Handicap not set' : `Handicap ${app.fmtIndex(x.hcp)}`, action });
 /** The friends played with most, to add with one tap. add(player) takes one. */
 export function quickAdd(ctx, taken, add) {
@@ -223,7 +224,7 @@ export function quickAdd(ctx, taken, add) {
 }
 
 // ── Adding players: friends or a guest ───────────────────────────
-// done(players) gets the people picked, as { name, hcp }
+// done(players) gets the people picked, as { name, hcp, cid? }
 export function addPage(ctx, { taken, back, done, title = 'Add players', one = false, guest = false }) {
   const { app } = ctx, st = { tab: app.friends().length && !guest ? 'friends' : 'guest', q: '', name: '', index: '', picked: new Set() };
   const has = n => taken().some(t => t.trim().toLowerCase() === String(n).trim().toLowerCase());

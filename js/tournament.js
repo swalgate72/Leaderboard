@@ -9,23 +9,24 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261230a';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261230a';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261230a';
-import { teeTag } from './tee-pill.js?v=20261230a';
-import { boardHtml, signed } from './board.js?v=20261230a';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20261230b';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20261230b';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20261230b';
+import { teeTag } from './tee-pill.js?v=20261230b';
+import { boardHtml, signed } from './board.js?v=20261230b';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20261230a';
-import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261230a';
-import { createCup } from './ryder.js?v=20261230a';
-import { RYDER_RULES } from './ryder-setup.js?v=20261230a';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20261230a';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261230a';
+} from './standings.js?v=20261230b';
+import { isCup, cupGame, cupSettings, matches, teamOf, other, sideIds } from './cup.js?v=20261230b';
+import { createCup } from './ryder.js?v=20261230b';
+import { isSquad } from './captain.js?v=20261230b';
+import { RYDER_RULES } from './ryder-setup.js?v=20261230b';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20261230b';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20261230b';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
-const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox';
+const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
 const read = (k, other) => { try { return JSON.parse(localStorage.getItem(k)) ?? other; } catch { return other; } };
 const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
@@ -36,13 +37,13 @@ export function tournamentFromLocation(loc = window.location) {
   if (!/^[A-Z0-9]{6}$/.test(code)) return null;
   return { code, secret: loc.hash.match(/org=([A-Za-z0-9]{8,64})/)?.[1] ?? null, captain: loc.hash.match(/cap=([a-f0-9]{40})/)?.[1] ?? null };
 }
-export const keepPending = link => write(PENDING, { ...link, at: Date.now() });
+export const keepPending = link => write(PENDING, { ...link, at: Date.now() });   // link.auto: the first-visit page said what happens next
 // The tournament link still waiting for a player to be made, or null
 export const peekPending = () => { const p = read(PENDING, null); return p?.code && Date.now() - p.at < 7 * 864e5 ? p : null; };
 
 // app: { courses(), friends(), me(), homeCourse(), lastTee(course), addCourse(cb), saveGuest(name, index), nameMatches, fmtIndex, parseIndex,
 //        showScreen(id), showNav(on), goHome(), sheet, closeSheet, store, workerUrl, siteUrl, qr(url), scan(),
-//        startRound(opts), openRound(id), endRound(id), round(), homeOn(), older: { list(), open(code), find(code) }, toast(text), changed() }
+//        startRound(opts), openRound(id), endRound(id), round(), homeOn(), account(make), friendsChanged(), older: { list(), open(code), find(code) }, toast(text), changed() }
 export function createTournaments(app) {
   const $ = id => document.getElementById(id);
   const { sheet, closeSheet } = app;
@@ -55,14 +56,18 @@ export function createTournaments(app) {
 
   // ── Server ─────────────────────────────────────────────────────
   class ApiError extends Error { constructor(message, code, status, data) { super(message); Object.assign(this, { code, status, data }); } }
-  async function api(path, method = 'GET', body = null, secret = null) {
+  // rec: a Ryder Cup whose captains recruit is asked with this phone's own keys, which decide what the answer shows.
+  // account: goes with the player's Leaderboard account, so the server knows whose friends and places are meant.
+  const keysOf = rec => (isSquad(rec) ? [rec.cap?.key, rec.seat].filter(Boolean).join(',') : '');
+  async function api(path, method = 'GET', body = null, secret = null, { rec = null, account = false } = {}) {
+    const token = account ? await app.account(true).catch(() => null) : null, keys = keysOf(rec);
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 12000);
     let r;
     try {
-      r = await fetch(`${app.workerUrl}/t${path}`, { method, signal: stop.signal, cache: 'no-store', headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(secret ? { 'X-Organiser-Secret': secret } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      r = await fetch(`${app.workerUrl}/t${path}`, { method, signal: stop.signal, cache: 'no-store', headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(secret ? { 'X-Organiser-Secret': secret } : {}), ...(keys ? { 'X-Cup-Keys': keys } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
     } catch { throw new ApiError('No connection. Check your signal and try again.', 'offline', 0); } finally { clearTimeout(timer); }
     const data = await r.json().catch(() => ({}));
-    if (r.ok) return data;
+    if (r.ok) { const live = data.live ?? data; if (live.view) live.asked = keys; return data; }
     if (r.status === 404 && !data.code) throw new ApiError('Tournaments are not ready on the server yet. Try again later.', 'server_old', 404);
     throw new ApiError(data.error || 'Something went wrong. Try again.', data.code ?? 'error', r.status, data);
   }
@@ -81,6 +86,7 @@ export function createTournaments(app) {
     return kept;
   }
   async function forget(rec) {
+    if (isSquad(rec)) write(FORGOTTEN, { ...read(FORGOTTEN, {}), [rec.code]: Date.now() });   // or the account would bring it back
     all.delete(rec.code); drafts = drafts.filter(d => d.code !== rec.code);
     if (rec.draft && readDraft()?.id === rec.draft.id) clearDraft();
     await app.store.delete(rec.code).catch(() => {});
@@ -128,7 +134,13 @@ export function createTournaments(app) {
   const DOWN = 'This tournament has been taken down';
   const isDown = rec => !!rec.live && rec.live.t.status !== 'finished' && Date.now() - (rec.live.t.createdAt ?? 0) > 5 * 60e3;
   async function latest(rec) {
-    try { return await api(`/${rec.code}`); } catch (e) {
+    try {
+      const ask = () => api(`/${rec.code}`, 'GET', null, isSquad(rec) ? rec.secret : null, { rec }), first = await ask();
+      if (first.invite) throw new ApiError('That code is an invite', 'invite', 200, first.invite);
+      if (!first.view || isSquad(rec) || !(rec.secret || rec.cap || rec.seat)) return first;
+      rec.squads = true;   // now that it is known what kind this is, ask as who we are
+      return await ask();
+    } catch (e) {
       if (e.code === 'deleted') await markDeleted(rec, e.data.at);
       if (e.code === 'not_found' && isDown(rec)) { e.message = DOWN; if (!rec.gone) await takenDown(rec); }
       throw e;
@@ -147,7 +159,8 @@ export function createTournaments(app) {
       delete rec.deletedAt; setTimeout(flush, 0);
     }
     rec.live = live; rec.seenAt = Date.now(); rec.stale = false; delete rec.gone;
-    rec.name = live.t.name; rec.status = live.t.status;
+    rec.name = live.t.name; rec.status = live.t.status; rec.squads = !!live.t.cup?.min;
+    if (live.view) seated(rec, live);
     // The server can answer with a slightly old copy of this phone's own card
     Object.values(outbox()).filter(o => o.code === rec.code).forEach(o => own(rec, o));
     Object.entries(rec.rounds).forEach(([n, r]) => { const c = live.scores?.[n]?.[r.group]; if (r.card && editable(live.t, live.t.rounds[n - 1]) && !r.lost && (!c || (c.at ?? 0) < (r.sentAt ?? 0))) { (live.scores[n] ??= {})[r.group] = r.card; } });
@@ -156,13 +169,24 @@ export function createTournaments(app) {
     if (inIt(rec) || rec.watch || rec.removedAt) keep(rec);
     const r = currentRound(live.t);
     if (r && isOrg(rec) && !hiddenNow() && !allIn(rec, r.n)) sawOut.add(`${rec.code}:${r.n}`);
-    setTimeout(() => notice(rec), 0);
+    setTimeout(() => { notice(rec); cup.paintMessage(); cup.paintButton(); }, 0);
     return rec;
+  }
+  // The server says who this phone is in a Ryder Cup. An answer to a question asked with older keys says nothing about the new ones.
+  function seated(rec, { view: v, asked, t }) {
+    const now = asked === keysOf(rec);
+    delete rec.live.asked;
+    if (v.id) rec.me = v.id;
+    if (!now) return;
+    if (rec.cap?.key && !v.team) { const k = rec.cap.team; rec.cap = null; delete rec.capNew; rec.watch ||= !rec.me; if (t.status !== 'finished') { say(`You are no longer captain of ${t.cup.teams[k].name}`); setTimeout(() => { if (isShown() && onCaptain() && view?.code === rec.code) home(rec); }, 0); } }
+    if (rec.seat && !v.id) { rec.seat = null; rec.me = null; rec.watch = true; }
   }
   const own = (rec, o) => { if (rec.live && editable(rec.live.t, rec.live.t.rounds[o.round - 1])) ((rec.live.scores ??= {})[o.round] ??= {})[o.group] = { ...o.card, at: Date.now() }; };
 
   // ── Page frame ─────────────────────────────────────────────────
-  function page({ key, title, meta = '', course = null, step = 0, stepName = '', pill = '', action = '', lead = '', body, foot = '', nav = false, back, on = {}, segs = {}, wire }) {
+  let drawn = null;              // what page() was last given, to put it back after a visit to the captain's page
+  function page(p) { drawn = p; paintPage(p); cup.paintButton(); }
+  function paintPage({ key, title, meta = '', course = null, step = 0, stepName = '', pill = '', action = '', lead = '', body, foot = '', nav = false, back, on = {}, segs = {}, wire }) {
     const el = $('screen-tourn'), was = beforeDraw(el), same = shown === key && el.classList.contains('active'), top = shown === key ? el.querySelector('.su-body')?.scrollTop ?? 0 : 0;
     shown = key;
     el.innerHTML = `<header class="app-head su-head"><div class="su-head-row"><button type="button" class="head-back" data-a="back" aria-label="Back">‹</button>
@@ -207,17 +231,23 @@ export function createTournaments(app) {
       const secret = randomKey(), who = app.me();
       if (t.cup) {
         // A server that has not been updated would save this as an ordinary tournament
-        try { await api('/cup'); } catch (e) { throw e.code === 'offline' ? e : new Error('The Ryder Cup is not ready on the server yet. Your setup is saved, so try again later.'); }
-        t = { ...t, cup: { ...t.cup, hashes: await cup.hashes(secret, t.cup) } };
+        const notReady = () => new Error('This Ryder Cup setup is not ready on the server yet. Your setup is saved, so try again later.');
+        let got; try { got = await api('/cup'); } catch (e) { throw e.code === 'offline' ? e : notReady(); }
+        if (!(got.v >= 2)) throw notReady();
       }
-      const made = readDraft()?.id, { code } = await api('', 'POST', { ...t, organiser: who?.name ?? t.players.find(p => p.id === me)?.name ?? '', organiserHash: await sha256(secret) });
+      const made = readDraft()?.id, { code } = await api('', 'POST', { ...(t.cup ? cup.asSent(t) : t), organiser: who?.name ?? t.players.find(p => p.id === me)?.name ?? '', organiserHash: await sha256(secret) }, null, { account: !!t.cup });
       clearDraft();
       if (made) await forget({ code: `draft-${made}` });
       const rec = { ...blank(code), me, secret, name: t.name, status: 'open' };
       // Until the server has answered, show what was just sent
       take(rec, { t: { ...t, code, v: 2, status: 'open', organiser: who?.name ?? '' }, players: t.players.map(p => ({ from: 1, adj: p.hcp, ...p })), joined: me ? [me] : [], scores: {}, claims: {}, picks: {} });
-      const captain = me && t.cup && ['blue', 'red'].find(k => t.cup.teams[k].captain?.id === me);
-      if (captain) await cup.beCaptain(rec, captain);
+      if (t.cup) {
+        await claim(rec, { fresh: true });
+        await refresh(code).catch(() => {});
+        cup.captains(rec, { fresh: true });
+        if (second) secondOrganiser(rec);
+        return;
+      }
       if (me) api(`/${code}/join`, 'POST', { id: me }).catch(() => {});
       published(code, { fresh: true });
       if (second) secondOrganiser(rec);
@@ -255,13 +285,13 @@ export function createTournaments(app) {
       page({
         key: 'hub', title: 'Tournaments', meta: 'Several groups, one leaderboard', nav: true, back: () => app.goHome(),
         segs: tabSegs,
-        body: `${tabs()}<button type="button" class="tn-big is-lime" data-a="new"><span class="su-id"><b>Start new tournament</b><small>Pick the format, courses and players</small></span>${chevron}</button>
+        body: `${tabs()}${cup.banners()}<button type="button" class="tn-big is-lime" data-a="new"><span class="su-id"><b>Start new tournament</b><small>Pick the format, courses and players</small></span>${chevron}</button>
           <button type="button" class="tn-big" data-a="join"><span class="su-id"><b>Join a tournament</b><small>Enter a code, scan a QR or open a link</small></span>${chevron}</button>
           ${unsent.length ? `${label('Not published yet')}<div class="su-card">${unsent.map(d => `<div class="su-row"><button type="button" class="tn-open su-id" data-a="draft" data-v="${d.code}"><b>${esc(d.name || 'New tournament')}</b><small>${['Carry on setting it up', countdown(d)].filter(Boolean).join('. ')}</small></button><button type="button" class="su-pill" data-a="bin" data-v="${d.code}" aria-label="Remove ${esc(d.name || 'New tournament')}">Remove</button></div>`).join('')}</div>` : ''}
           ${on.length ? `${label('On now')}<div class="su-card">${on.map(r => {
             const t = r.live.t, n = currentRound(t)?.n ?? t.rounds.length;
             const live = Object.values(r.live.scores?.[n] ?? {}).some(c => c.thru > 0);
-            return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="su-id"><b>${esc(t.name)}</b><small>Round ${n} of ${t.rounds.length}, ${plural(r.live.players.length, 'player')}${isOrg(r) ? '<br>You are the organiser' : r.cap ? '<br>You are a captain' : r.me ? '' : '<br>Watching'}</small></span>${isOrg(r) && allIn(r, n) ? tag('Ready to approve', 'lime') : live ? tag('LIVE', 'lime') : chevron}</button>`;
+            return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="su-id"><b>${esc(t.name)}</b><small>Round ${n} of ${t.rounds.length}, ${playersOf(r)}${isOrg(r) ? '<br>You are the organiser' : r.cap ? '<br>You are a captain' : r.me ? '' : '<br>Watching'}</small></span>${isOrg(r) && allIn(r, n) ? tag('Ready to approve', 'lime') : live ? tag('LIVE', 'lime') : chevron}</button>`;
           }).join('')}</div>` : ''}
           ${over.length ? `${label('Finished')}<div class="su-card">${over.map(r => { const w = winners(r); return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="gi-avatar">${esc(initials(r.name))}</span><span class="su-id"><b>${esc(r.name)}</b><small>${esc(gameName(r.live.t.settings))}, ${plural(r.live.t.rounds.length, 'round')}</small></span>${w === 'draw' && isCup(r.live.t) ? tag('Drawn') : w ? tag(`Won by ${esc(w)}`) : ''}</button>`; }).join('')}</div>` : ''}
           ${down.length ? `${label('Taken down')}<div class="su-card">${down.map(r => `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="su-id"><b>${esc(r.name)}</b><small>No longer running</small></span>${chevron}</button>`).join('')}</div>` : ''}
@@ -269,7 +299,7 @@ export function createTournaments(app) {
           <button type="button" class="tn-link" data-a="rules">How tournaments work</button>`,
         on: {
           new: () => { if (draft?.name) askDraft(); else startWizard(ctx); }, draft: v => carryDraft(v), join: () => join(),
-          bin: v => leave(drafts.find(d => d.code === v)), open: v => open(v), older: v => app.older.open(v), rules: () => openRules(TOURNEY_RULES),
+          capt: v => enterCaptain(all.get(v)), bin: v => leave(drafts.find(d => d.code === v)), open: v => open(v), older: v => app.older.open(v), rules: () => openRules(TOURNEY_RULES),
         },
       });
     };
@@ -286,12 +316,14 @@ export function createTournaments(app) {
   const dateText = at => (at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
   const whoRemoved = rec => (rec.deletedAt ? (isOrg(rec) ? 'Deleted for everyone' : 'Deleted by the organiser') : rec.gone ? 'Taken down' : '');
   const formatOf = t => (isCup(t) ? 'Ryder Cup' : gameName(t.settings) || 'Game not chosen');
+  // Someone in a Ryder Cup only sees their own team, so a count would be wrong
+  const playersOf = r => (isSquad(r) && !isOrg(r) ? 'Ryder Cup' : plural(r.live.players.length, 'player'));
   function past(older) {
     let q = '';
     const mine = () => [...[...all.values()].filter(r => r.live && (inIt(r) || r.watch || r.removedAt)), ...drafts];
     const row = r => {
-      const t = r.draft ?? r.live.t, n = (r.draft ?? r.live).players.length, name = esc(r.name || t.name || 'New tournament'), left = [whoRemoved(r), countdown(r)].filter(Boolean).join('<br>');
-      const words = `<b>${name}</b><span class="th-line">${statusTag(r)}<small>${dateText(dayOf(r))}</small></span><small>${esc(formatOf(t))}, ${plural(t.rounds.length, 'round')}, ${plural(n, 'player')}</small>${left ? `<small class="th-left">${left}</small>` : ''}`;
+      const t = r.draft ?? r.live.t, n = r.draft?.players.length, name = esc(r.name || t.name || 'New tournament'), left = [whoRemoved(r), countdown(r)].filter(Boolean).join('<br>');
+      const words = `<b>${name}</b><span class="th-line">${statusTag(r)}<small>${dateText(dayOf(r))}</small></span><small>${esc(formatOf(t))}, ${plural(t.rounds.length, 'round')}, ${r.draft ? plural(n, 'player') : playersOf(r)}</small>${left ? `<small class="th-left">${left}</small>` : ''}`;
       return canRestore(r) ? `<div class="su-row"><button type="button" class="tn-open su-id" data-a="past" data-v="${r.code}">${words}</button><button type="button" class="su-pill" data-a="restore" data-v="${r.code}" aria-label="Restore ${name}">Restore</button></div>`
         : `<button type="button" class="su-row" data-a="past" data-v="${r.code}"><span class="su-id">${words}</span>${chevron}</button>`;
     };
@@ -351,7 +383,7 @@ export function createTournaments(app) {
       const ok = await run(btn, 'Restoring…', async () => {
         let live;
         try { live = await api(`/${rec.code}/restore`, 'POST', {}, rec.secret); } catch (e) { if (e.code === 'not_found') e.message = 'It has been wiped, so it can’t be restored.'; throw e; }
-        take(rec, live); return true;
+        take(rec, live); if (isSquad(rec)) await refresh(rec.code); return true;
       });
       if (!ok) return;
     } else {
@@ -433,7 +465,7 @@ export function createTournaments(app) {
       },
     });
   }
-  async function find(raw) {
+  async function find(raw, { auto = false } = {}) {
     const code = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (code.length !== 6) { join(code, 'bad'); return; }
     busyPage('Join a tournament', () => join(code));
@@ -443,6 +475,7 @@ export function createTournaments(app) {
       if (rec.me && rec.live.players.some(p => p.id === rec.me)) { open(code); return; }
       check(rec);
     } catch (e) {
+      if (e.code === 'invite') { await invited({ ...e.data, link: code }, { auto }); return; }
       if (e.code === 'not_found' && await app.older.find(code)) { app.older.open(code, true); return; }
       join(code, e.code === 'not_found' ? 'bad' : e.message);
     }
@@ -450,7 +483,7 @@ export function createTournaments(app) {
   // Is there a tournament with this code? When the server can't say, find() explains why.
   const exists = code => refresh(code).then(() => true, e => (e.code === 'not_found' ? app.older.find(code) : true));
   // A link was opened. A second organiser's link also carries the organiser key.
-  async function arrive({ code, secret, captain }) {
+  async function arrive({ code, secret, captain, auto }) {
     if (captain) {
       try {
         const { team } = await api(`/${code}/captain`, 'POST', { key: captain }), rec = (await get(code)) ?? blank(code);
@@ -473,8 +506,133 @@ export function createTournaments(app) {
         open(code); return;
       } catch (e) { if (e.code !== 'not_organiser') { join(code, e.code === 'not_found' ? 'bad' : e.message); return; } }
     }
-    find(code);
+    find(code, { auto });
   }
+
+  // ── Ryder Cup invites: a captain's own, or a team's ────────────
+  const stopped = (title, text) => { join(); sheet({ title, text, buttons: [{ label: 'OK', main: true }] }); };
+  async function invited(inv, { auto = false } = {}) {
+    const rec = await get(inv.code), x = `${inv.teamName} in ${inv.name}`, live = rec?.live && !isHidden(rec);
+    if (inv.finished) { stopped('This tournament has finished', `${inv.name} is over, so nobody can join it now.`); return; }
+    if (inv.role === 'captain') {
+      if (live && rec.cap?.team === inv.team) { cup.captain(rec); return; }
+      if (live && rec.cap) { stopped(`You already captain ${rec.live.t.cup.teams[rec.cap.team].name}`, 'Nobody can be captain of both teams.'); return; }
+      // Opening your own invite to look at it must not make you the captain
+      if (live && isOrg(rec) && !inv.spent) { cup.captains(rec); sheet({ title: `This is ${inv.captain || 'the captain'}’s invite`, text: 'Send it to them. It works once, for the first person to open it.', buttons: [{ label: 'OK', main: true }] }); return; }
+      if (inv.spent) { stopped('This captain’s invite has been used', 'It works once. Ask the organiser for a new one.'); return; }
+      await accept(inv); return;
+    }
+    if (live && rec.seat && rec.live.view?.id && rec.live.view.sees === inv.team) { open(inv.code); return; }
+    if (inv.locked) { stopped('Recruiting is closed', `The organiser has closed recruiting for ${x}. Ask them to let you in.`); return; }
+    if (auto) { await accept(inv); return; }
+    const draw = () => {
+      const mine = app.me();
+      view = null;
+      page({
+        key: 'recruit', title: `Join ${inv.teamName}`, meta: inv.name, back: hub,
+        body: `<div class="cap-hero is-${inv.team}"><h2>${esc(inv.captain || inv.organiser || 'Your captain')} wants you in ${esc(inv.teamName)}</h2><p>${esc(inv.name)}, a Ryder Cup${inv.organiser ? ` run by ${esc(inv.organiser)}` : ''}</p></div>
+          ${label('Joining as')}<div class="su-card"><div class="su-row"><span class="gi-avatar">${esc(initials(mine?.name ?? '?'))}</span><span class="su-id"><b>${esc(mine?.name ?? '')}</b><small>Handicap ${app.fmtIndex(mine?.hcp)}</small></span></div></div>
+          <p class="su-lead su-gap">You and your captain become friends in Leaderboard, and their messages show here in the app.</p>`,
+        foot: footer(`Join ${esc(inv.teamName)}`, { why: mine ? '' : 'Create your player first' }), on: { next: () => accept(inv) },
+      });
+    };
+    draw();
+  }
+  async function accept(inv) {
+    const mine = app.me(), k = inv.role === 'captain';
+    busyPage(k ? 'Captain' : `Join ${inv.teamName}`, hub);
+    try {
+      const had = await get(inv.code), got = await api(`/${inv.link}/accept`, 'POST', { id: had?.me ?? newId(), name: mine?.name, hcp: mine?.hcp }, null, { account: true });
+      const rec = had ?? blank(got.code);
+      rec.squads = true; rec.watch = false; delete rec.removedAt; all.set(rec.code, rec);
+      if (got.captain) { rec.cap = got.captain; rec.capNew = true; }
+      if (got.player) { rec.me = got.player.id; rec.seat = got.player.key; }
+      await keep(rec); app.changed(); setTimeout(app.friendsChanged, k ? 0 : 3500);   // one message at a time
+      await refresh(rec.code);
+      if (k) { from = null; cup.captain(rec); } else { open(rec.code, { quiet: true }); say(`You’re in ${inv.teamName}`); }
+    } catch (e) { if (e.code === 'offline') failPage(k ? 'Captain' : `Join ${inv.teamName}`, e, () => accept(inv), hub); else stopped('You couldn’t join', e.message); }
+  }
+  /** What the first-visit page says about an invite, or null when the code is an ordinary tournament's. */
+  async function peek(code) {
+    const inv = (await api(`/${code}`).catch(() => null))?.invite;
+    if (!inv || inv.finished || inv.spent) return null;
+    return inv.role === 'captain' ? { title: `You’re captain of ${inv.teamName}`, text: `${inv.organiser || 'The organiser'} chose you for ${inv.name}. Create your player and your captain’s page opens next.` }
+      : { title: `${inv.captain || inv.organiser || 'Your captain'} wants you in ${inv.teamName}`, text: `Create your player and you’re in the team for ${inv.name}.` };
+  }
+
+  // ── Being put in a Ryder Cup by someone else ───────────────────
+  // The organiser's own places: their team if they captain one, and their seat if they play
+  async function claim(rec, { fresh = false } = {}) {
+    const { t } = rec.live, team = rec.me && ['blue', 'red'].find(k => t.cup.teams[k].captain?.id === rec.me);
+    if (!rec.me) return;
+    try {
+      const got = await api(`/${rec.code}/seat`, 'POST', { id: rec.me, ...(team ? { team } : {}) }, rec.secret, { rec, account: true });
+      if (got.captain && team) { rec.cap = got.captain; if (fresh) rec.capNew = true; }
+      if (got.player) rec.seat = got.player.key;
+      await keep(rec);
+    } catch (e) { console.warn('[tournament] no seat yet', e.code); }
+  }
+  let askedMine = 0;
+  const triedMine = new Map();
+  async function lookMine() {
+    const token = app.me() && navigator.onLine && !hiddenNow() && Date.now() - askedMine > 55e3 ? await app.account(false) : null;
+    if (!token) return;
+    askedMine = Date.now();
+    let got;
+    try { got = await api('/mine', 'GET', null, null, { account: true }); } catch (e) { if (e.code !== 'offline') askedMine = Date.now() + 10 * 60e3; return; }
+    const gone = read(FORGOTTEN, {});
+    for (const [as, x] of [...got.captain.map(q => ['captain', q]), ...got.player.map(q => ['player', q])]) {
+      const rec = await get(x.code), id = `${as}:${x.code}`;
+      if (as === 'captain' ? rec?.cap?.team === x.team : rec?.seat) continue;
+      if (rec?.deletedAt || rec?.gone || Math.max(rec?.removedAt ?? 0, gone[x.code] ?? 0) > x.at || triedMine.get(id) === x.at) continue;
+      triedMine.set(id, x.at);
+      try {
+        const places = await api(`/${x.code}/seat`, 'POST', {}, null, { account: true }), now = (await get(x.code)) ?? blank(x.code), was = !!now.live && inIt(now);
+        now.squads = true; now.watch = false; delete now.removedAt; all.set(now.code, now);
+        if (places.captain && now.cap?.team !== places.captain.team) { now.cap = places.captain; now.capNew = true; }
+        if (places.player) { now.me = places.player.id; now.seat = places.player.key; if (!was && !places.captain) now.joinNew = true; }
+        await refresh(now.code);
+        if (now.status === 'finished' && !was) { all.delete(now.code); await app.store.delete(now.code).catch(() => {}); continue; }
+        await keep(now); app.changed();
+      } catch (e) { if (e.code === 'offline') triedMine.delete(id); else if (!all.get(x.code)?.live) all.delete(x.code); }
+    }
+    if (app.homeOn()) paintHome(); else if (shown === 'hub' && isShown()) hub('now');
+    cup.paintButton();
+  }
+  // A captain's messages reach their players' phones within a minute or so of being sent
+  async function lookNews() {
+    if (hiddenNow() || !navigator.onLine) return;
+    const due = [...all.values()].filter(r => r.live && isSquad(r) && (r.seat || r.cap) && r.status !== 'finished' && !r.gone && !isHidden(r) && Date.now() - r.seenAt > 45e3).slice(0, 3);
+    await Promise.allSettled(due.map(async r => {
+      const got = await api(`/${r.code}/news`, 'GET', null, null, { rec: r }), v = r.live.view ?? {}, last = got.messages.at(-1)?.id;
+      if (got.view.team !== v.team || got.view.id !== v.id || got.view.sees !== v.sees) { await refresh(r.code); return; }
+      if (last === (r.live.messages ?? []).at(-1)?.id) return;
+      r.live.messages = got.messages; await keep(r); cup.paintMessage();
+    }));
+  }
+  setInterval(() => { lookNews(); if (app.homeOn() || (shown === 'hub' && isShown())) lookMine(); }, 60e3);
+  document.addEventListener('visibilitychange', () => { if (!hiddenNow()) { lookNews(); lookMine(); } });
+
+  // ── Going to the captain's page from anywhere, and back ────────
+  // Whatever was open stays as it was, half-finished changes too.
+  let from = null;
+  const screenNow = () => document.querySelector('.screen.active')?.id ?? null;
+  const onCaptain = () => /^(capt|pick|invite|add)(-|$)/.test(shown ?? '');
+  function mark() {
+    const id = screenNow(), nav = $('bottom-nav');
+    if (id === 'screen-tourn') { if (!onCaptain()) from = { page: drawn, view, backTo }; return; }
+    from = { screen: id, top: window.scrollY, nav: nav.style.display, tab: nav.querySelector('.bottom-nav-btn.active')?.id };
+  }
+  function enterCaptain(rec) { if (!rec) return; mark(); cup.captain(rec); app.friendsChanged(); }   // whoever joined by invite is a friend by now
+  function leaveCaptain() {
+    const f = from, rec = all.get(view?.code);
+    from = null;
+    if (f?.screen === 'screen-home') { app.goHome(); return; }
+    if (f?.screen) { app.showScreen(f.screen, f.tab); $('bottom-nav').style.display = f.nav; window.scrollTo(0, f.top); return; }
+    if (f?.page && !['busy', 'fail'].includes(f.page.key)) { view = f.view; backTo = f.backTo; page(f.page); view?.draw(); return; }
+    if (rec) home(rec); else hub();
+  }
+  const captainBusy = () => { const id = screenNow(); return !id || (id === 'screen-tourn' && (onCaptain() || shown === 'recruit')); };
   const same = s => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 
   function check(rec, who = null) {
@@ -489,7 +647,7 @@ export function createTournaments(app) {
           ${t.rounds.map(x => fact(`Round ${x.n}`, `${isCup(t) ? `${cupGame(x.game).title}<br>` : ''}${esc(x.course?.name ?? 'Course to be picked')}${x.date ? `, ${dayText(x.date)}` : ''}${prov(x.course) && `<br>${prov(x.course)}`}`)).join('')}</dl>
         ${t.status === 'finished' ? '<div class="su-note is-amber"><b>This tournament has finished</b><span>You can still see the result.</span></div>' : `
         ${label('Joining as')}<div class="su-card"><div class="su-row">${who ? `<span class="gi-avatar">${esc(initials(who.name))}</span><span class="su-id"><b>${esc(who.name)}</b><small>Handicap ${app.fmtIndex(who.adj ?? who.hcp)}</small></span>` : '<span class="su-id"><b>Who are you?</b></span>'}<button type="button" class="su-pill" data-a="other">${who ? 'Not me' : 'Choose'}</button></div></div>
-        ${who && isCup(t) ? `${label('Your team')}<div class="su-card"><div class="su-row"><span class="su-id"><b>${known && teamOf(t, who.id) ? esc(t.cup.teams[teamOf(t, who.id)].name) : 'To be decided'}</b><small>${known && teamOf(t, who.id) ? 'Your captain picks the pairings' : 'The organiser will put you in a team'}</small></span></div></div>` : who ? `${label('Your group')}<div class="su-card"><div class="su-row">${g ? `${badge(g.id.slice(1), true)}<span class="su-id"><b>Group ${g.id.slice(1)}${g.time ? `, tee time ${esc(g.time)}` : ''}</b><small>${g.players.length > 1 ? `With ${esc(list(g.players.filter(i => i !== who.id).map(name)))}` : 'Just you so far'}</small></span>` : '<span class="su-id"><b>Group to be assigned</b><small>The organiser will put you in a group</small></span>'}</div></div>
+        ${who && isCup(t) ? `${label('Your team')}<div class="su-card"><div class="su-row"><span class="su-id"><b>${known && teamOf(t, who.id) ? esc(t.cup.teams[teamOf(t, who.id)].name) : 'To be decided'}</b><small>${known && teamOf(t, who.id) ? 'Your captain picks the pairings' : isSquad(rec) ? 'If your captain sent you an invite, open that instead' : 'The organiser will put you in a team'}</small></span></div></div>` : who ? `${label('Your group')}<div class="su-card"><div class="su-row">${g ? `${badge(g.id.slice(1), true)}<span class="su-id"><b>Group ${g.id.slice(1)}${g.time ? `, tee time ${esc(g.time)}` : ''}</b><small>${g.players.length > 1 ? `With ${esc(list(g.players.filter(i => i !== who.id).map(name)))}` : 'Just you so far'}</small></span>` : '<span class="su-id"><b>Group to be assigned</b><small>The organiser will put you in a group</small></span>'}</div></div>
         ${known ? '<p class="su-lead su-gap">The organiser already added you, so you won’t appear twice.</p>' : ''}` : ''}`}
         <p class="su-err" id="tk-err"></p>
         <button type="button" class="tn-link" data-a="watch">Just see the leaderboard</button>`,
@@ -499,8 +657,9 @@ export function createTournaments(app) {
         next: async (_, btn) => {
           btn.disabled = true; btn.textContent = 'Joining…';
           try {
-            const { id } = await api(`/${rec.code}/join`, 'POST', { id: who.id, name: who.name, hcp: who.adj ?? who.hcp });
+            const { id, key } = await api(`/${rec.code}/join`, 'POST', { id: who.id, name: who.name, hcp: who.adj ?? who.hcp }, null, { account: isSquad(rec) });
             rec.me = id; rec.watch = false;
+            if (key) { rec.seat = key; all.set(rec.code, rec); await refresh(rec.code).catch(() => {}); await keep(rec); open(rec.code, { quiet: true }); return; }
             if (!rec.live.players.some(p => p.id === id)) rec.live.players.push({ id, name: who.name, hcp: who.hcp, adj: who.hcp, from: currentRound(t)?.n ?? 1, added: true });
             if (!rec.live.joined.includes(id)) rec.live.joined.push(id);
             await keep(rec); open(rec.code, { quiet: true });
@@ -541,7 +700,7 @@ export function createTournaments(app) {
       return;
     }
     // Joined, but the server lost track of it: joining again is harmless
-    if (rec.me && !isHidden(rec) && rec.status !== 'finished' && !rec.live.joined.includes(rec.me)) { const p = rec.live.players.find(x => x.id === rec.me); const u = p ?? app.me(); if (u) api(`/${code}/join`, 'POST', { id: rec.me, name: u.name, hcp: u.adj ?? u.hcp }).catch(() => {}); }
+    if (rec.me && !isSquad(rec) && !isHidden(rec) && rec.status !== 'finished' && !rec.live.joined.includes(rec.me)) { const p = rec.live.players.find(x => x.id === rec.me); const u = p ?? app.me(); if (u) api(`/${code}/join`, 'POST', { id: rec.me, name: u.name, hcp: u.adj ?? u.hcp }).catch(() => {}); }
     if (!view) home(rec); else if (view.code === code && isShown()) view.draw();
     flush();
   }
@@ -622,7 +781,7 @@ export function createTournaments(app) {
         key: `code-${code}`, title: t.name, meta: fresh ? 'Published, ready for players' : 'Code and invite link', back: () => home(rec),
         body: `<div class="su-card tn-qr"><div id="tn-qr" aria-hidden="true"></div><b>${code}</b><p>Scan the QR or enter this code to join</p><p>Players with the app should scan this from inside Leaderboard (Home → Scan a code) so it opens in their profile.</p></div>
           <div class="su-two"><button type="button" class="su-pill is-dark" data-a="share">Share link</button><button type="button" class="su-pill" data-a="copy">Copy link</button></div>
-          ${isCup(t) && isOrg(rec) ? '<button type="button" class="su-second tn-wide" data-a="captains">Send the captains their links</button>' : ''}
+          ${isCup(t) && isOrg(rec) ? '<button type="button" class="su-second tn-wide" data-a="captains">Captains and their invites</button>' : ''}
           ${label('Who has joined')}<div class="su-card">${players.map(p => { const g = r ? groupOf(r, p.id) : null; return `<div class="su-row"><span class="gi-avatar">${esc(initials(p.name))}</span><span class="su-id"><b>${esc(p.name)}</b><small>${p.id === rec.me && isOrg(rec) ? 'Organiser, ' : ''}${isCup(t) ? esc(t.cup.teams[teamOf(t, p.id)]?.name ?? 'no team yet') : g ? `group ${g.id.slice(1)}` : 'no group yet'}</small></span>${joined.includes(p.id) ? tag('Joined') : tag('Waiting', 'amber')}</div>`; }).join('') || '<p class="su-lead">Nobody yet.</p>'}</div>
           <p class="su-lead su-gap">Players don’t have to join for you to score them.</p>`,
         foot: footer('Go to tournament', { note: `${who} of ${plural(players.length, 'player')} ${players.length === 1 ? 'has' : 'have'} joined` }),
@@ -979,7 +1138,7 @@ export function createTournaments(app) {
     const el = $('home-tourn'), items = following().map(rec => ({ rec, it: homeItem(rec) })).filter(x => x.it);
     const isCard = x => x.it.ready && !putOff.has(`${x.rec.code}:${x.it.n}`);
     const cards = items.filter(isCard), rows = items.filter(x => !isCard(x)).sort((a, b) => !!(b.it.ready || b.it.first) - !!(a.it.ready || a.it.first)).slice(0, 3);
-    const html = cards.map(({ rec, it }) => `<div class="tn-hero on-dark"><small>${esc(rec.live.t.name)}, round ${it.n}</small><h2>All scores are in${it.n === rec.live.t.rounds.length ? ' — tournament complete' : ''}</h2><button type="button" class="su-next" data-a="approve" data-v="${rec.code}">Review &amp; approve results</button><button type="button" class="tn-later" data-a="later" data-v="${rec.code}:${it.n}">Later</button></div>`).join('')
+    const html = cup.banners() + cards.map(({ rec, it }) => `<div class="tn-hero on-dark"><small>${esc(rec.live.t.name)}, round ${it.n}</small><h2>All scores are in${it.n === rec.live.t.rounds.length ? ' — tournament complete' : ''}</h2><button type="button" class="su-next" data-a="approve" data-v="${rec.code}">Review &amp; approve results</button><button type="button" class="tn-later" data-a="later" data-v="${rec.code}:${it.n}">Later</button></div>`).join('')
       + rows.map(({ rec, it }) => `<button type="button" class="home-wide" data-a="${it.a}" data-v="${rec.code}"><span><b>${esc(rec.live.t.name)}</b><small>${it.raw ? it.sub : esc(it.sub)}</small></span>${it.tag ? tag(it.tag, it.kind ?? 'lime') : chevron}</button>`).join('');
     if (el.dataset.html === html) return;
     el.dataset.html = html; el.innerHTML = html; el.hidden = !html;
@@ -989,7 +1148,8 @@ export function createTournaments(app) {
       if (b.dataset.a === 'later') { putOff.add(b.dataset.v); paintHome(); }
       else if (b.dataset.a === 'approve') closePage(rec);
       else if (b.dataset.a === 'board' || b.dataset.a === 'pairs') board(rec, { from: null });
-      else if (b.dataset.a === 'pick') cup.pick(rec, rec.cap.team, 'captain');
+      else if (b.dataset.a === 'capt') enterCaptain(rec);
+      else if (b.dataset.a === 'pick') { mark(); cup.pick(rec, rec.cap.team, 'captain'); }
       else open(rec.code);
     };
   }
@@ -997,7 +1157,7 @@ export function createTournaments(app) {
   async function atHome() {
     paintHome();   // at once, so an old card is never seen
     await loadAll();
-    paintHome();
+    paintHome(); lookMine();
     const ask = following().filter(r => r.status !== 'finished' && !r.gone && (r.follow || homeItem(r)) && Date.now() - r.seenAt > 5000).slice(0, 5);
     await Promise.allSettled(ask.map(r => refresh(r.code).catch(() => {}).then(() => notice(all.get(r.code)))));
     lookAgain(() => app.homeOn() && paintHome());
@@ -1185,9 +1345,11 @@ export function createTournaments(app) {
   // Every change starts from the latest copy, so two organisers don't undo each other
   async function change(rec, make) {
     take(rec, await latest(rec));
+    const squad = isSquad(rec);
+    if (squad && !rec.live.view?.org) throw new Error('You are no longer an organiser of this tournament.');
     const patch = make(rec.live);
     if (!patch) return false;
-    take(rec, await api(`/${rec.code}`, 'PUT', patch, rec.secret));
+    take(rec, await api(`/${rec.code}`, 'PUT', squad ? { ...patch, view: 'org' } : patch, rec.secret, { rec, account: squad && JSON.stringify(patch).includes('"cid"') }));
     return true;
   }
   async function run(btn, busy, fn) {
@@ -1460,7 +1622,7 @@ export function createTournaments(app) {
   ctx.pickCourse = done => plainPick((course, cancelled) => (cancelled ? startWizard(ctx, { resume: true }) : done(course)));
 
   const cup = createCup({
-    app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, take, refresh, isOrg, all, sha256, seenText, linkFor, roundStarted, allIn, leave, wipe, pastPage, check, fix, carryOn, startPage, closePage, published, downPage, secondOrganiser, handicaps, finishEarly, finalPage,
+    app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, take, refresh, isOrg, all, sha256, seenText, linkFor, roundStarted, allIn, leave, wipe, pastPage, check, fix, carryOn, startPage, closePage, published, downPage, leaveCaptain, enterCaptain, captainBusy, mark, claim, secondOrganiser, handicaps, finishEarly, finalPage,
     pickCourse: (...a) => pickCourse(...a), repaintHome: () => { if (app.homeOn()) paintHome(); }, shownKey: () => (isShown() ? shown : null),
     show: (rec, draw) => { view = { code: rec.code, draw }; }, viewing: draw => view?.draw === draw && isShown(),
   });
@@ -1473,7 +1635,7 @@ export function createTournaments(app) {
     const link = read(PENDING, null);
     if (link?.code && app.me()) { write(PENDING, null); if (Date.now() - link.at < 7 * 864e5) { arrive(link); return true; } }
     if (Object.keys(outbox()).length) flush();
-    all.forEach(notice);
+    all.forEach(notice); cup.paintMessage(); cup.paintButton(); lookMine(); lookNews();
     waitingFor().forEach(r => refresh(r.code).catch(() => {}));
     return false;
   }
@@ -1488,6 +1650,7 @@ export function createTournaments(app) {
     if (shown.startsWith('draft-')) return { at: 'setup', code: shown };
     const code = view?.code, [kind, of, sub] = shown.split('-');
     if (!code || of !== code) return null;
+    if (kind === 'capt') return ['screen-game', 'screen-leaderboard'].includes(from?.screen) ? null : { at: 'capt', code };
     if (['home', 'final', 'down', 'past'].includes(kind)) return { at: 'open', code };
     return ['board', 'sky'].includes(kind) ? { at: 'board', code, tab: kind === 'board' ? sub : undefined, round: backTo === 'round' } : null;
   }
@@ -1497,12 +1660,12 @@ export function createTournaments(app) {
     if (p.at === 'draft') { startWizard(ctx, { resume: true }); return true; }
     const rec = await get(p.code);
     if (!rec?.live) return false;
-    if (p.at === 'open') open(p.code); else board(rec, { from: p.round ? 'round' : null, tab: p.tab });
+    if (p.at === 'capt') cup.captain(rec); else if (p.at === 'open') open(p.code); else board(rec, { from: p.round ? 'round' : null, tab: p.tab });
     return true;
   }
 
   return {
-    place, back, hub: () => hub('now'), open, join, arrive, exists, start, unsent, flush, saved, send, tell, atHome, dropped, forRound, finishing, finished, get,
+    place, back, hub: () => hub('now'), open, join, arrive, exists, peek, screenChanged: () => cup.paintButton(), start, unsent, flush, saved, send, tell, atHome, dropped, forRound, finishing, finished, get,
     boardFor: async code => { const rec = await get(code); if (rec?.live) board(rec, { from: 'round' }); },
     onPaint: fn => { painter = fn; }, watch: code => refresh(code).then(paint).catch(() => {}),
   };

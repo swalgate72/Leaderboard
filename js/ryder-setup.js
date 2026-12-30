@@ -1,27 +1,27 @@
 // ================================================================
 // LEADERBOARD — js/ryder-setup.js
-// Setting up a Ryder Cup: details, rounds and formats, players, teams, handicaps, review.
+// Setting up a Ryder Cup: details, rounds and formats, handicaps, captains, any players already known, review.
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES } from './formats.js?v=20261230a';
-import { openRules } from './setup.js?v=20261230a';
-import { esc, plural, list, avatar, answer, num, gate, personRow, shuffleMotion } from './setup-ui.js?v=20261230a';
-import { holesOf } from './standings.js?v=20261230a';
-import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261230a';
-import { label, seg, footer, newId, firstNames, roundsPart, addPage, quickAdd, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20261230a';
+import { ALLOWANCES } from './formats.js?v=20261230b';
+import { openRules } from './setup.js?v=20261230b';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20261230b';
+import { holesOf } from './standings.js?v=20261230b';
+import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261230b';
+import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20261230b';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
   lead: 'Two teams, one point for every match.',
   chips: ['Two teams', 'Match Play', 'Captains pick'],
   aim: 'Win more points than the other team. Every match is worth 1 point, and a halved match gives each side ½.',
-  how: ['Each player is in Blue or Red. Each team has a captain, who can play or not.', 'Before each round, both captains choose their pairings in order of play without seeing the other team’s.', 'When both are in, everyone sees the matches at the same moment.', 'Each match is scored on one phone, hole by hole.'],
+  how: ['Each player is in Blue or Red. Each team has a captain, who can play or not.', 'Captains recruit their own players. The organiser sets the fewest a team can have, and a team can have more.', 'Before each round, both captains choose their pairings in order of play without seeing the other team’s.', 'When both are in, everyone sees the matches at the same moment.', 'Each match is scored on one phone, hole by hole.'],
   scoring: ['The side that wins more holes wins the match and 1 point.', 'A match level after the last hole gives each side ½.', 'A match ends as soon as one side is further ahead than the holes left. 3&2 means three up with two to play.', 'The target is half the points on offer plus ½. If the teams finish level, the match is drawn.'],
   handicaps: 'The lowest handicap in each match plays off zero and the others get the difference, at the allowance the organiser chose. Pairs playing one ball use a pair handicap.',
   example: 'Ten players a side play five Foursomes, five Better Ball and ten Singles. That is 20 points, so 10½ wins.',
   choices: ['Foursomes, Better Ball, Greensomes, Scramble, Shamble or Singles for each round', 'Handicap allowance, or scratch'],
-  note: 'If one team has more players, some sit out each round. The captain chooses who.',
+  note: 'A team can have more players than play in a round. The captain chooses who sits out.',
 } };
 
 // ── Team names and scores, always Blue on the left ───────────────
@@ -32,8 +32,9 @@ export const dot = team => `<i class="cup-dot is-${team}" aria-hidden="true"></i
 /**
  * Putting players in teams: tap a player, then a team.
  * st = { picked }, cup = the draft's or tournament's cup. fixed(id) = already has a match, so can't change team.
+ * choose(k) = the page's own way to choose a captain.
  */
-export function teamsPart(ctx, st, redraw, { cup, players, fixed = () => false, changed = () => {}, bar = null }) {
+export function teamsPart(ctx, st, redraw, { cup, players, fixed = () => false, changed = () => {}, bar = null, choose = null }) {
   const name = firstNames(players), byId = new Map(players.map(p => [p.id, p])), out = new Set(cup.out ?? []);
   const has = k => cup.teams[k].players.filter(id => byId.has(id) && !out.has(id)), placed = new Set(TEAMS.flatMap(k => cup.teams[k].players));
   const loose = players.filter(p => !placed.has(p.id)).map(p => p.id), gone = [...out].filter(id => byId.has(id));
@@ -60,9 +61,10 @@ export function teamsPart(ctx, st, redraw, { cup, players, fixed = () => false, 
       chip: id => { st.picked = st.picked === id ? null : id; redraw(); },
       to: k => { place(st.picked, k); done(); },
       nobody: () => { place(st.picked, null); done(); },
-      makeCapt: () => { setCaptain(at, { id: st.picked, name: byId.get(st.picked).name }); done(); },
+      makeCapt: () => { const p = byId.get(st.picked); setCaptain(at, { id: p.id, name: p.name, ...(p.cid ? { cid: p.cid } : {}) }); done(); },
       team: k => renameTeam(ctx, cup, k, () => { changed(); redraw(); }),
       capt: k => {
+        if (choose) { choose(k); return; }
         const ids = has(k), x = cup.teams[k];
         ctx.sheet({
           title: `Captain of ${x.name}`, text: 'The captain picks the pairings for each round. They can play or not.',
@@ -78,6 +80,33 @@ export function teamsPart(ctx, st, redraw, { cup, players, fixed = () => false, 
       },
     },
   };
+}
+/**
+ * Choosing a captain when captains recruit: you, a friend, someone already in the team, or anyone by name.
+ * done(c): c = { id, name, hcp?, cid? }, with id null for someone who has to be invited.
+ */
+export function pickCaptain(ctx, { cup, k, players = [], done }) {
+  const { app } = ctx, me = app.me(), low = s => String(s ?? '').trim().toLowerCase(), x = cup.teams[k], other_ = cup.teams[k === 'blue' ? 'red' : 'blue'];
+  const friends = [...app.friends()].sort((a, b) => (b.playCount ?? 0) - (a.playCount ?? 0) || String(a.name).localeCompare(String(b.name)));
+  const people = [...(me ? [{ ...me, sub: 'You', here: true, me: true }] : []), ...x.players.map(id => players.find(p => p.id === id)).filter(Boolean).map(p => ({ name: p.name, hcp: p.hcp, id: p.id, cid: p.cid, sub: 'In the team' })), ...friends.map(f => ({ name: f.name, hcp: f.hcp, cid: f.cloudPlayerId ?? null, sub: f.cloudPlayerId ? 'Told in their app' : 'You send them an invite' }))]
+    .filter((p, i, all) => all.findIndex(q => low(q.name) === low(p.name)) === i && low(p.name) !== low(other_.captain?.name) && !other_.players.some(id => low(players.find(q => q.id === id)?.name) === low(p.name)));
+  ctx.sheet({
+    title: `Captain of ${x.name}`, text: 'They recruit the team and pick who plays in each round.',
+    html: `<div class="cup-sheet is-${k}">${people.length > 6 ? '<label class="su-field"><input id="cc-q" type="search" placeholder="Search" autocomplete="off" aria-label="Search friends"></label>' : ''}<div class="su-card tn-scroll">${people.map((p, i) => `<button type="button" class="su-row" data-i="${i}">${avatar(p.name)}<span class="su-id"><b>${esc(p.name)}</b><small>${p.sub}</small></span>${low(x.captain?.name) === low(p.name) ? captBadge() : ''}</button>`).join('')}</div>
+      <label class="su-field"><span>Not on the list? Type their name, then send them an invite</span><input id="cc-name" type="text" maxlength="40" autocapitalize="words" autocomplete="off" value=""></label><p class="su-why" data-why></p></div>`,
+    buttons: [{ label: 'Use this name', main: true, stay: true, run: () => { const v = document.getElementById('cc-name').value.trim().replace(/\s+/g, ' '); if (!v) return; ctx.closeSheet(); done({ id: null, name: v }); } }, { label: 'Cancel', quiet: true }],
+    wire: el => {
+      const box = el.querySelector('#cc-name'), say = () => gate(el, !box.value.trim() ? 'Tap someone above, or type a name' : low(box.value) === low(other_.captain?.name) ? 'They are captain of the other team' : ''), rows = el.querySelectorAll('[data-i]');
+      box.addEventListener('input', say); say();
+      el.querySelector('#cc-q')?.addEventListener('input', e => rows.forEach((r, i) => { r.style.display = app.nameMatches(people[i].name, e.target.value) ? '' : 'none'; }));
+      rows.forEach(b => b.addEventListener('click', () => {
+        const p = people[Number(b.dataset.i)], had = players.find(q => low(q.name) === low(p.name));
+        ctx.closeSheet();
+        // Someone without the app plays once they have opened their invite
+        done(p.id || had ? { id: p.id ?? had.id, name: p.name, hcp: p.hcp, cid: p.cid ?? had?.cid } : p.me || p.cid ? { id: newId(), name: p.name, hcp: Number(p.hcp) || 0, cid: p.cid, isNew: true, me: p.me } : { id: null, name: p.name });
+      }));
+    },
+  });
 }
 export function renameTeam(ctx, cup, k, done) {
   const x = cup.teams[k];
@@ -132,6 +161,10 @@ export function cupRounds(ctx, d, redraw, { locked = () => false } = {}) {
   };
 }
 
+// ── The fewest players a team can have ───────────────────────────
+export const sizeStep = (n, by) => Math.min(MOST, Math.max(2, n + by));
+export const sizeCard = n => `<div class="su-card"><div class="su-row cap-size"><span class="su-id"><b>${num('min', plural(n, 'player'))}</b><small>This many play in each round. A team can have more, and rest some.</small></span><button type="button" data-a="size" data-v="-1" aria-label="One fewer"${n > 2 ? '' : ' disabled'}>−</button><button type="button" data-a="size" data-v="1" aria-label="One more"${n < MOST ? '' : ' disabled'}>+</button></div></div>`;
+
 // ── Handicaps ────────────────────────────────────────────────────
 export function cupOptions(ctx, s, redraw) {
   const set = (k, f = x => x) => v => { s[k] = f(v); ctx.saved?.(); redraw(); };
@@ -157,20 +190,23 @@ export function pointsCard(t) {
 // ================================================================
 // THE SIX STEPS
 // ================================================================
-const STEPS = ['', 'details', 'rounds', 'players', 'teams', 'handicaps', 'review'];
-const STEP_TITLES = ['', 'New Ryder Cup', 'Rounds and formats', 'Who is playing?', 'Teams and captains', 'Handicaps', 'Ready to publish?'];
+const STEPS = ['', 'details', 'rounds', 'handicaps', 'captains', 'players', 'review'];
+const STEP_TITLES = ['', 'New Ryder Cup', 'Rounds and formats', 'Handicaps', 'Choose the captains', 'Players, optional', 'Ready to publish?'];
+const MIN_TEAM = 12, MOST = 72;   // the size it starts at, and the most the server takes
 
 export function startCupWizard(ctx, { draft }) {
   const { app } = ctx, d = draft, st = { picked: null };
   if (d.kind !== 'cup') {
     const first = d.rounds[0], team = (name, short) => ({ name, short, players: [], captain: null, turn: 0 });
     Object.assign(d, {
-      kind: 'cup', step: 1, cup: { teams: { blue: team('Blue', 'BLU'), red: team('Red', 'RED') }, out: [] },
+      kind: 'cup', step: 1, cup: { min: MIN_TEAM, teams: { blue: team('Blue', 'BLU'), red: team('Red', 'RED') }, out: [] },
       settings: { game: 'ryder', pct: 100, basis: 'course', change: 'off', ties: 'share', lock: 'closed', ld: [], ntp: [], size: 4, relief: 'club1' },
       rounds: ['foursomes', 'betterball', 'singles'].map((game, i) => ({ ...first, n: i + 1, game, turns: { blue: 0, red: 0 }, date: null, groups: [] })),
       own: [], open: 0, back: false,
     });
   }
+  // A setup from before captains recruited: the pages are in a different order now
+  if (!d.cup.min) { d.cup.min = Math.max(2, Math.min(...TEAMS.map(k => d.cup.teams[k].players.length)) || MIN_TEAM); d.step = 1; }
   d.id ??= newId();
   const save = () => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
   ctx.keepDraft = save;
@@ -188,16 +224,17 @@ export function startCupWizard(ctx, { draft }) {
     page({
       back: ctx.hub,
       body: `${label('What kind of tournament?')}${seg('kind', [['points', 'Leaderboard'], ['cup', 'Ryder Cup']], 'cup')}
-        <p class="su-lead su-gap">Two teams. Captains pick their pairings in secret, and every match is worth a point.</p>
+        <p class="su-lead su-gap">Two teams. Captains recruit their players and pick their pairings in secret, and every match is worth a point.</p>
         <label class="su-field"><span>Tournament name</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
         <label class="su-field"><span>Description, optional</span><input id="tw-desc" type="text" maxlength="300" autocomplete="off" placeholder="Anything players should know" value="${esc(d.desc)}"></label>
         <div class="su-two"><label class="su-field"><span>Starts, optional</span><input id="tw-starts" type="date" value="${esc(d.starts ?? '')}"></label><label class="su-field"><span>Ends, optional</span><input id="tw-ends" type="date" value="${esc(d.ends ?? '')}"></label></div>
         ${label('Teams', 'Tap to rename')}<div class="cup-names">${TEAMS.map(k => `<button type="button" class="is-${k}" data-a="team" data-v="${k}"><b>${esc(d.cup.teams[k].name)}</b><small>${esc(d.cup.teams[k].short)} on the board</small></button>`).join('')}</div>
+        ${label('Minimum team size')}${sizeCard(d.cup.min)}
         <button type="button" class="tn-link" data-a="rules">How a Ryder Cup works</button>`,
       foot: footer(ahead('Next: rounds'), { why: detailsWhy(d) }),
       segs: { kind: v => { if (v === 'points') { clearDraft(); ctx.startPlain({ id: d.id, name: d.name, desc: d.desc, starts: d.starts, ends: d.ends }); ctx.keepDraft(); } } },
       on: {
-        rules: () => openRules(RYDER_RULES), team: k => renameTeam(ctx, d.cup, k, redraw),
+        rules: () => openRules(RYDER_RULES), team: k => renameTeam(ctx, d.cup, k, redraw), size: v => { d.cup.min = sizeStep(d.cup.min, Number(v)); redraw(); },
         next: () => {
           if (detailsWhy(d)) return;
           if (d.starts && !d.rounds[0].date) d.rounds[0].date = d.starts;
@@ -209,40 +246,52 @@ export function startCupWizard(ctx, { draft }) {
   }
   function rounds() {
     const part = cupRounds(wctx, d, redraw);
-    page({ back: backTo(1), body: part.html, foot: footer(ahead('Next: players'), { why: part.why }), segs: part.segs, on: { ...part.on, next: () => onward(3) }, wire: part.wire });
+    page({ back: backTo(1), body: part.html, foot: footer(ahead('Next: handicaps'), { why: part.why }), segs: part.segs, on: { ...part.on, next: () => onward(3) }, wire: part.wire });
+  }
+  // A captain chosen from friends is in the team from the start. They can say they are not playing on their own page.
+  function setCaptain(k, c) {
+    const x = d.cup.teams[k], was = x.captain;
+    if (was?.id && was.own) { d.players = d.players.filter(p => p.id !== was.id); x.players = x.players.filter(i => i !== was.id); if (was.id === d.me) d.me = null; }
+    if (c?.id) {
+      if (c.isNew) { d.players.push({ id: c.id, name: c.name, hcp: c.hcp, ...(c.cid ? { cid: c.cid } : {}) }); if (c.me) d.me = c.id; }
+      TEAMS.forEach(q => { d.cup.teams[q].players = d.cup.teams[q].players.filter(i => i !== c.id); if (q !== k && d.cup.teams[q].captain?.id === c.id) d.cup.teams[q].captain = null; });
+      x.players.unshift(c.id);
+    }
+    x.captain = c && { id: c.id, name: c.name, ...(c.cid ? { cid: c.cid } : {}), ...(c.isNew ? { own: true } : {}) };
+    redraw();
+  }
+  const choose = k => pickCaptain(ctx, { cup: d.cup, k, players: d.players, done: c => setCaptain(k, c) });
+  function captains() {
+    page({
+      back: backTo(3),
+      body: `<p class="su-lead">Each captain recruits their own team, picks the pairings and can message their players.</p>
+        ${TEAMS.map(k => { const x = d.cup.teams[k], c = x.captain, how = !c ? 'Recruits and picks for this team' : c.id && c.id === d.me ? 'You' : c.cid ? 'Told in their app when you publish' : 'You send them an invite after you publish';
+          return `<button type="button" class="cap-choose is-${k}" data-a="choose" data-v="${k}"><small>${esc(x.name)}</small><b>${c ? `${captBadge()} ${esc(c.name)}` : 'Choose a captain'}</b><span>${how}</span></button>`; }).join('')}`,
+      foot: footer(ahead('Next: players'), { note: TEAMS.every(k => d.cup.teams[k].captain) ? '' : 'You can choose a captain later' }),
+      on: { choose, next: () => onward(5) },
+    });
   }
   const addMore = guest => addPage(ctx, { guest, taken: () => d.players.map(p => p.name), back: draw, done: more => { more.forEach(p => d.players.push({ id: newId(), ...p })); redraw(); } });
   function players() {
-    const quick = quickAdd(ctx, d.players.map(p => p.name), p => { d.players.push({ id: newId(), ...p }); redraw(); });
+    const part = teamsPart(ctx, st, redraw, { cup: d.cup, players: d.players, choose, bar: () => '<button type="button" class="su-pill" data-a="one">Handicap or take out</button>' });
+    const deal = d.players.length > 3 ? dealTeams(d.cup, d.players, () => { st.picked = null; redraw(); }, app.toast) : { html: '', on: {} };
     page({
-      back: backTo(2),
-      body: `<div class="su-two tn-first"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="guest">Add guest</button></div>
-        ${d.players.length ? `${label(plural(d.players.length, 'player'))}<div class="su-card">${d.players.map(p => personRow({ name: p.name, sub: `Handicap ${app.fmtIndex(p.hcp)}${p.id === d.me ? ', you' : ''}`, action: `<button type="button" class="su-pill" data-a="one" data-v="${p.id}" aria-label="Change ${esc(p.name)}">Change</button>` })).join('')}</div>` : ''}
-        ${quick.html}
-        <p class="su-lead su-gap">Players can also join later with the code. You then put them in a team.</p>`,
-      foot: footer(ahead('Next: teams'), { why: d.players.length > 1 ? '' : `Add ${d.players.length ? 'one more player' : 'two players'} to continue` }),
+      back: backTo(4),
+      body: `${st.picked ? '' : '<p class="su-lead">Your captains recruit their own players, so you can skip this. Or add anyone you already know is playing.</p>'}
+        <div class="su-two"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="guest">Add guest</button></div>
+        ${d.players.length ? `<div class="su-gap">${deal.html}${part.html}</div>` : ''}`,
+      foot: footer(ahead('Next: review')),
       on: {
-        ...quick.on,
-        friends: () => addMore(false), guest: () => addMore(true), next: () => onward(4),
-        one: id => { const p = d.players.find(x => x.id === id); ctx.sheet({ title: p.name, buttons: [
+        ...part.on, ...deal.on, friends: () => addMore(false), guest: () => addMore(true), next: () => { d.back = false; go(6); },
+        one: () => { const id = st.picked, p = d.players.find(x => x.id === id); ctx.sheet({ title: p.name, buttons: [
           { label: 'Change handicap', main: true, stay: true, run: () => { ctx.closeSheet(); ctx.askIndex(p.name, app.fmtIndex(p.hcp), h => { p.hcp = h; redraw(); }); } },
-          { label: 'Take out', danger: true, run: () => { d.players = d.players.filter(x => x !== p); if (id === d.me) d.me = null; TEAMS.forEach(k => { const x = d.cup.teams[k]; x.players = x.players.filter(i => i !== id); if (x.captain?.id === id) x.captain = null; }); redraw(); } }, { label: 'Cancel', quiet: true }] }); },
+          { label: 'Take out', danger: true, run: () => { d.players = d.players.filter(x => x !== p); if (id === d.me) d.me = null; st.picked = null; TEAMS.forEach(k => { const x = d.cup.teams[k]; x.players = x.players.filter(i => i !== id); if (x.captain?.id === id) x.captain = null; }); redraw(); } }, { label: 'Cancel', quiet: true }] }); },
       },
-    });
-  }
-  function teams() {
-    const part = teamsPart(ctx, st, redraw, { cup: d.cup, players: d.players }), deal = dealTeams(d.cup, d.players, () => { st.picked = null; redraw(); }, app.toast), n = k => d.cup.teams[k].players.length;
-    page({
-      back: backTo(3),
-      body: `${st.picked ? '' : '<p class="su-lead">Let the app do it, or tap a player and then a team. Teams can be different sizes.</p>'}${deal.html}${part.html}
-        ${n('blue') !== n('red') && n('blue') && n('red') ? `<p class="su-lead su-gap">${esc(d.cup.teams[n('blue') > n('red') ? 'blue' : 'red'].name)} have ${Math.abs(n('blue') - n('red'))} more. The captain chooses who sits out.</p>` : ''}`,
-      foot: footer(ahead('Next: handicaps'), { why: TEAMS.every(n) ? '' : 'Put players in both teams to continue' }),
-      on: { ...part.on, ...deal.on, next: () => onward(5) },
     });
   }
   function options() {
     const part = cupOptions(wctx, d.settings, draw);
-    page({ back: backTo(4), body: `${part.html}<div class="su-card su-gap"><div class="su-row"><span class="su-id"><b>Second organiser</b><small>They get the same controls</small></span><button type="button" class="su-pill" data-a="second">${d.second ? 'Yes' : 'Add'}</button></div></div>`, foot: footer(ahead('Next: review')), segs: part.segs, on: { second: () => { d.second = !d.second; redraw(); }, next: () => { d.back = false; go(6); } } });
+    page({ back: backTo(2), body: `${part.html}<div class="su-card su-gap"><div class="su-row"><span class="su-id"><b>Second organiser</b><small>They get the same controls</small></span><button type="button" class="su-pill" data-a="second">${d.second ? 'Yes' : 'Add'}</button></div></div>`, foot: footer(ahead('Next: captains')), segs: part.segs, on: { second: () => { d.second = !d.second; redraw(); }, next: () => onward(4) } });
   }
   function review() {
     const t = asT(), s = d.settings, no = t.rounds.findIndex(r => !matchCount(t, r));
@@ -250,19 +299,20 @@ export function startCupWizard(ctx, { draft }) {
     page({
       back: backTo(5),
       body: `${d.desc ? `<p class="su-lead">${esc(d.desc)}</p>` : ''}
-        <div class="cup-names">${TEAMS.map(k => { const x = d.cup.teams[k]; return `<div class="is-${k}"><b>${esc(x.name)}</b><small>${plural(x.players.length, 'player')}<br>${x.captain ? `${captBadge()} ${esc(x.captain.name)}` : 'No captain yet'}</small></div>`; }).join('')}</div>
+        <div class="cup-names">${TEAMS.map(k => { const x = d.cup.teams[k]; return `<div class="is-${k}"><b>${esc(x.name)}</b><small>${plural(x.players.length, 'player')} so far<br>${x.captain ? `${captBadge()} ${esc(x.captain.name)}` : 'No captain yet'}</small></div>`; }).join('')}</div>
         ${pointsCard(t)}
         ${label('Your choices')}<div class="su-card">
           ${answer('Name', esc(d.name), 1)}
           ${d.rounds.map((r, i) => answer(`Round ${i + 1}, ${cupGame(r.game).title}`, roundText(ctx.app, r), `2:${i}`)).join('')}
-          ${answer('Players', plural(d.players.length, 'player'), 3)}
-          ${answer('Teams and captains', TEAMS.map(k => `${esc(d.cup.teams[k].name)}, ${d.cup.teams[k].players.length}`).join('<br>'), 4)}
-          ${answer('Handicaps', s.pct ? `${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}, off the lowest in the match` : 'Scratch, no shots', 5)}</div>
+          ${answer('Minimum team size', plural(d.cup.min, 'player'), 1)}
+          ${answer('Captains', TEAMS.map(k => `${esc(d.cup.teams[k].name)}: ${esc(d.cup.teams[k].captain?.name ?? 'not chosen')}`).join('<br>'), 4)}
+          ${answer('Players so far', d.players.length ? TEAMS.map(k => `${esc(d.cup.teams[k].name)}, ${d.cup.teams[k].players.length}`).join('<br>') : 'The captains recruit them', 5)}
+          ${answer('Handicaps', s.pct ? `${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}, off the lowest in the match` : 'Scratch, no shots', 3)}</div>
         ${loose.length ? `<div class="su-note is-amber"><b>${plural(loose.length, 'player')} without a team</b><span>${esc(list(loose.map(p => p.name)))}. You can put them in a team after you publish.</span></div>` : ''}
-        ${noCap.length ? `<div class="su-note is-amber"><b>${esc(list(noCap.map(k => d.cup.teams[k].name)))} ${noCap.length > 1 ? 'have' : 'has'} no captain</b><span>You can choose one later, or pick the pairings yourself.</span></div>` : ''}
-        ${loose.length || noCap.length ? '<button type="button" class="su-second tn-wide" data-a="teams">Change the teams</button>' : ''}<p class="su-err" id="tw-pub"></p>`,
-      foot: footer(publishing ? 'Publishing…' : 'Publish Ryder Cup', { why: no >= 0 ? `Round ${no + 1} needs at least ${cupGame(d.rounds[no].game).size} players in each team` : '', note: 'You get a code for players and a link for each captain' }),
-      on: { edit: jump, teams: () => jump(4), next: publish },
+        ${noCap.length ? `<div class="su-note is-amber"><b>${esc(list(noCap.map(k => d.cup.teams[k].name)))} ${noCap.length > 1 ? 'have' : 'has'} no captain</b><span>You can choose one later. Until then you recruit and pick for them.</span></div>` : ''}
+        ${loose.length ? '<button type="button" class="su-second tn-wide" data-a="teams">Change the teams</button>' : ''}<p class="su-err" id="tw-pub"></p>`,
+      foot: footer(publishing ? 'Publishing…' : 'Publish Ryder Cup', { why: no >= 0 ? `Round ${no + 1} needs at least ${cupGame(d.rounds[no].game).size} players in each team` : '', note: 'Your captains are told, or you send them their invite' }),
+      on: { edit: jump, teams: () => jump(5), next: publish },
     });
   }
   async function publish(_, btn) {
@@ -279,7 +329,7 @@ export function startCupWizard(ctx, { draft }) {
   }
   function draw() {
     if (d.step > 2 && !d.rounds[0].course) d.step = 2;
-    ({ 1: details, 2: rounds, 3: players, 4: teams, 5: options, 6: review }[d.step] ?? details)();
+    ({ 1: details, 2: rounds, 3: options, 4: captains, 5: players, 6: review }[d.step] ?? details)();
   }
   redraw();
 }

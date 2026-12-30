@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20261230a';
+window.APP_BUILD = '20261230b';
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
 // If the scorer hasn't chosen their tee yet, open their card first and run `fn` after Confirm/Cancel
@@ -51,12 +51,12 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20261230a';
+} from '../provider.js?v=20261230b';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261230a';
-import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261230a';
-import { courseList } from './course-list.js?v=20261230a';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261230a';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20261230b';
+import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20261230b';
+import { courseList } from './course-list.js?v=20261230b';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20261230b';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -73,16 +73,16 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-} from '../scoring.js?v=20261230a';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261230a';
-import { packRound, slimState } from './round-link.js?v=20261230a';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20261230a';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261230a';
-import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261230a';
-import { scanQr, leaderboardCode } from './scan.js?v=20261230a';
-import { createUpdater } from './update.js?v=20261230a';
-import { createInstall } from './install.js?v=20261230a';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261230a';
+} from '../scoring.js?v=20261230b';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20261230b';
+import { packRound, slimState } from './round-link.js?v=20261230b';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20261230b';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20261230b';
+import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20261230b';
+import { scanQr, leaderboardCode } from './scan.js?v=20261230b';
+import { createUpdater } from './update.js?v=20261230b';
+import { createInstall } from './install.js?v=20261230b';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20261230b';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -91,12 +91,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20261230a';
+} from './cloud.js?v=20261230b';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20261230a';
+} from './cloud-backup.js?v=20261230b';
 
 
 // ================================================================
@@ -1703,7 +1703,10 @@ async function _renderSignupInvite() {
   const show = (title, text) => els.forEach(el => { el.hidden = !title; el.innerHTML = title ? `<b>${_esc(title)}</b><span>${_esc(text)}</span>` : ''; });
   if (!pending) {
     const tourn = peekPending();
-    if (tourn) { document.getElementById('np-sample').style.display = 'none'; show('You’re invited to a tournament', 'Create your player and it opens next.'); } else show('');
+    if (tourn) { document.getElementById('np-sample').style.display = 'none'; show('You’re invited to a tournament', 'Create your player and it opens next.');
+      const cup = tourn.secret || tourn.captain ? null : await tourneyFlow.peek(tourn.code);   // a Ryder Cup captain's or team's invite says more
+      if (cup && peekPending()?.code === tourn.code) show(cup.title, cup.text);
+    } else show('');
     return;
   }
   document.getElementById('np-sample').style.display = 'none';   // room for the invite above the buttons
@@ -3273,6 +3276,7 @@ function showScreen(id) {
   const el = document.getElementById(id);
   if (el) { el.classList.add('active'); window.scrollTo(0, 0); }
   updater.screenChanged();
+  tourneyFlow.screenChanged();
   // Debug: log every screen transition to console
   console.log('[NAV]', id);
   try {
@@ -4587,12 +4591,19 @@ const tourneyFlow = createTournaments({
   addCourse: onSaved => { cwiz.returnTo = 'flow'; cwiz.onSaved = onSaved; openCourseWizard(null); },
   provisional: c => _isProv(c), badge: badgeHtml, checkFirst: _checkFirst, requestCourse: () => openCourseRequest(), courseList,
   teeOf: course => teeOfCard(allCourses, course, course.tee.name),
-  showScreen, goHome: () => showHome(), homeOn: () => document.getElementById('screen-home').classList.contains('active'),
+  showScreen: (id, tab) => { showScreen(id); if (tab) setActiveBottomNav(tab); }, goHome: () => showHome(), homeOn: () => document.getElementById('screen-home').classList.contains('active'),
   showNav: on => { document.getElementById('bottom-nav').style.display = on ? 'flex' : 'none'; if (on) setActiveBottomNav(null); },
   sheet: setupFlow.sheet, closeSheet: setupFlow.closeSheet,
   store: idbTournaments, workerUrl: SYNC_WORKER_URL, siteUrl: 'https://ldrbd.app/',
   qr: async url => (await getQRMod()).toSVG(url, { errorCorrectionLevel: 'M', margin: 1, width: 190, color: { dark: '#06281b', light: '#ffffff' } }),
   scan: () => openScanner('tournament'), toast: _toast, showCopy: _showCopy, changed: () => backupSoon(),
+  // The key to this player's cloud account, made first if they have none and make is true. null when there is none to be had.
+  account: async make => {
+    const id = cloudIdentity();
+    if (id || !make || _cloudOff() || !_myDisplayName()) return id?.deviceToken ?? null;
+    return (await ensureCloudIdentity({ displayName: _myDisplayName(), handicapIndex: currentProfile?.hcp ?? null, legacyAlias: _cfProfileLoad()?.alias ?? null }))?.deviceToken ?? null;
+  },
+  friendsChanged: () => { _syncCloudFriends().catch(e => console.warn('[cloud] friends sync:', e.code ?? e.message)); },
   round: () => gameState, startRound: _startTournamentRound, openRound: _openTournamentRound, endRound: _endTournamentRound,
   toScoring: () => { showScreen('screen-game'); renderGameTopBar(); renderScoreHeader(); renderHolePanel(); },
   older: {
@@ -16241,6 +16252,8 @@ document.getElementById('btn-backup-import')?.addEventListener('click', () => {
       await profileSave(profile);
       const invite = peekPendingInvite();
       if (invite) setPendingInvite({ ...invite, auto: true });   // the page said they would be connected
+      const tourn = peekPending();
+      if (tourn) keepPending({ ...tourn, auto: true });
       _setLoggedOut(false);
       installer.signedUp();
       currentProfile = { ...(currentProfile ?? {}), ...profile };
@@ -18120,7 +18133,7 @@ window.addEventListener('pagehide', () => {
 // UPDATES — js/update.js finds, fetches and applies a new build. This part
 // says when the app can be left, and puts the same page back afterwards.
 // ================================================================
-const APP_BUILD = '20261230a';
+const APP_BUILD = '20261230b';
 const RETURN_KEY = 'lb-update-return';
 let _booted = false;        // sign-in has finished, so there is a page to come back to
 let _holeTouched = false;   // something on the hole's scoring panel has been tapped

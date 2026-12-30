@@ -91,7 +91,7 @@
 const CORS = {
   'Access-Control-Allow-Origin':  '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Course-Key, X-Organiser-Secret, ' +
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Course-Key, X-Organiser-Secret, X-Cup-Keys, ' +
     'X-Backup-Id, X-Base-Revision, X-Schema-Version, X-App-Version, X-Checksum-Sha256, X-Backup-Encoding, X-Data-Bytes, X-Force',
   'Access-Control-Expose-Headers': 'X-Backup-Id, X-Backup-Revision, X-Backup-Encoding, X-Checksum-Sha256, X-Schema-Version, X-Created-At, X-Data-Bytes',
 };
@@ -1227,6 +1227,7 @@ async function handleRosterAddPlayer(code, request, env) {
 //   t2:<CODE>:pick:<round>:<team>:<turn>   Ryder Cup: a captain's pairings, in order of play. Never sent to
 //                                  anyone but that captain. Once both teams are in, the round's groups are made
 //                                  from them. Unlocking raises the turn, so an old pick can't come back.
+//   A Ryder Cup whose captains recruit keeps its people in D1 instead of :players and :joined. See Ryder Cup squads.
 //   t2del:<CODE>:<time>            an organiser deleted it for everyone then. The tournament keeps deletedAt and
 //                                  can be restored by an organiser for 60 days. t2tidy clears up after that.
 // The order, countback and handicap changes are worked out in the app (js/standings.js).
@@ -1274,6 +1275,12 @@ const T2_CUP_GAMES = { singles: 1, betterball: 2, foursomes: 2, greensomes: 2, s
 const T2_TEAMS = ['blue', 'red'];
 
 function t2cup(c) {
+  const min = parseInt(c?.min, 10) || 0;
+  if (min) {   // the teams' players and captains are kept in D1: see Ryder Cup squads
+    const teams = {};
+    for (const k of T2_TEAMS) { const name = t2text(c.teams?.[k]?.name, 24); if (!name) return null; teams[k] = { name, short: t2text(c.teams[k].short, 4).toUpperCase() || name.slice(0, 3).toUpperCase(), players: [], captain: null, turn: 0 }; }
+    return { teams, out: [], hashes: {}, min: Math.min(T2_MAX_PEOPLE / 2, Math.max(1, min)), locked: !!c.locked };
+  }
   const seen = new Set(), teams = {};
   for (const k of T2_TEAMS) {
     const x = c?.teams?.[k], players = x?.players;
@@ -1287,7 +1294,7 @@ function t2cup(c) {
   return { teams, out: (Array.isArray(c.out) ? c.out : []).filter(id => T2_ID.test(id)).slice(0, T2_MAX_PEOPLE), hashes: { blue: c.hashes.blue, red: c.hashes.red } };
 }
 const t2team = (t, k) => t.cup.teams[k].players.filter(id => !t.cup.out.includes(id));
-const t2need = (t, r) => { const size = T2_CUP_GAMES[r.game]; return size * Math.floor(Math.min(...T2_TEAMS.map(k => t2team(t, k).length)) / size); };
+const t2need = (t, r) => { const size = T2_CUP_GAMES[r.game]; return size * Math.floor((t.cup.min || Math.min(...T2_TEAMS.map(k => t2team(t, k).length))) / size); };
 const t2pickKey = (code, r, team, turn = r.turns?.[team] ?? 0) => `${code}:pick:${r.n}:${team}:${turn}`;
 // Whether these players can be this team's pairings: the right number, all in the team, nobody twice
 const t2pickOk = (t, r, team, ids) => { const own = new Set(t2team(t, team)); return Array.isArray(ids) && ids.length > 0 && ids.length === t2need(t, r) && new Set(ids).size === ids.length && ids.every(id => own.has(id)); };
@@ -1298,6 +1305,7 @@ const t2held = (t, r, team, p) => !!p && p.game === r.game && t2pickOk(t, r, tea
 // Fill in the matches of any round both captains have picked, and note who is in for the rest
 async function t2reveal(env, code, t) {
   if (!t?.cup) return t;
+  t = await cupFill(env, code, t);
   const picks = {};
   const rounds = await Promise.all(t.rounds.map(async r => {
     if (r.status === 'closed' || r.groups.length) return r;
@@ -1309,7 +1317,11 @@ async function t2reveal(env, code, t) {
   }));
   return { ...t, rounds, picks };
 }
-const t2captain = async (t, key) => { const h = key && t.cup ? await sha256Hex(t2text(key, 80)) : null; return h ? T2_TEAMS.find(k => t.cup.hashes[k] === h) ?? null : null; };
+const t2captain = async (env, code, t, key) => {
+  const h = key && t.cup ? await sha256Hex(t2text(key, 80)) : null;
+  if (h && squads(t)) return (await cupRun(env, `SELECT who FROM cup_keys WHERE key_hash = ? AND code = ? AND role = 'captain'`, h, code).first())?.who ?? null;
+  return h ? T2_TEAMS.find(k => t.cup.hashes[k] === h) ?? null : null;
+};
 
 function t2rounds(list) {
   if (!Array.isArray(list) || !list.length || list.length > T2_MAX_ROUNDS) return null;
@@ -1384,10 +1396,12 @@ const t2freeze = (env, code, t, next) => Promise.all(next.rounds.filter(r => t2f
   .map(async r => t2put(env, `${code}:closed:${r.n}`, await t2cards(env, code, next, r.n))));
 
 // Everything a phone needs to draw the tournament, in one answer
-async function t2live(env, code, t) {
-  const { organiserHash: _o, picks, ...safe } = t;
+// who: see cupWho(). Only a Ryder Cup whose captains recruit answers different people differently.
+async function t2live(env, code, t, who = null) {
+  const { organiserHash: _o, organiserId: _i, picks, people, heads: _h, ...safe } = t;
   if (safe.cup) { const { hashes: _c, ...cup } = safe.cup; safe.cup = cup; }
-  const [saved, joined] = await Promise.all([t2get(env, code + ':players'), t2get(env, code + ':joined')]);
+  const [saved, joined] = people ? [people.map(p => ({ id: p.id, name: p.name, hcp: p.hcp, adj: p.adj, from: p.first_round, ...(p.changes ? { changes: JSON.parse(p.changes) } : {}) })), Object.fromEntries(people.filter(p => p.joined_at).map(p => [p.id, {}]))]
+    : await Promise.all([t2get(env, code + ':players'), t2get(env, code + ':joined')]);
   const players = saved ?? [], known = new Set(players.map(p => p.id)), scores = {}, claims = {};
   const added = Object.entries(joined ?? {}).filter(([id, j]) => j.name && !known.has(id)).map(([id, j]) => ({ id, name: j.name, hcp: j.hcp, adj: j.hcp, from: j.from ?? 1, added: true }));
   await Promise.all(t.rounds.map(async r => {
@@ -1400,7 +1414,8 @@ async function t2live(env, code, t) {
       if (c) claims[r.n][g.id] = { name: c.name, at: c.at };
     }));
   }));
-  return { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now() };
+  const live = { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now() };
+  return people ? { ...cupHide(live, who), view: { org: !!who?.org, team: who?.team ?? null, id: who?.id ?? null, sees: who?.sees ?? null }, messages: await cupMessages(env, code, who) } : live;
 }
 
 // Deleted by an organiser: nobody can open, join or score it until an organiser restores it
@@ -1415,14 +1430,14 @@ async function t2delete(env, code, t) {
   return json({ ok: true, deletedAt });
 }
 async function t2restore(env, code, t) {
-  const { deletedAt, ...kept } = t;
-  if (!deletedAt) return json(await t2live(env, code, await t2reveal(env, code, t)));
+  const { deletedAt, ...kept } = t, org = { org: true };   // only an organiser gets here
+  if (!deletedAt) return json(await t2live(env, code, await t2reveal(env, code, t), org));
   if (Date.now() - deletedAt >= T2_DELETED * 1000) return t2fail('not_found', 'That code did not work', 404);
   // Always later than the deletion, so a phone can tell this copy from one read before it
   const next = { ...kept, restoredAt: Math.max(Date.now(), deletedAt + 1) };
   await t2put(env, code, next);
   await env.GAMES.delete(t2delKey(code, deletedAt));
-  return json(await t2live(env, code, await t2reveal(env, code, next)));
+  return json(await t2live(env, code, await t2reveal(env, code, next), org));
 }
 // The tournament itself expires after 60 days. This takes its players and scores with it, a tournament or two at a time.
 async function t2tidy(env) {
@@ -1432,19 +1447,357 @@ async function t2tidy(env) {
     if (!t || t.deletedAt === Number(at)) {
       const names = (await kvKeys(env, `t2:${code}:`, 401)).map(k => k.name);
       await Promise.all([...(t ? ['t2:' + code] : []), ...names.slice(0, 400)].map(k => env.GAMES.delete(k)));
+      await cupWipe(env, [code]);
       if (names.length > 400) continue;   // the rest next time
     }
     await env.GAMES.delete(t2delKey(code, at));
   }
 }
-const t2tidySoon = (env, ctx) => ctx?.waitUntil(t2tidy(env).catch(e => console.error('t2tidy', e)));
+const t2tidySoon = (env, ctx) => ctx?.waitUntil(t2tidy(env).then(() => cupTidy(env)).catch(e => console.error('t2tidy', e)));
+
+// ── Ryder Cup squads ──────────────────────────────────────────────
+// From build 20261230b a Ryder Cup has t.cup.min, the smallest team the organiser allows. Its captains recruit
+// their own players, so who is in it changes from many phones at once. That is kept in D1, where every phone sees
+// a change at once, and not in the KV record. cupFill() puts it back into the shape older Ryder Cups have.
+//   cup_people     players: their team, handicap, and player_id if they have a Leaderboard account
+//   cup_teams      each team's captain
+//   cup_invites    six-character codes, opened like a tournament's own: role 'captain' (once) or 'player' (a team's)
+//   cup_keys       what a phone shows to be let in as a captain or a player. Stored only as SHA-256
+//   cup_messages   from a captain, with the ids of exactly who each was sent to
+// A captain or player is only ever sent their own team, and the matches once they are out.
+// The tables are made the first time a phone asks whether this server is ready.
+const CUP_TABLES = [
+  `CREATE TABLE IF NOT EXISTS cup_people (code TEXT NOT NULL, id TEXT NOT NULL, team TEXT, name TEXT NOT NULL, hcp REAL NOT NULL, adj REAL NOT NULL, first_round INTEGER NOT NULL DEFAULT 1, changes TEXT, is_out INTEGER NOT NULL DEFAULT 0, player_id TEXT, joined_at INTEGER, added_at INTEGER NOT NULL, PRIMARY KEY (code, id))`,
+  `CREATE INDEX IF NOT EXISTS idx_cup_people_player ON cup_people (player_id)`,
+  `CREATE TABLE IF NOT EXISTS cup_teams (code TEXT NOT NULL, team TEXT NOT NULL, captain_name TEXT, captain_person TEXT, captain_player_id TEXT, claimed_at INTEGER, named_at INTEGER, touched_at INTEGER NOT NULL, PRIMARY KEY (code, team))`,
+  `CREATE INDEX IF NOT EXISTS idx_cup_teams_player ON cup_teams (captain_player_id)`,
+  `CREATE TABLE IF NOT EXISTS cup_invites (invite TEXT PRIMARY KEY, code TEXT NOT NULL, team TEXT NOT NULL, role TEXT NOT NULL, used_by TEXT, used_at INTEGER, made_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_cup_invites_code ON cup_invites (code, team, role)`,
+  `CREATE TABLE IF NOT EXISTS cup_keys (key_hash TEXT PRIMARY KEY, code TEXT NOT NULL, role TEXT NOT NULL, who TEXT NOT NULL, made_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_cup_keys_code ON cup_keys (code, role, who)`,
+  `CREATE TABLE IF NOT EXISTS cup_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, team TEXT NOT NULL, audience TEXT NOT NULL, round INTEGER, body TEXT NOT NULL, people TEXT NOT NULL, sent_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_cup_messages_code ON cup_messages (code, team)`,
+];
+const CUP_ALL = ['cup_people', 'cup_teams', 'cup_invites', 'cup_keys', 'cup_messages'];
+const CUP_MESSAGES = 60;       // from one captain in one tournament
+const CUP_TEXT = 500;
+let cupMade = false;
+async function cupReady(env) {
+  if (!env.DB) return false;
+  if (cupMade) return true;
+  try { await env.DB.batch(CUP_TABLES.map(s => env.DB.prepare(s))); cupMade = true; } catch (e) { console.error('cup tables', e); }
+  return cupMade;
+}
+const squads = t => !!t?.cup?.min;
+const cupAll = async (env, sql, ...args) => (await env.DB.prepare(sql).bind(...args).all()).results;
+const cupRun = (env, sql, ...args) => env.DB.prepare(sql).bind(...args);
+
+// The tournament as the rest of this file expects it, with its teams and captains filled in
+async function cupFill(env, code, t) {
+  if (!squads(t)) return t;
+  const [people, heads] = await Promise.all([
+    cupAll(env, 'SELECT * FROM cup_people WHERE code = ? ORDER BY added_at, rowid', code), cupAll(env, 'SELECT * FROM cup_teams WHERE code = ?', code)]);
+  const teams = Object.fromEntries(T2_TEAMS.map(k => {
+    const h = heads.find(x => x.team === k);
+    return [k, { ...t.cup.teams[k], players: people.filter(p => p.team === k).map(p => p.id), captain: h?.captain_name ? { id: h.captain_person, name: h.captain_name, here: !!h.claimed_at, told: !!h.captain_player_id } : null }];
+  }));
+  return { ...t, cup: { ...t.cup, teams, out: people.filter(p => p.is_out).map(p => p.id) }, people, heads };
+}
+// What goes in the KV record: never the teams, which would soon be out of date
+function t2bare({ picks: _p, people: _q, heads: _h, ...t }) {
+  if (!squads(t)) return t;
+  const teams = Object.fromEntries(T2_TEAMS.map(k => [k, { ...t.cup.teams[k], players: [], captain: null }]));
+  return { ...t, cup: { ...t.cup, teams, out: [] } };
+}
+
+// Who is asking: { org, team: the team they captain, id: the player they are, sees: the team they may see }
+async function cupWho(request, env, code, t) {
+  const who = { org: await isOrganiser(request, t), team: null, id: null, sees: null };
+  const keys = (request.headers.get('X-Cup-Keys') ?? '').split(',').filter(k => /^[A-Za-z0-9_-]{32,64}$/.test(k)).slice(0, 2);
+  for (const k of keys) {
+    const row = await cupRun(env, 'SELECT role, who FROM cup_keys WHERE key_hash = ? AND code = ?', await sha256Hex(k), code).first();
+    if (row?.role === 'captain') who.team = row.who;
+    if (row?.role === 'player') who.id = row.who;
+  }
+  const me = who.id && await cupRun(env, 'SELECT team, is_out FROM cup_people WHERE code = ? AND id = ?', code, who.id).first();
+  if (!me) who.id = null;
+  who.sees = who.team ?? me?.team ?? null;
+  return who;
+}
+// The messages someone may read: a captain's own, and those sent to a player
+async function cupMessages(env, code, who) {
+  if (!who?.team && !who?.id) return [];
+  const rows = await cupAll(env, 'SELECT * FROM cup_messages WHERE code = ? ORDER BY id', code);
+  return rows.map(m => ({ ...m, people: JSON.parse(m.people) })).filter(m => m.team === who.team || m.people.includes(who.id))
+    .map(m => ({ id: m.id, team: m.team, to: m.audience, round: m.round, text: m.body, at: m.sent_at, ...(m.team === who.team ? { mine: true, n: m.people.length } : {}) }));
+}
+// Takes out of an answer everything this person should not see
+function cupHide(live, who) {
+  if (who?.org) return live;
+  const { t } = live, open = new Set(t.rounds.flatMap(r => r.groups.flatMap(g => g.players)));
+  if (who?.sees) t.cup.teams[who.sees].players.forEach(id => open.add(id));
+  if (who?.id) open.add(who.id);
+  const ok = id => open.has(id), teams = Object.fromEntries(T2_TEAMS.map(k => { const x = t.cup.teams[k]; return [k, { ...x, players: x.players.filter(ok), captain: x.captain && { name: x.captain.name, id: ok(x.captain.id) ? x.captain.id : null } }]; }));
+  return { ...live, t: { ...t, cup: { ...t.cup, teams, out: t.cup.out.filter(ok) } }, players: live.players.filter(p => ok(p.id)), joined: live.joined.filter(ok) };
+}
+
+// The Leaderboard account behind a request, or null. Nothing here needs one, but only an account can be sent notices.
+const cupAccount = async (request, env, ctx) => (await authenticate(request, env, ctx).catch(() => null))?.player ?? null;
+// Of these accounts, the ones that belong to friends of this person, or to them. Nobody else can be put in a tournament by id.
+async function cupFriendsOf(env, me, ids) {
+  const want = [...new Set(ids.filter(x => typeof x === 'string' && x))].slice(0, T2_MAX_PEOPLE), out = new Set();
+  if (!me || !want.length) return out;
+  const rows = await cupAll(env, 'SELECT player_low_id AS a, player_high_id AS b FROM friendships WHERE player_low_id = ?1 OR player_high_id = ?1', me.id);
+  const mine = new Set([me.id, ...rows.map(r => (r.a === me.id ? r.b : r.a))]);
+  want.forEach(x => { if (mine.has(x)) out.add(x); });
+  return out;
+}
+const cupBefriend = (env, a, b) => {
+  if (!a || !b || a === b) return [];
+  const [lo, hi] = friendPair(a, b);
+  return [cupRun(env, `INSERT OR IGNORE INTO friendships (player_low_id, player_high_id, created_at) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM players WHERE id IN (?1, ?2) AND status = 'active') = 2`, lo, hi, nowIso())];
+};
+async function cupKey(env, code, role, who) {
+  const key = newDeviceToken();
+  await env.DB.batch([
+    cupRun(env, 'INSERT INTO cup_keys (key_hash, code, role, who, made_at) VALUES (?, ?, ?, ?, ?)', await sha256Hex(key), code, role, who, Date.now()),
+    // Enough for someone's old and new phones
+    cupRun(env, 'DELETE FROM cup_keys WHERE code = ?1 AND role = ?2 AND who = ?3 AND key_hash NOT IN (SELECT key_hash FROM cup_keys WHERE code = ?1 AND role = ?2 AND who = ?3 ORDER BY made_at DESC, rowid DESC LIMIT 6)', code, role, who),
+  ]);
+  return key;
+}
+const cupInsert = (env, code, p) => cupRun(env, `INSERT INTO cup_people (code, id, team, name, hcp, adj, first_round, changes, player_id, joined_at, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  code, p.id, p.team ?? null, p.name, p.hcp, p.adj ?? p.hcp, p.from ?? 1, p.changes ? JSON.stringify(p.changes) : null, p.cid ?? null, p.joined ?? null, Date.now());
+
+// The organiser's choice of captain. c = null, or { id, name, hcp?, cid? }: id is their place in the team, if they play.
+// The captain before loses their keys and any invite not yet used, but stays in the team.
+async function cupSetCaptain(env, code, k, c, known) {
+  const name = c && t2text(c.name, 40), id = c && T2_ID.test(c.id ?? '') ? c.id : null, now = Date.now();
+  if (c && !name) return;
+  const was = id ? await cupRun(env, 'SELECT * FROM cup_people WHERE code = ? AND id = ?', code, id).first() : null;
+  const cid = c ? was?.player_id ?? (known.has(c.cid) ? c.cid : null) : null, other = k === 'blue' ? 'red' : 'blue';
+  await env.DB.batch([
+    cupRun(env, `DELETE FROM cup_keys WHERE code = ? AND role = 'captain' AND who = ?`, code, k),
+    cupRun(env, `DELETE FROM cup_invites WHERE code = ? AND team = ? AND role = 'captain'`, code, k),
+    ...(id && !was ? [cupInsert(env, code, { id, team: k, name, hcp: t2hcp(c.hcp), cid })] : id ? [cupRun(env, 'UPDATE cup_people SET team = ?, is_out = 0 WHERE code = ? AND id = ?', k, code, id)] : []),
+    cupRun(env, 'UPDATE cup_teams SET captain_name = ?, captain_person = ?, captain_player_id = ?, claimed_at = NULL, named_at = ?, touched_at = ? WHERE code = ? AND team = ?', name || null, id, cid, now, now, code, k),
+    // Nobody captains both
+    ...(cid || id ? [cupRun(env, 'UPDATE cup_teams SET captain_name = NULL, captain_person = NULL, captain_player_id = NULL, claimed_at = NULL WHERE code = ? AND team = ? AND ((captain_player_id IS NOT NULL AND captain_player_id = ?) OR (captain_person IS NOT NULL AND captain_person = ?))', code, other, cid, id)] : []),
+  ]);
+}
+// The organiser's changes to people and captains, from { players, removed, seats: { [id]: { team, out } }, captains: { blue, red } }
+async function cupChange(request, env, ctx, code, t, body, players) {
+  const caps = body.captains && typeof body.captains === 'object' ? body.captains : {}, raw = Array.isArray(body.players) ? body.players : [];
+  const ids = [...raw.map(p => p?.cid), ...T2_TEAMS.map(k => caps[k]?.cid)].filter(Boolean), known = ids.length ? await cupFriendsOf(env, await cupAccount(request, env, ctx), ids) : new Set();
+  const have = new Set((t.people ?? []).map(p => p.id)), played = new Set(t.rounds.flatMap(r => r.groups.flatMap(g => g.players))), todo = [];
+  const cids = new Map(raw.map(p => [p?.id, p?.cid])), taken = new Set((t.people ?? []).map(p => p.player_id).filter(Boolean));
+  (players ?? []).forEach(p => {
+    const changes = p.changes ? JSON.stringify(p.changes) : null;
+    if (have.has(p.id)) { todo.push(cupRun(env, 'UPDATE cup_people SET hcp = ?, adj = ?, changes = ? WHERE code = ? AND id = ?', p.hcp, p.adj, changes, code, p.id)); return; }
+    const cid = known.has(cids.get(p.id)) && !taken.has(cids.get(p.id)) ? cids.get(p.id) : null;
+    if (cid) taken.add(cid);
+    have.add(p.id); todo.push(cupInsert(env, code, { ...p, cid }));
+  });
+  Object.entries(body.seats ?? {}).slice(0, T2_MAX_PEOPLE).forEach(([id, s]) => {
+    if (!have.has(id) || !s) return;
+    if ('team' in s && !played.has(id)) todo.push(cupRun(env, 'UPDATE cup_people SET team = ? WHERE code = ? AND id = ?', T2_TEAMS.includes(s.team) ? s.team : null, code, id));
+    if ('out' in s) todo.push(cupRun(env, 'UPDATE cup_people SET is_out = ? WHERE code = ? AND id = ?', s.out ? 1 : 0, code, id));
+  });
+  (Array.isArray(body.removed) ? body.removed : []).slice(0, T2_MAX_PEOPLE).forEach(id => todo.push(...cupTakeOut(env, code, id, played.has(id))));
+  if (todo.length) await env.DB.batch(todo);
+  for (const k of T2_TEAMS) if (k in caps) await cupSetCaptain(env, code, k, caps[k], known);
+  await cupRun(env, 'UPDATE cup_teams SET touched_at = ? WHERE code = ?', Date.now(), code).run();
+}
+// Someone who has played stays on the board, but is not picked again
+const cupTakeOut = (env, code, id, played) => (played ? [cupRun(env, 'UPDATE cup_people SET is_out = 1 WHERE code = ? AND id = ?', code, id)] : [
+  cupRun(env, 'DELETE FROM cup_people WHERE code = ? AND id = ?', code, id), cupRun(env, `DELETE FROM cup_keys WHERE code = ? AND role = 'player' AND who = ?`, code, id),
+  cupRun(env, 'UPDATE cup_teams SET captain_person = NULL WHERE code = ? AND captain_person = ?', code, id)]);
+
+/**
+ * Someone joins, from the tournament's code (team null) or a team's invite. Safe to repeat.
+ * They are matched to a place already waiting for them by account, then by name. A name is only enough when nobody has
+ * that place yet, or when they came by the team's own invite, so nobody gets to see the other team by typing a name.
+ */
+async function cupJoin(env, code, t, { id, name, hcp }, me, team) {
+  if (t.status === 'finished') return t2fail('finished', 'This tournament has finished', 409);
+  name = t2text(name || me?.display_name, 40);
+  if (!T2_ID.test(id ?? '') || !name) return t2fail('invalid', 'Enter your name');
+  const now = Date.now(), mine = me && t.people.find(p => p.player_id === me.id), same = t.people.find(p => t2same(p.name) === t2same(name)), locked = t2fail('locked', 'Recruiting is closed for this tournament. Ask the organiser.', 409);
+  let p = mine;
+  if (!p && same) {
+    if (same.player_id && same.player_id !== me?.id) return t2fail('name_taken', `There is already a ${name} in this tournament. If that is you, ask your captain or the organiser to take you out, then try again.`, 409);
+    if (team ? same.team && same.team !== team : same.joined_at) return t2fail('name_taken', team ? `There is already a ${name} in this tournament. Ask the organiser.` : `${name} has already joined. If that is you, ask your captain for your team’s invite.`, 409);
+    p = same;
+  }
+  if (p) {
+    if (team && p.team && p.team !== team) return t2fail('other_team', 'You are already in the other team. Ask the organiser if that is wrong.', 409);
+    if (team && !p.team && t.cup.locked) return locked;
+    await cupRun(env, 'UPDATE cup_people SET joined_at = COALESCE(joined_at, ?), player_id = COALESCE(player_id, ?), team = COALESCE(team, ?) WHERE code = ? AND id = ?', now, me?.id ?? null, team, code, p.id).run();
+    return { id: p.id, team: p.team ?? team };
+  }
+  if (team && t.cup.locked) return locked;
+  if (t.people.length >= T2_MAX_PEOPLE) return t2fail('full', 'This tournament is full', 409);
+  if (t.people.some(x => x.id === id)) return t2fail('invalid', 'Could not join. Try again.');
+  await cupInsert(env, code, { id, team, name, hcp: t2hcp(hcp ?? me?.handicap_index), from: t.rounds.find(r => r.status !== 'closed')?.n ?? 1, cid: me?.id, joined: now }).run();
+  return { id, team };
+}
+
+const cupInviteOf = async (env, invite) => (env.DB ? cupRun(env, 'SELECT * FROM cup_invites WHERE invite = ?', invite).first().catch(() => null) : null);
+async function cupMakeInvite(env, code, team, role) {
+  const old = await cupRun(env, 'SELECT invite FROM cup_invites WHERE code = ? AND team = ? AND role = ? AND used_at IS NULL ORDER BY made_at DESC', code, team, role).first();
+  if (old) return old.invite;
+  for (let i = 0; i < 6; i++) {
+    const c = newInviteCode();
+    // Not a code that already opens something else
+    const used = await Promise.all([...['t2:', 'tourn:', 'game:'].map(k => env.GAMES.get(k + c)), cupInviteOf(env, c), cupRun(env, 'SELECT 1 FROM invites WHERE code = ?', c).first().catch(() => null)]);
+    if (used.some(Boolean)) continue;
+    await cupRun(env, 'INSERT INTO cup_invites (invite, code, team, role, made_at) VALUES (?, ?, ?, ?, ?)', c, code, team, role, Date.now()).run();
+    return c;
+  }
+  return null;
+}
+// /t/INVITE: what it is for, and POST /t/INVITE/accept
+async function handleCupInvite(request, env, ctx, inv, method, what) {
+  const saved = await t2get(env, inv.code);
+  if (!saved) return t2fail('not_found', 'That code did not work', 404);
+  if (saved.deletedAt) return t2gone(saved);
+  const t = await t2reveal(env, inv.code, saved), k = inv.team, x = t.cup.teams[k], me = await cupAccount(request, env, ctx);
+  const spent = inv.role === 'captain' && !!inv.used_at && inv.used_by !== me?.id;
+  if (!what && method === 'GET') return json({ invite: { code: inv.code, role: inv.role, team: k, teamName: x.name, captain: x.captain?.name ?? '', name: t.name, organiser: t.organiser, spent, locked: inv.role === 'player' && !!t.cup.locked, finished: t.status === 'finished' } });
+  if (what !== 'accept' || method !== 'POST') return err('Not found', 404);
+  if (!await rateLimit(env, 'cup_accept:' + await clientKey(request), 60, 3600)) return t2fail('busy', 'Too many tries. Wait a few minutes and try again.', 429);
+  const body = await t2body(request, 2000);
+  if (!body) return t2fail('invalid', 'Could not join. Try again.');
+  const code = inv.code;
+  if (inv.role === 'player') {
+    const got = await cupJoin(env, code, t, body, me, k);
+    if (got instanceof Response) return got;
+    const head = t.heads.find(h => h.team === k), ties = cupBefriend(env, me?.id, head?.captain_player_id);
+    if (ties.length) await env.DB.batch(ties);
+    return json({ code, role: 'player', team: k, player: { id: got.id, key: await cupKey(env, code, 'player', got.id) } });
+  }
+  // A captain's invite is for one person. They can open it again.
+  if (t.status === 'finished') return t2fail('finished', 'This tournament has finished', 409);
+  const now = Date.now(), won = await cupRun(env, `UPDATE cup_invites SET used_at = COALESCE(used_at, ?1), used_by = COALESCE(used_by, ?2) WHERE invite = ?3 AND (used_at IS NULL OR (used_by IS NOT NULL AND used_by = ?2))`, now, me?.id ?? null, inv.invite).run();
+  if (!won.meta.changes) return t2fail('invite_used', 'This captain invite has already been used. Ask the organiser for a new one.', 410);
+  const undo = () => cupRun(env, 'UPDATE cup_invites SET used_at = NULL, used_by = NULL WHERE invite = ?', inv.invite).run(), them = t.heads.find(h => h.team !== k);
+  if (!inv.used_at && me && them?.captain_player_id === me.id) { await undo(); return t2fail('other_team', `You are already captain of ${t.cup.teams[them.team].name}`, 409); }
+  let id = t.heads.find(h => h.team === k)?.captain_person ?? null;
+  if (!inv.used_at) {
+    // Captains play unless they say otherwise on their page
+    if (!id) { const got = await cupJoin(env, code, { ...t, cup: { ...t.cup, locked: false } }, body, me, k); id = got instanceof Response ? null : got.id; }
+    else await cupRun(env, 'UPDATE cup_people SET player_id = COALESCE(player_id, ?), joined_at = COALESCE(joined_at, ?) WHERE code = ? AND id = ?', me?.id ?? null, now, code, id).run();
+    await env.DB.batch([
+      cupRun(env, 'UPDATE cup_teams SET captain_name = ?, captain_person = ?, captain_player_id = ?, claimed_at = ? WHERE code = ? AND team = ?', t2text(body.name || me?.display_name, 40) || x.captain?.name || 'Captain', id, me?.id ?? null, now, code, k),
+      ...cupBefriend(env, me?.id, t.organiserId), ...cupBefriend(env, me?.id, them?.captain_player_id),
+    ]);
+  }
+  return json({ code, role: 'captain', team: k, captain: { team: k, key: await cupKey(env, code, 'captain', k) }, player: id ? { id, key: await cupKey(env, code, 'player', id) } : null });
+}
+
+// GET /t/mine: the Ryder Cups this account has been put in, so the app can say so
+async function cupMine(request, env, ctx) {
+  if (!env.DB) return t2fail('not_configured', 'Not set up', 503);
+  const me = await cupAccount(request, env, ctx);
+  if (!me) return t2fail('no_account', 'No account', 401);
+  try {
+    const [caps, plays] = await Promise.all([
+      cupAll(env, 'SELECT code, team, named_at AS at FROM cup_teams WHERE captain_player_id = ? ORDER BY named_at DESC LIMIT 20', me.id),
+      cupAll(env, 'SELECT code, team, added_at AS at FROM cup_people WHERE player_id = ? AND team IS NOT NULL ORDER BY added_at DESC LIMIT 20', me.id)]);
+    return json({ captain: caps, player: plays });
+  } catch { return json({ captain: [], player: [] }); }   // no Ryder Cup has been made here yet
+}
+
+// The rest of a Ryder Cup's own routes, once the tournament is loaded. Null when it is not one of them.
+async function handleCup(request, env, ctx, code, t, method, what, a, b) {
+  // This phone's owner takes up their place: by account, or the organiser on their own phone
+  if (what === 'seat' && a == null && method === 'POST') {
+    const body = (await t2body(request, 2000)) ?? {}, org = await isOrganiser(request, t), me = await cupAccount(request, env, ctx), now = Date.now();
+    const team = org && T2_TEAMS.includes(body.team) ? body.team : me ? t.heads.find(h => h.captain_player_id === me.id)?.team ?? null : null;
+    const id = (org && t.people.find(p => p.id === body.id)?.id) || (me && t.people.find(p => p.player_id === me.id)?.id) || null;
+    if (!team && !id) return t2fail('no_seat', 'You are not in this tournament any more', 404);
+    await env.DB.batch([
+      ...(id ? [cupRun(env, 'UPDATE cup_people SET joined_at = COALESCE(joined_at, ?), player_id = COALESCE(player_id, ?) WHERE code = ? AND id = ?', now, id === body.id ? me?.id ?? null : null, code, id)] : []),
+      ...(team && (!org || t.heads.find(h => h.team === team)?.captain_player_id === me?.id) ? [cupRun(env, 'UPDATE cup_teams SET claimed_at = COALESCE(claimed_at, ?) WHERE code = ? AND team = ?', now, code, team)] : []),
+    ]);
+    return json({ captain: team ? { team, key: await cupKey(env, code, 'captain', team) } : null, player: id ? { id, key: await cupKey(env, code, 'player', id) } : null });
+  }
+  // A captain's invite from the organiser, or a team's invite from its captain or the organiser
+  if (what === 'invite' && T2_TEAMS.includes(a) && b == null && method === 'POST') {
+    const body = (await t2body(request, 2000)) ?? {}, org = await isOrganiser(request, t), role = body.role === 'captain' ? 'captain' : 'player';
+    if (!org && (role === 'captain' || await t2captain(env, code, t, body.key) !== a)) return t2fail('not_captain', 'Only the organiser can do that', 401);
+    if (t.status === 'finished') return t2fail('finished', 'This tournament has finished', 409);
+    if (role === 'player' && t.cup.locked) return t2fail('locked', 'The organiser has closed recruiting', 409);
+    const invite = await cupMakeInvite(env, code, a, role);
+    return invite ? json({ invite }) : t2fail('busy', 'Could not make an invite. Try again.', 503);
+  }
+  const captainOnly = async max => { const body = await t2body(request, max), team = body && await t2captain(env, code, t, body.key); return { body, team }; };
+  const notCaptain = () => t2fail('not_captain', 'You are no longer captain of this team', 401);
+  // A captain adds players to their own team, or takes them out
+  if (what === 'squad' && a == null && method === 'POST') {
+    const { body, team } = await captainOnly(60000);
+    if (!team) return notCaptain();
+    if (t.status === 'finished') return t2fail('finished', 'This tournament has finished', 409);
+    const add = (Array.isArray(body.add) ? body.add : []).slice(0, T2_MAX_PEOPLE), head = t.heads.find(h => h.team === team);
+    if (t.cup.locked && add.some(p => !p?.me)) return t2fail('locked', 'The organiser has closed recruiting', 409);
+    const known = await cupFriendsOf(env, add.some(p => p?.cid) ? await cupAccount(request, env, ctx) : null, add.map(p => p?.cid)), from = t.rounds.find(r => r.status !== 'closed')?.n ?? 1;
+    const played = new Set(t.rounds.flatMap(r => r.groups.flatMap(g => g.players))), todo = [], refused = [], seen = new Set();
+    let count = t.people.length;
+    for (const p of add) {
+      const name = t2text(p?.name, 40), cid = p?.me ? head?.captain_player_id ?? null : known.has(p?.cid) ? p.cid : null;
+      if (!name || !T2_ID.test(p?.id ?? '') || seen.has(t2same(name))) continue;
+      seen.add(t2same(name));
+      const has = (cid && t.people.find(x => x.player_id === cid)) || t.people.find(x => t2same(x.name) === t2same(name));
+      if (has?.team && has.team !== team) { refused.push(name); continue; }
+      const id = has?.id ?? p.id;
+      if (has) todo.push(cupRun(env, 'UPDATE cup_people SET team = ?, is_out = 0, player_id = COALESCE(player_id, ?) WHERE code = ? AND id = ?', team, cid, code, id));
+      else { if (count++ >= T2_MAX_PEOPLE) return t2fail('full', 'This tournament is full', 409); todo.push(cupInsert(env, code, { id, team, name, hcp: t2hcp(p.hcp), from, cid })); }
+      if (p.me) todo.push(cupRun(env, 'UPDATE cup_teams SET captain_person = ? WHERE code = ? AND team = ?', id, code, team));
+    }
+    const own = new Set(t.cup.teams[team].players);
+    (Array.isArray(body.remove) ? body.remove : []).filter(id => own.has(id)).forEach(id => {
+      todo.push(...cupTakeOut(env, code, id, played.has(id)));
+    });
+    if (todo.length) await env.DB.batch(todo);
+    return json({ refused, live: await t2live(env, code, await t2reveal(env, code, t2bare(t)), await cupWho(request, env, code, t)) });
+  }
+  // One way, to the whole team or to those in the round being picked or played
+  if (what === 'message' && a == null && method === 'POST') {
+    const { body, team } = await captainOnly(8000);
+    if (!team) return notCaptain();
+    const text = String(body.text ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, CUP_TEXT), to = body.to === 'field' ? 'field' : 'team';
+    if (!text) return t2fail('invalid', 'Type a message first');
+    if (t.status === 'finished') return t2fail('finished', 'This tournament has finished', 409);
+    const r = t.rounds.find(x => x.status !== 'closed');
+    let people = t2team(t, team);
+    if (to === 'field') {
+      const pick = r && !r.groups.length ? await t2get(env, t2pickKey(code, r, team)) : null;
+      const field = new Set(r?.groups.length ? r.groups.flatMap(g => g.players) : t2held(t, r, team, pick) ? pick.ids : []);
+      people = people.filter(id => field.has(id));
+      if (!people.length) return t2fail('no_field', `Lock in your picks for round ${r?.n ?? ''} first, so there is somebody to send it to.`.replace('  ', ' '), 409);
+    }
+    if (!people.length) return t2fail('nobody', 'There is nobody in your team yet', 409);
+    const sent = await cupRun(env, 'SELECT COUNT(*) AS n FROM cup_messages WHERE code = ? AND team = ?', code, team).first();
+    if (sent.n >= CUP_MESSAGES) return t2fail('too_many', `A captain can send ${CUP_MESSAGES} messages in one tournament`, 429);
+    await cupRun(env, 'INSERT INTO cup_messages (code, team, audience, round, body, people, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)', code, team, to, r?.n ?? null, text, JSON.stringify(people), Date.now()).run();
+    return json({ n: people.length, messages: await cupMessages(env, code, { team }) });
+  }
+  return null;
+}
+const cupWipe = (env, codes) => (env.DB && codes.length ? env.DB.batch(codes.flatMap(c => CUP_ALL.map(x => cupRun(env, `DELETE FROM ${x} WHERE code = ?`, c)))).catch(() => {}) : null);
+// Tournaments that have run out of time in KV
+async function cupTidy(env) {
+  if (env.DB) await cupWipe(env, (await cupAll(env, 'SELECT code FROM cup_teams GROUP BY code HAVING MAX(touched_at) < ? LIMIT 5', Date.now() - (T2_TTL + 7 * 86400) * 1000).catch(() => [])).map(r => r.code));
+}
 
 async function handleT2(request, env, ctx, method, path) {
   if (!env.GAMES) return t2fail('not_configured', 'Tournaments are not set up on the server', 503);
   const [, , rawCode, what, a, b, extra] = path.split('/');
   if (extra != null) return err('Not found', 404);
 
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true });   // this server knows the Ryder Cup
+  // This server knows the Ryder Cup. v 2: and captains who recruit
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2 } : {}) });
+  if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
 
   if (!rawCode) {
     if (method !== 'POST') return err('Not found', 404);
@@ -1453,15 +1806,23 @@ async function handleT2(request, env, ctx, method, path) {
     if (f?.cup && !f.rounds?.every(r => r.game)) return t2fail('invalid', 'Every round needs a format');
     if (!f?.name || !f.settings || !f.rounds || !players) return t2fail('invalid', 'Some tournament details are missing or not valid');
     if (!/^[0-9a-f]{64}$/.test(body.organiserHash ?? '')) return t2fail('invalid', 'organiserHash required');
+    if (squads(f) && !await cupReady(env)) return t2fail('not_configured', 'The Ryder Cup is not ready on the server yet', 503);
     let code = null;
     for (let i = 0; i < 6 && !code; i++) {
       const c = makeCode(6);
       const used = await Promise.all(['t2:', 'tourn:', 'game:'].map(k => env.GAMES.get(k + c)));
-      if (!used.some(Boolean) && !(await kvKeys(env, `t2del:${c}:`, 1)).length) code = c;
+      if (!used.some(Boolean) && !(await kvKeys(env, `t2del:${c}:`, 1)).length && !await cupInviteOf(env, c)) code = c;
     }
     if (!code) return t2fail('busy', 'Could not make a code. Try again.', 503);
     t2tidySoon(env, ctx);
     const t = { desc: '', starts: null, ends: null, organiser: '', ...f, v: 2, code, status: 'open', organiserHash: body.organiserHash, createdAt: Date.now() };
+    if (squads(t)) {
+      t.organiserId = (await cupAccount(request, env, ctx))?.id ?? null;
+      await env.DB.batch(T2_TEAMS.map(k => cupRun(env, 'INSERT INTO cup_teams (code, team, touched_at) VALUES (?, ?, ?)', code, k, Date.now())));
+      await cupChange(request, env, ctx, code, t, body, players);
+      await t2put(env, code, t);
+      return json({ code }, 201);
+    }
     await Promise.all([t2put(env, code, t), t2put(env, code + ':players', players)]);
     return json({ code }, 201);
   }
@@ -1469,7 +1830,10 @@ async function handleT2(request, env, ctx, method, path) {
   const code = decodeURIComponent(rawCode).toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code)) return t2fail('not_found', 'That code did not work', 404);
   const saved = await t2get(env, code);
-  if (!saved) return t2fail('not_found', 'That code did not work', 404);
+  if (!saved) {
+    const inv = await cupInviteOf(env, code);
+    return inv && a == null ? handleCupInvite(request, env, ctx, inv, method, what) : t2fail('not_found', 'That code did not work', 404);
+  }
 
   // Deleting for everyone, and bringing it back
   if ((!what && method === 'DELETE') || (what === 'restore' && a == null && method === 'POST')) {
@@ -1479,9 +1843,12 @@ async function handleT2(request, env, ctx, method, path) {
     return t2delete(env, code, saved);
   }
   if (saved.deletedAt) return t2gone(saved);
+  // Asked for every minute by phones in a Ryder Cup: a captain's messages, and whether they still have their place
+  if (what === 'news' && a == null && method === 'GET' && squads(saved)) { const who = await cupWho(request, env, code, saved); return json({ view: who, messages: await cupMessages(env, code, who) }); }
   const t = await t2reveal(env, code, saved);
 
-  if (!what && method === 'GET') return json(await t2live(env, code, t));
+  if (!what && method === 'GET') return json(await t2live(env, code, t, squads(t) ? await cupWho(request, env, code, t) : null));
+  if (squads(t)) { const done = await handleCup(request, env, ctx, code, t, method, what, a, b); if (done) return done; }
 
   // ── Organiser ─────────────────────────────────────────────────
   if (what === 'organiser' && method === 'GET') return await isOrganiser(request, t) ? json({ ok: true }) : t2fail('not_organiser', 'This link is not for an organiser of this tournament', 401);
@@ -1490,11 +1857,18 @@ async function handleT2(request, env, ctx, method, path) {
     const body = await t2body(request, T2_MAX_BODY), players = body?.players ? t2players(body.players) : null;
     if (t.cup && body?.cup) body.cup.hashes = { ...t.cup.hashes, ...body.cup.hashes };   // never sent out, so not sent back
     const f = body && t2fields(body);
-    if (!f || (body.players && !players) || (t.cup && f.rounds && !f.rounds.every(r => r.game)) || (!t.cup && f.cup)) return t2fail('invalid', 'Those changes are not valid');
+    if (!f || (body.players && !players) || (t.cup && f.rounds && !f.rounds.every(r => r.game)) || (!t.cup && f.cup) || (f.cup && squads(f) !== squads(t))) return t2fail('invalid', 'Those changes are not valid');
+    // A phone that did not see everyone must not save its idea of who is in the teams
+    if (squads(t) && body.view !== 'org') return t2fail('old_app', 'Close and reopen the app to update it, then try again.', 409);
     // An unlock is never undone by a change made from an older copy
     if (t.cup && f.rounds) f.rounds.forEach(r => T2_TEAMS.forEach(k => { r.turns[k] = Math.max(r.turns[k], t.rounds[r.n - 1]?.turns?.[k] ?? 0); }));
-    const { picks: _p, ...held } = t, next = { ...held, ...f, updatedAt: Date.now() };
+    const next = { ...t2bare(t), ...f, updatedAt: Date.now() };
     await t2freeze(env, code, t, next);
+    if (squads(t)) {
+      await cupChange(request, env, ctx, code, t, body, players);
+      await t2put(env, code, next);
+      return json(await t2live(env, code, await t2reveal(env, code, next), await cupWho(request, env, code, t)));
+    }
     if (players) {
       await t2put(env, code + ':players', players);
       // Someone who joined by the link and was then taken out must not come back
@@ -1516,6 +1890,10 @@ async function handleT2(request, env, ctx, method, path) {
   if (what === 'join' && method === 'POST') {
     const body = await t2body(request, 2000);
     if (!body || !T2_ID.test(body.id ?? '')) return t2fail('invalid', 'Could not join. Try again.');
+    if (squads(t)) {
+      const got = await cupJoin(env, code, t, body, await cupAccount(request, env, ctx), null);
+      return got instanceof Response ? got : json({ id: got.id, key: await cupKey(env, code, 'player', got.id) });
+    }
     if (t.status === 'finished') return t2fail('finished', 'This tournament has finished', 409);
     const players = (await t2get(env, code + ':players')) ?? [], joined = (await t2get(env, code + ':joined')) ?? {};
     let id = body.id;
@@ -1538,7 +1916,7 @@ async function handleT2(request, env, ctx, method, path) {
   // ── Ryder Cup captains ────────────────────────────────────────
   // The key from a captain's private link: which team it is for, and that team's own picks only
   if (what === 'captain' && method === 'POST' && t.cup) {
-    const body = await t2body(request, 2000), team = await t2captain(t, body?.key);
+    const body = await t2body(request, 2000), team = await t2captain(env, code, t, body?.key);
     if (!team) return t2fail('not_captain', 'This captain link no longer works. Ask the organiser for a new one.', 401);
     const picks = {};
     await Promise.all(t.rounds.filter(r => r.status !== 'closed').map(async r => { const p = await t2get(env, t2pickKey(code, r, team)); if (t2held(t, r, team, p)) picks[r.n] = { ids: p.ids, turn: r.turns?.[team] ?? 0 }; }));
@@ -1549,7 +1927,7 @@ async function handleT2(request, env, ctx, method, path) {
     if (!r || ![...T2_TEAMS, 'all'].includes(b)) return err('Not found', 404);
     if (method === 'PUT' && b !== 'all') {
       const body = await t2body(request, 20000), org = await isOrganiser(request, t);
-      if (!org && await t2captain(t, body?.key) !== b) return t2fail('not_captain', 'Only this team’s captain can pick', 401);
+      if (!org && await t2captain(env, code, t, body?.key) !== b) return t2fail('not_captain', 'Only this team’s captain can pick', 401);
       if (r.status === 'closed' || t.status === 'finished') return t2fail('closed', `Round ${r.n} is closed`, 409);
       // A phone that has seen a later unlock than this copy of the tournament knows the right turn
       const turn = Math.min((r.turns?.[b] ?? 0) + 5, Math.max(r.turns?.[b] ?? 0, parseInt(body?.turn, 10) || 0)), key = t2pickKey(code, r, b, turn), held = await t2get(env, key);
@@ -1567,10 +1945,10 @@ async function handleT2(request, env, ctx, method, path) {
       if (r.groups.length && b !== 'all') return t2fail('revealed', 'The pairings are already out', 409);
       const begun = await Promise.all(r.groups.flatMap(g => [t2get(env, `${code}:claim:${r.n}:${g.id}`), t2get(env, `${code}:card:${r.n}:${g.id}`)]));
       if (begun.some(Boolean)) return t2fail('started', 'A match in this round has started, so the pairings can’t change', 409);
-      const { picks: _p, ...kept } = t, up = b === 'all' ? T2_TEAMS : [b];
+      const kept = t2bare(t), up = b === 'all' ? T2_TEAMS : [b];
       const next = { ...kept, updatedAt: Date.now(), rounds: t.rounds.map(x => (x.n !== r.n ? x : { ...x, groups: [], turns: Object.fromEntries(T2_TEAMS.map(k => [k, (x.turns?.[k] ?? 0) + (up.includes(k) ? 1 : 0)])) })) };
       await t2put(env, code, next);
-      return json(await t2live(env, code, await t2reveal(env, code, next)));
+      return json(await t2live(env, code, await t2reveal(env, code, next), squads(t) ? await cupWho(request, env, code, t) : null));
     }
   }
 
@@ -1669,8 +2047,9 @@ async function adminTournList(env) {
     ...now.map(async x => {
       // Scores that reached the server after the tournament was deleted
       if (!x.main) return { v: 2, code: x.code, status: 'leftover', lastActivity: x.saved };
-      const [t, players, joined] = await Promise.all([t2get(env, x.code), t2get(env, x.code + ':players'), t2get(env, x.code + ':joined')]);
+      let [t, players, joined] = await Promise.all([t2get(env, x.code), t2get(env, x.code + ':players'), t2get(env, x.code + ':joined')]);
       if (!t) return null;   // deleted a moment ago
+      if (squads(t)) { const people = await cupAll(env, 'SELECT id, joined_at FROM cup_people WHERE code = ?', x.code).catch(() => []); players = people; joined = Object.fromEntries(people.filter(p => p.joined_at).map(p => [p.id, {}])); }
       const known = new Set((players ?? []).map(p => p.id));
       const added = Object.entries(joined ?? {}).filter(([id, j]) => j.name && !known.has(id)).length;
       return {
@@ -1699,7 +2078,7 @@ async function adminTournClose(env, code) {
   if (!live) return err('That tournament can’t be closed. It may have been deleted already.', 404);
   if (live.deletedAt) return err('Its organiser has deleted that tournament', 409);
   if (live.status === 'finished') return json({ ok: true, code, status: 'finished', rounds: live.rounds.length });
-  const { picks: _p, ...t } = live;
+  const t = t2bare(live);
   const played = await Promise.all(t.rounds.map(async r => r.status === 'closed' || r.groups.some(g => g.award) || Object.values(await t2cards(env, code, t, r.n)).some(c => c.thru > 0)));
   const last = played.lastIndexOf(true), now = Date.now();
   // With no scores at all, round 1 is left as it was so there is something to show
@@ -1719,6 +2098,7 @@ async function adminTournDelete(env, code) {
   const names = [...main, ...under], now = names.slice(0, ADMIN_TOURN_DELETE);
   await Promise.all(now.slice(0, main.length).map(k => env.GAMES.delete(k)));
   await Promise.all(now.slice(main.length).map(k => env.GAMES.delete(k)));
+  await cupWipe(env, [code]);
   return json({ ok: true, code, deleted: now.length, left: names.length - now.length });
 }
 
@@ -3298,6 +3678,10 @@ async function apiDeleteAccount(request, env, auth) {
   const cur = await env.DB.prepare('SELECT current_backup_id FROM backups WHERE player_id = ?').bind(me).first();
   const ids = new Set(results.map(r => r.backup_id));
   if (cur) ids.add(cur.current_backup_id);
+  await env.DB.batch([
+    // They stay on a Ryder Cup's lists by name, no longer tied to the account
+    cupRun(env, 'UPDATE cup_people SET player_id = NULL WHERE player_id = ?', me), cupRun(env, 'UPDATE cup_teams SET captain_player_id = NULL WHERE captain_player_id = ?', me), cupRun(env, 'UPDATE cup_invites SET used_by = NULL WHERE used_by = ?', me),
+  ]).catch(() => {});   // no Ryder Cup has been made yet
   await env.DB.batch([
     ...[...ids].map(id => deleteBackupBlobStatement(env, id)),
     env.DB.prepare('DELETE FROM backup_versions WHERE player_id = ?').bind(me),
