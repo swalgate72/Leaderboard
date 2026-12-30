@@ -26,6 +26,7 @@
 //   POST /friend-swap          — { myId, theirCode } → resolve both profiles
 //
 // New routes added in Phase 1 of the Cloudflare spec (D1, under /api/*):
+//   GET    /t/:code/live?rev=N         — tournaments: news as it happens (see Live updates)
 //   D1 binding required: DB  (database "leaderboard",
 //   schema in cloudflare/migrations/0001_identity_invites.sql)
 //   POST   /api/players                — create player + device token (returned once)
@@ -1216,7 +1217,7 @@ async function handleRosterAddPlayer(code, request, env) {
 // ================================================================
 // TOURNAMENTS 2
 // ================================================================
-// KV only (binding GAMES), all under their own keys, so older tournaments are untouched:
+// In KV (binding GAMES), and from build 20261230g in D1 too (see Live updates), all under their own keys, so older tournaments are untouched:
 //   t2:<CODE>                      the tournament, its rounds and groups
 //   t2:<CODE>:players              players, saved by the organiser
 //   t2:<CODE>:joined               { [playerId]: { at, name?, hcp? } } — who has opened the link.
@@ -1400,6 +1401,7 @@ const t2freeze = (env, code, t, next) => Promise.all(next.rounds.filter(r => t2f
 // Everything a phone needs to draw the tournament, in one answer
 // who: see cupWho(). Only a Ryder Cup whose captains recruit answers different people differently.
 async function t2live(env, code, t, who = null) {
+  await env.GAMES.all?.(code);
   const { organiserHash: _o, organiserId: _i, picks, people, heads: _h, ...safe } = t;
   if (safe.cup) { const { hashes: _c, ...cup } = safe.cup; safe.cup = cup; }
   const [saved, joined] = people ? [people.map(p => ({ id: p.id, name: p.name, hcp: p.hcp, adj: p.adj, from: p.first_round, ...(p.changes ? { changes: JSON.parse(p.changes) } : {}) })), Object.fromEntries(people.filter(p => p.joined_at).map(p => [p.id, {}]))]
@@ -1423,7 +1425,7 @@ async function t2live(env, code, t, who = null) {
       if (on.length) claims[r.n][id] = { name: on.map(x => x.name).join(' and '), at: Math.max(...on.map(x => x.updated_at)) };
     });
   }));
-  const live = { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(dual ? { seats } : {}), ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now() };
+  const live = { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(dual ? { seats } : {}), ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now(), ...(env.live?.rev != null ? { rev: env.live.rev } : {}) };
   return people ? { ...cupHide(live, who), view: { org: !!who?.org, team: who?.team ?? null, id: who?.id ?? null, sees: who?.sees ?? null }, messages: await cupMessages(env, code, who) } : live;
 }
 
@@ -1669,6 +1671,7 @@ async function cupMakeInvite(env, code, team, role) {
 // /t/INVITE: what it is for, and POST /t/INVITE/accept
 async function handleCupInvite(request, env, ctx, inv, method, what) {
   const saved = await t2get(env, inv.code);
+  if (env.live) env.live.code = inv.code;
   if (!saved) return t2fail('not_found', 'That code did not work', 404);
   if (saved.deletedAt) return t2gone(saved);
   const t = await t2reveal(env, inv.code, saved), k = inv.team, x = t.cup.teams[k], me = await cupAccount(request, env, ctx);
@@ -1795,11 +1798,12 @@ async function handleCup(request, env, ctx, code, t, method, what, a, b) {
   return null;
 }
 // Each on its own: the tables for one of the two may never have been made
-const cupWipe = async (env, codes) => { if (env.DB && codes.length) await Promise.all([CUP_ALL, ['dual_cards', 'dual_fixes']].map(all => env.DB.batch(codes.flatMap(c => all.map(x => cupRun(env, `DELETE FROM ${x} WHERE code = ?`, c)))).catch(() => {}))); };
+const cupWipe = async (env, codes) => { if (env.DB && codes.length) await Promise.all(codes.map(c => liveWipe(env, c))); if (env.DB && codes.length) await Promise.all([CUP_ALL, ['dual_cards', 'dual_fixes']].map(all => env.DB.batch(codes.flatMap(c => all.map(x => cupRun(env, `DELETE FROM ${x} WHERE code = ?`, c)))).catch(() => {}))); };
 // Tournaments that have run out of time in KV
 async function cupTidy(env) {
   const old = Date.now() - (T2_TTL + 7 * 86400) * 1000;
   if (env.DB) for (const [table, at] of [['cup_teams', 'touched_at'], ['dual_cards', 'updated_at']]) await cupWipe(env, (await cupAll(env, `SELECT code FROM ${table} GROUP BY code HAVING MAX(${at}) < ? LIMIT 5`, old).catch(() => [])).map(r => r.code));
+  if (env.DB) await cupRun(env, 'DELETE FROM t2_now WHERE at < ?', old).run().catch(() => {});
 }
 
 // ── Dual-scorer check ─────────────────────────────────────────────
@@ -1956,6 +1960,7 @@ async function dualClaim(request, env, code, t, r, g, body, d) {
   const got = await cupRun(env, `INSERT INTO dual_cards (code, round, grp, side, person, named, name, phone, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
     ON CONFLICT (code, round, grp, side) DO UPDATE SET person = excluded.person, named = excluded.named, name = excluded.name, phone = excluded.phone, updated_at = excluded.updated_at WHERE phone IS ?10`,
   code, r.n, g.id, side, who.id, self && now.named ? 1 : 0, name, phone, Date.now(), now?.phone ?? null).run();
+  if (env.live) env.live.what = '*';   // everyone sees who scores
   if (!got.meta.changes) return t2fail('taken', `Someone is already scoring for ${dualSideName(t, g, side)}`, 409, { side });
   if (!await t2get(env, `${code}:claim:${r.n}:${g.id}`)) await t2put(env, `${code}:claim:${r.n}:${g.id}`, { hash: phone, name, id: who.id, at: Date.now() });
   return { side, phone };
@@ -2098,13 +2103,135 @@ async function handleDual(request, env, code, t, r, g, method, what) {
   return err('Not found', 404);
 }
 
+// ── Live updates ──────────────────────────────────────────────────
+// KV can go on answering with an old copy for a minute or more after a change, so a leaderboard read from it can't be
+// live. From build 20261230g everything under t2:<CODE> is also kept in D1, which always has the latest, and is read from there:
+//   t2_now       the same keys and values as KV. v NULL = deleted. KV stays as the second copy, for lists and as a way back.
+//   t2_changes   one row for each change to a tournament, so a phone can ask what is new since the last one it saw
+// A tournament from before then is read from KV until each part of it is next saved. <CODE>:#all says D1 has every part.
+//
+// GET /t/<CODE>/live?rev=N keeps the connection open (server-sent events) and looks for news once a second:
+//   hello   the connection works            tick   still here, every few seconds
+//   news    { rev, cards: { [round]: { [group]: card } } } when only scores changed, or { rev, all: 1 } = fetch the tournament
+//   again   open a new connection. One request may only use the database so many times.
+// With &once=1 it answers straight away in JSON: { rev } or the same news. For phones where the open connection fails.
+// News never says who did what or holds anything private: a Ryder Cup phone fetches with its own keys.
+const LIVE_TABLES = [
+  `CREATE TABLE IF NOT EXISTS t2_now (k TEXT PRIMARY KEY, v TEXT, at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS t2_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, what TEXT NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_t2_changes_code ON t2_changes (code, id)`,
+];
+const LIVE_LOOKS = 25;                // for each connection, one a second
+const LIVE_KEEP  = 24 * 3600 * 1000;  // js/live.js fetches everything again if it last saw the tournament before this
+const LIVE_CARDS = 6;                 // more groups than this at once: fetching everything is less work
+const T2_KEY     = /^t2:([A-Z0-9]{6})(:|$)/;
+let liveMade = false;
+async function liveReady(env) {
+  if (!env.DB) return false;
+  if (liveMade) return true;
+  try { await env.DB.batch(LIVE_TABLES.map(s => env.DB.prepare(s))); liveMade = true; } catch (e) { console.error('live tables', e); }
+  return liveMade;
+}
+
+/** env for one request, with GAMES reading and writing tournaments in D1 as well. Without D1 it is KV alone, as before. */
+async function t2env(env) {
+  if (!await liveReady(env)) return env;
+  const kv = env.GAMES, seen = new Map(), done = new Set(), read = (v, o) => (v == null ? null : o?.type === 'json' ? JSON.parse(v) : v), whole = k => k.slice(0, 9) + ':#all';
+  const save = (k, v) => { seen.set(k, v); return cupRun(env, 'INSERT INTO t2_now (k, v, at) VALUES (?1, ?2, ?3) ON CONFLICT (k) DO UPDATE SET v = excluded.v, at = excluded.at', k, v, Date.now()).run(); };
+  // D1 is what counts. KV refuses more than one write a second to a key, which must not lose a score.
+  const second = p => p.catch(e => console.error('t2 kv copy', e && e.message));
+  const GAMES = {
+    async get(k, o) {
+      if (!T2_KEY.test(k)) return kv.get(k, o);
+      if (!seen.has(k)) {
+        if (!done.has(k.slice(3, 9))) (await cupAll(env, 'SELECT k, v FROM t2_now WHERE k IN (?1, ?2)', k, whole(k))).forEach(r => { if (!seen.has(r.k)) seen.set(r.k, r.v); });
+        if (!seen.has(k) && !seen.get(whole(k))) { const v = await kv.get(k); if (!seen.has(k)) seen.set(k, v); }
+      }
+      return read(seen.get(k), o);
+    },
+    async put(k, v, o) { if (!T2_KEY.test(k)) return kv.put(k, v, o); await save(k, v); await second(kv.put(k, v, o)); },
+    async delete(k) { if (!T2_KEY.test(k)) return kv.delete(k); await save(k, null); await second(kv.delete(k)); },
+    list: o => kv.list(o),
+    // Everything about one tournament in one go, and the number of the last change it includes
+    async all(code) {
+      const [last, rows] = (await env.DB.batch([cupRun(env, 'SELECT MAX(id) AS id FROM t2_changes WHERE code = ?', code), cupRun(env, `SELECT k, v FROM t2_now WHERE k >= ?1 AND k < ?2`, `t2:${code}`, `t2:${code};`)])).map(x => x.results);
+      rows.forEach(r => { if (!seen.has(r.k)) seen.set(r.k, r.v); });
+      done.add(code);
+      return last[0]?.id ?? 0;
+    },
+    fresh: code => save(`t2:${code}:#all`, '1'),
+  };
+  return Object.create(env, { GAMES: { value: GAMES }, DB: { value: env.DB }, live: { value: { code: null, what: null, rev: null } } });
+}
+/** Say that a tournament has changed. what = '<round>:<group>' when it is only that group's card, or '*'. */
+const liveTell = (env, code, what) => env.DB.batch([
+  cupRun(env, 'DELETE FROM t2_changes WHERE code = ? AND at < ?', code, Date.now() - LIVE_KEEP),
+  cupRun(env, 'INSERT INTO t2_changes (code, what, at) VALUES (?, ?, ?)', code, what, Date.now()),
+]);
+const liveWipe = (env, code) => env.DB.batch([cupRun(env, 'DELETE FROM t2_now WHERE k >= ?1 AND k < ?2 AND v IS NOT NULL', `t2:${code}`, `t2:${code};`), cupRun(env, 'DELETE FROM t2_changes WHERE code = ?', code)]).catch(() => {});
+
+/** What has changed since rev, or null. */
+async function liveNews(env, code, rev) {
+  const rows = await cupAll(env, 'SELECT id, what FROM t2_changes WHERE code = ? AND id > ? ORDER BY id LIMIT 200', code, rev);
+  if (!rows.length) return null;
+  const to = rows[rows.length - 1].id, what = [...new Set(rows.map(r => r.what))], all = { rev: to, all: 1 };
+  if (what.includes('*') || what.length > LIVE_CARDS) return all;
+  const on = await t2env(env), t = await t2get(on, code), dual = t && await isDual(env, t), cards = {};
+  if (!t || t.deletedAt) return all;
+  for (const w of what) {
+    const [n, id] = w.split(':'), r = t.rounds.find(x => x.n === Number(n));
+    if (!r || t2frozen(t, r)) return all;
+    const card = dual ? dualCard((await dualLoad(env, code, r.n, id))[id], r, t) : await t2get(on, `${code}:card:${n}:${id}`);
+    if (!card) return all;
+    (cards[n] ??= {})[id] = t2strip(card);
+  }
+  return { rev: to, cards };
+}
+async function handleLive(request, env, ctx, code) {
+  const q = new URL(request.url).searchParams;
+  let rev = parseInt(q.get('rev'), 10);
+  if (!/^[A-Z0-9]{6}$/.test(code) || !(rev >= 0)) return t2fail('invalid', 'rev required');
+  if (!await liveReady(env)) return t2fail('not_configured', 'Live updates are not set up on the server', 503);
+  if (q.get('once')) return json(await liveNews(env, code, rev) ?? { rev });
+  const { readable, writable } = new TransformStream(), out = writable.getWriter(), enc = new TextEncoder();
+  const send = (event, data = {}) => out.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+  let gone = false;
+  out.closed.catch(() => { gone = true; });
+  ctx?.waitUntil((async () => {
+    try {
+      await send('hello');
+      for (let i = 1; i <= LIVE_LOOKS && !gone; i++) {
+        const news = await liveNews(env, code, rev);
+        if (news) { rev = news.rev; await send('news', news); } else if (i % 4 === 0) await send('tick');
+        await new Promise(done => setTimeout(done, 1000));
+      }
+      await send('again');
+    } catch (e) { if (!gone) console.error('live', e && e.message); }
+    await out.close().catch(() => {});
+  })());
+  return new Response(readable, { headers: { ...CORS, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform' } });
+}
+
+// Every tournament request comes through here, so that nothing can change without the phones watching being told
+const LIVE_QUIET = ['check', 'captain', 'invite'];   // sent as a POST, but nobody else sees a difference
 async function handleT2(request, env, ctx, method, path) {
   if (!env.GAMES) return t2fail('not_configured', 'Tournaments are not set up on the server', 503);
+  const [, , raw, what, a, b] = path.split('/');
+  if (what === 'live' && a == null && method === 'GET') return handleLive(request, env, ctx, String(raw).toUpperCase());
+  const on = await t2env(env), res = await routeT2(request, on, ctx, method, path);
+  if (method !== 'GET' && res.ok && on.live?.code && !LIVE_QUIET.includes(what)) {
+    // The change itself is saved. If this fails the phones find out the next time they fetch everything.
+    await liveTell(env, on.live.code, what === 'card' && method === 'PUT' ? on.live.what ?? `${parseInt(a, 10)}:${b}` : '*').catch(e => console.error('live tell', e && e.message));
+  }
+  return res;
+}
+
+async function routeT2(request, env, ctx, method, path) {
   const [, , rawCode, what, a, b, extra] = path.split('/');
   if (extra != null) return err('Not found', 404);
 
-  // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 2 } : {}) });
+  // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. live: and phones are told of changes at once
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 2 } : {}), ...(await liveReady(env) ? { live: true } : {}) });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
 
   if (!rawCode) {
@@ -2123,6 +2250,7 @@ async function handleT2(request, env, ctx, method, path) {
       if (!used.some(Boolean) && !(await kvKeys(env, `t2del:${c}:`, 1)).length && !await cupInviteOf(env, c)) code = c;
     }
     if (!code) return t2fail('busy', 'Could not make a code. Try again.', 503);
+    await env.GAMES.fresh?.(code);
     t2tidySoon(env, ctx);
     const t = { desc: '', starts: null, ends: null, organiser: '', ...f, v: 2, code, status: 'open', organiserHash: body.organiserHash, createdAt: Date.now() };
     if (squads(t)) {
@@ -2138,7 +2266,10 @@ async function handleT2(request, env, ctx, method, path) {
 
   const code = decodeURIComponent(rawCode).toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code)) return t2fail('not_found', 'That code did not work', 404);
+  // Before anything is read, so that a change made meanwhile is never missed
+  if (!what && method === 'GET') { const rev = await env.GAMES.all?.(code); if (env.live) env.live.rev = rev; }
   const saved = await t2get(env, code);
+  if (saved && env.live) env.live.code = code;
   if (!saved) {
     const inv = await cupInviteOf(env, code);
     return inv && a == null ? handleCupInvite(request, env, ctx, inv, method, what) : t2fail('not_found', 'That code did not work', 404);
@@ -2334,7 +2465,7 @@ const timeOf = v => (v == null ? 0 : new Date(v).getTime() || 0);
 async function handleAdminTournaments(env, method, path) {
   if (!env.GAMES) return err('KV not configured', 503);
   const [, , , rawCode, what, extra] = path.split('/');
-  if (!rawCode && method === 'GET') { await t2tidy(env).catch(e => console.error('t2tidy', e)); return json(await adminTournList(env)); }
+  if (!rawCode && method === 'GET') { await t2tidy(await t2env(env)).catch(e => console.error('t2tidy', e)); return json(await adminTournList(env)); }
   const code = (rawCode ?? '').toUpperCase();
   if (!/^[A-Z0-9]{6}$/.test(code) || extra != null) return err('Not found', 404);
   if (what === 'close' && method === 'POST') return adminTournClose(env, code);
@@ -2390,6 +2521,7 @@ async function adminTournList(env) {
 
 // The same as an organiser finishing early: rounds with scores are closed as they stand, later ones are taken out
 async function adminTournClose(env, code) {
+  env = await t2env(env);
   const live = await t2reveal(env, code, await t2get(env, code));
   if (!live) return err('That tournament can’t be closed. It may have been deleted already.', 404);
   if (live.deletedAt) return err('Its organiser has deleted that tournament', 409);
@@ -2402,10 +2534,12 @@ async function adminTournClose(env, code) {
   const next = { ...t, rounds, status: 'finished', closedBy: 'admin', updatedAt: now };
   await t2freeze(env, code, t, next);
   await t2put(env, code, next);
+  if (env.live) await liveTell(env, code, '*');
   return json({ ok: true, code, status: 'finished', rounds: rounds.length });
 }
 
 async function adminTournDelete(env, code) {
+  env = await t2env(env);
   // Whole codes only: the colon stops one code matching another. The tournament itself goes first, so nothing new can be saved to it.
   const under = (await Promise.all(['t2', 't2del', 'roster', 'claimed', 'scores'].map(k => kvKeys(env, `${k}:${code}:`, ADMIN_TOURN_DELETE)))).flat().map(k => k.name);
   const main = [];
@@ -2415,6 +2549,7 @@ async function adminTournDelete(env, code) {
   await Promise.all(now.slice(0, main.length).map(k => env.GAMES.delete(k)));
   await Promise.all(now.slice(main.length).map(k => env.GAMES.delete(k)));
   await cupWipe(env, [code]);
+  if (env.live) await liveTell(env, code, '*');
   return json({ ok: true, code, deleted: now.length, left: names.length - now.length });
 }
 

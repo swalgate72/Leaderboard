@@ -5,7 +5,7 @@
 // phone. It is never sent anywhere and never saved. Only the chosen sort is remembered.
 // ================================================================
 
-import { coordsOf, MINE } from './course-sync.js?v=20261230f';
+import { coordsOf, MINE } from './course-sync.js?v=20261230g';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 

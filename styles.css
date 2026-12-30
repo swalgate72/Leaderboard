@@ -5147,3 +5147,16 @@ select.is-tee option { background: #fff; color: #000; }
 .dual-table .is-off th { border-radius: 10px 0 0 10px; }
 .dual-table .is-off td:last-child { border-radius: 0 10px 10px 0; }
 .dual-enter .tn-num { min-width: 30px; font-size: 20px; text-align: center; }
+
+/* ── Live updates (js/live.js) ─────────────────────────────────── */
+.tn-seen { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: #c8e8d5; }
+.tn-seen[hidden] { display: none; }
+.tn-seen::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #ffd08a; }
+.tn-seen.is-on::before { background: var(--lime); }
+/* What an update just changed. --lit carries on where it was if the page is drawn again meanwhile. */
+.is-lit { outline: 3px solid #ffd34d; outline-offset: -3px; }
+.hb-c.is-lit, .res-row.is-lit { background-color: #fff0b8; }
+@media (prefers-reduced-motion: no-preference) {
+  .is-lit { animation: live-lit 1.8s ease-out var(--lit, 0ms) both; }
+  @keyframes live-lit { 0%, 45% { outline-color: #ffd34d; } 100% { outline-color: transparent; } }
+}

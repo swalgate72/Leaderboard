@@ -12,11 +12,11 @@
 // The first half is pure and tested in tests/dual.test.mjs. createDual() is the pages; js/tournament.js passes in T.
 // ================================================================
 
-import { gameById, isPairsGame } from './formats.js?v=20261230f';
-import { esc, list } from './setup.js?v=20261230f';
-import { label, seg, firstNames } from './tourn-setup.js?v=20261230f';
-import { ownBall, holesOf, groupOf, roundClosed, currentRound, differing } from './standings.js?v=20261230f';
-import { isCup, cupSettings, teamIds, TEAMS } from './cup.js?v=20261230f';
+import { gameById, isPairsGame } from './formats.js?v=20261230g';
+import { esc, list } from './setup.js?v=20261230g';
+import { label, seg, firstNames } from './tourn-setup.js?v=20261230g';
+import { ownBall, holesOf, groupOf, roundClosed, currentRound, differing } from './standings.js?v=20261230g';
+import { isCup, cupSettings, teamIds, TEAMS } from './cup.js?v=20261230g';
 
 export const SIDES = ['a', 'b'];
 export const otherSide = s => (s === 'a' ? 'b' : 'a');
@@ -171,20 +171,28 @@ export function createDual(T) {
     try {
       const was = JSON.stringify(mine.dual), view = await api(`/${rec.code}/check/${n}/${mine.group}`, 'POST', { scorer: T.phoneId() }, null, { rec });
       await heard(rec, n, view);
-      if (was !== JSON.stringify(view)) await T.refresh(rec.code).catch(() => {});
+      if (was !== JSON.stringify(view) && !T.pushed(rec.code)) await T.refresh(rec.code).catch(() => {});
     } catch (e) { if (['not_dual', 'closed', 'no_group'].includes(e.code)) await T.refresh(rec.code).catch(() => {}); }
   }
   function look(now = false) {
     if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+    const on = T.following();   // nothing live on screen, nothing asked
     T.all.forEach(rec => {
+      if (!now && rec.code !== on) return;
       const r = rec.live && !rec.deletedAt && !rec.removedAt && !rec.gone && rec.live.t.status !== 'finished' ? currentRound(rec.live.t) : null, mine = r && holding(rec, r.n);
       if (!mine) return;
-      const st = mine.dual?.st ?? '', every = /[wx]/.test(st) || !st ? 9e3 : mine.done && !/[1-]/.test(st) ? Infinity : 28e3;
+      const st = mine.dual?.st ?? '', every = T.pushed(rec.code) && st ? 60e3 : /[wx]/.test(st) || !st ? 9e3 : mine.done && !/[1-]/.test(st) ? Infinity : 28e3;
       if (now || Date.now() - (asked.get(`${rec.code}:${r.n}`) ?? 0) > every) ask(rec, r.n);
     });
     paintAlert();
   }
-  setInterval(look, 5000);
+  /** The server has said something changed: cards = the scores that did, or null for anything else. */
+  function news(rec, cards) {
+    const r = rec.live && currentRound(rec.live.t), mine = r && holding(rec, r.n), card = cards?.[r?.n]?.[mine?.group];
+    // This phone's own hole coming back, with nothing to settle, is no news
+    if (mine && (!cards || (card && (card.dual?.st !== mine.dual?.st || card.dual?.x)))) ask(rec, r.n);
+  }
+  setInterval(() => look(), 5000);
   document.addEventListener('visibilitychange', () => look(true));
   window.addEventListener('online', () => setTimeout(() => look(true), 1500));
 
@@ -352,5 +360,5 @@ export function createDual(T) {
   const myGroup = (rec, r) => r?.groups.find(g => rec.me && SIDES.some(s => seatsOf(rec, r.n, g.id)[s]?.id === rec.me)) ?? groupOf(r, rec.me);
   const sidePick = (rec, r, g, now) => `${label('Score for')}${seg('side', SIDES.map(s => [s, sideName(rec, r.n, g, s)]), now)}`;
 
-  return { heard, look, marks, locked, touched, out, status, part, place, settle, resolve, sideName, seatNames, seatsOf, myGroup, sidePick, unsureText, holeOf, alertText, paintAlert, forget: (code, n) => asked.delete(`${code}:${n}`), checkText: (rec, n) => checkText(rec, n), check: checkSheet };
+  return { heard, look, news, marks, locked, touched, out, status, part, place, settle, resolve, sideName, seatNames, seatsOf, myGroup, sidePick, unsureText, holeOf, alertText, paintAlert, forget: (code, n) => asked.delete(`${code}:${n}`), checkText: (rec, n) => checkText(rec, n), check: checkSheet };
 }
