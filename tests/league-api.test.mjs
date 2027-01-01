@@ -21,6 +21,13 @@ assert.equal((await call('POST', '/league', { ...good, fixtures: [fixture('f1', 
 const code = (await call('POST', '/league', good)).j.code; assert.match(code, /^[A-Z0-9]{6}$/);
 r = (await call('GET', `/${code}`)).j; assert.deepEqual([r.league.fixtures[0].games, r.league.fixtures[1].result, r.league.sponsor.name, r.league.rev, r.marks], [['singles'], { home: 4, away: 2.5 }, 'Pro  b Shop', 1, {}]);
 assert.equal(JSON.stringify(r).includes('hash'), false);
+// The table is a choice. One that does not say has a table, as leagues did before. Points are kept while it is off.
+assert.equal((await call('GET', '/cup')).j.leagueTable, 1); assert.equal(r.league.table, true);
+{
+  const c = (await call('POST', '/league', { ...good, table: false, points: { win: 3, draw: 1 } })).j.code, get = async () => (await call('GET', `/${c}`)).j.league;
+  let l = await get(); assert.deepEqual([l.table, l.points.win], [false, 3]);
+  assert.equal((await call('PUT', `/${c}`, { ...l, table: true }, org)).status, 200); l = await get(); assert.deepEqual([l.table, l.points.win], [true, 3]);
+}
 assert.equal((await call('GET', `/${code}/organiser`, null, org)).status, 200); assert.equal((await call('GET', `/${code}/organiser`, null, { 'X-Organiser-Secret': 'guess-guess' })).status, 401);
 assert.equal((await call('PUT', `/${code}`, { ...r.league }, {})).status, 401);
 

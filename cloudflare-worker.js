@@ -2155,7 +2155,7 @@ async function mailResult(env, code, t, body, me) {
 
 // ── Leagues ───────────────────────────────────────────────────────
 // A season of Club Matches between several clubs. All in D1, so it has no second copy in KV:
-//   leagues        one row each: body = { name, clubs, fixtures, points, games, min, sponsor, status }, rev goes up by one with each save
+//   leagues        one row each: body = { name, clubs, fixtures, table, points, games, min, sponsor, status }, rev goes up by one with each save
 //   league_games   which Club Match belongs to which fixture, so a match can say what league it is in
 //   league_kept    a finished match as it was last seen, so the table still adds up once the match itself has expired
 //   league_art     the clubs' crests and the sponsor's logo
@@ -2201,7 +2201,8 @@ function leagueBody(b) {
   }
   if (fixtures.length > LEAGUE_FIXTURES) return `A league has up to ${LEAGUE_FIXTURES} fixtures`;
   const p = b.points ?? {};
-  return { name, clubs, fixtures, points: { win: num(p.win ?? 2, 20), draw: num(p.draw ?? 1, 20), loss: num(p.loss, 20), match: !!p.match }, games: games(b.games), min: Math.min(T2_MAX_PEOPLE / 2, Math.max(1, Math.round(Number(b.min)) || 12)), sponsor: { name: t2text(b.sponsor?.name, 40) }, status: b.status === 'finished' ? 'finished' : 'open' };
+  // No table only when it says so: leagues from before this could be turned off have one
+  return { name, clubs, fixtures, table: b.table !== false, points: { win: num(p.win ?? 2, 20), draw: num(p.draw ?? 1, 20), loss: num(p.loss, 20), match: !!p.match }, games: games(b.games), min: Math.min(T2_MAX_PEOPLE / 2, Math.max(1, Math.round(Number(b.min)) || 12)), sponsor: { name: t2text(b.sponsor?.name, 40) }, status: b.status === 'finished' ? 'finished' : 'open' };
 }
 
 // The league, and for each match in it the number of its last change. A phone fetches the ones whose number is new to it.
@@ -2770,7 +2771,7 @@ async function routeT2(request, env, ctx, method, path) {
   if (extra != null) return err('Not found', 404);
 
   // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once. fast: and saving a score does not wait for KV
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1 } : {}) } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1 } : {}) } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
   if (rawCode === 'league' && !what && method === 'POST') return leagueMake(request, env, ctx);
 

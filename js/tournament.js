@@ -9,29 +9,29 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101h';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101h';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101h';
-import { teeTag } from './tee-pill.js?v=20270101h';
-import { isTwoMatches, matchParts } from '../scoring.js?v=20270101h';
-import { boardHtml, signed } from './board.js?v=20270101h';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101i';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101i';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101i';
+import { teeTag } from './tee-pill.js?v=20270101i';
+import { isTwoMatches, matchParts } from '../scoring.js?v=20270101i';
+import { boardHtml, signed } from './board.js?v=20270101i';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20270101h';
-import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, teeGroup, teeGroupNo } from './cup.js?v=20270101h';
-import { createCup } from './ryder.js?v=20270101h';
-import { isSquad } from './captain.js?v=20270101h';
-import { RYDER_RULES } from './ryder-setup.js?v=20270101h';
-import { teamPage, teamsPage } from './my-team.js?v=20270101h';
-import { teamsOf, nameOf } from './team-store.js?v=20270101h';
-import { dress, picture, courseLogoUrl } from './club.js?v=20270101h';
-import { clubNameOf, clubsFrom } from './course-sync.js?v=20270101h';
-import { createLeagues } from './league-pages.js?v=20270101h';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101h';
-import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101h';
-import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101h';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101h';
+} from './standings.js?v=20270101i';
+import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, teeGroup, teeGroupNo } from './cup.js?v=20270101i';
+import { createCup } from './ryder.js?v=20270101i';
+import { isSquad } from './captain.js?v=20270101i';
+import { RYDER_RULES } from './ryder-setup.js?v=20270101i';
+import { teamPage, teamsPage } from './my-team.js?v=20270101i';
+import { teamsOf, nameOf } from './team-store.js?v=20270101i';
+import { dress, picture, courseLogoUrl } from './club.js?v=20270101i';
+import { clubNameOf, clubsFrom } from './course-sync.js?v=20270101i';
+import { createLeagues } from './league-pages.js?v=20270101i';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101i';
+import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101i';
+import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101i';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101i';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
@@ -254,7 +254,7 @@ export function createTournaments(app) {
   const tag = (text, kind = '') => `<em class="tn-tag${kind ? ` is-${kind}` : ''}">${text}</em>`;
 
   const ctx = {
-    app, sheet, closeSheet, page, hub: () => (leagueBack && leagueBack.match === view?.code ? leagueBack.back() : hub()), choose: () => choose(), pickCourse, pickClub, leagues: { open: () => leagues.choices(), get: code => leagues.choice(code), crest: (code, id) => leagues.crestData(code, id) },
+    app, sheet, closeSheet, page, hub: () => (leagueBack && leagueBack.match === view?.code ? leagueBack.back() : hub()), choose: () => choose(), pickCourse, pickClub, leagues: { tablePart: (...a) => leagues.tablePart(...a), open: () => leagues.choices(), get: code => leagues.choice(code), crest: (code, id) => leagues.crestData(code, id) },
     startCup: (draft, asClub) => cup.wizard(draft, asClub), startPlain: seed => startWizard(ctx, { seed }),
     askIndex(name, now, done) {
       sheet({
@@ -397,7 +397,7 @@ export function createTournaments(app) {
       body: `${card('plain', 'Tournament', 'Several groups, one leaderboard. Stableford, Stroke Play, pairs and teams')}
         ${card('ryder', 'Ryder Cup', 'Blue v Red, captains, blind picks')}
         <div class="tn-big club-new"><span class="su-id"><b>Club Match ${tag('New', 'lime')}</b><small>Two clubs with their colours and crests, handicap lists, captains, blind picks and a live board. One-off or part of a league</small></span><button type="button" class="su-next" data-a="club">Set up club match</button></div>
-        ${card('league', `League ${tag('New', 'lime')}`, 'Your leagues, with their tables, player stats, results and next matches')}`,
+        ${card('league', `League ${tag('New', 'lime')}`, 'Your leagues, with their results, player stats and next matches')}`,
       on: { plain: () => begin(null), ryder: () => begin('cup'), club: () => begin('club'), league: () => leagueList() },
     });
   }

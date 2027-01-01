@@ -1,6 +1,6 @@
 // League rules: fixtures, points, the table, players and key moments. Run: node tests/league.test.mjs
 import assert from 'node:assert/strict';
-import { everyone, clubsWhy, digest, table, players, moments, clubStats, outcome, inOrder, momentText, bestScores } from '../js/league.js';
+import { everyone, clubsWhy, digest, table, players, moments, clubStats, outcome, hasTable, inOrder, momentText, bestScores } from '../js/league.js';
 
 // Everyone plays everyone once, or home and away
 for (const n of [2, 3, 4, 5, 8, 9]) {
@@ -58,4 +58,11 @@ const ms = moments(lg, { ...all, f1: { ...got, moments: [...got.moments, { kind:
 assert.deepEqual(ms.map(m => [m.kind, m.club]), [['ace', 'c1'], ['eagle', 'c1'], ['ace', 'c1'], ['flag', 'c2'], ['comeback', 'c1'], ['win', 'c1'], ['eagle', 'c1']]);
 assert.equal(momentText(ms.find(m => m.kind === 'comeback')), '3 down, won 1 up');
 const c = clubStats(lg, all, 'c1'); assert.deepEqual([c.row.pos, c.side, c.best.text, c.players.length], [1, { home: [1, 0, 0], away: [1, 0, 0] }, '2 – 0', 2]); assert.deepEqual(c.games.find(g => g.game === 'singles'), { game: 'singles', title: 'Singles', played: 2, points: 2 });
+// Win 3, draw 1. Off or on, the results are the same, and a league that does not say has a table
+{
+  const L = { clubs: [{ id: 'c1', name: 'A' }, { id: 'c2', name: 'B' }, { id: 'c3', name: 'C' }], points: { win: 3, draw: 1 }, fixtures: [['c1', 'c2', 4, 2], ['c2', 'c3', 3, 3], ['c3', 'c1', 1, 5]].map(([home, away, a, b], i) => ({ id: `f${i}`, home, away, date: null, games: ['singles'], code: null, result: { home: a, away: b } })) };
+  assert.deepEqual(table(L, {}).map(r => [r.id, r.points]), [['c1', 6], ['c2', 1], ['c3', 1]]);
+  assert.deepEqual(table({ ...L, points: { win: 3, draw: 1, match: true } }, {}).map(r => [r.id, r.points]), [['c1', 15], ['c2', 6], ['c3', 5]]);
+  assert.deepEqual([hasTable(L), hasTable({ ...L, table: true }), hasTable({ ...L, table: false })], [true, true, false]);
+}
 console.log('league ok');
