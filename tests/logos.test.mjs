@@ -1,7 +1,7 @@
 // A club's logo: kept with its course in the library, filled in for new competitions, and a captain's own where the
 // course has none. Run: node tests/logos.test.mjs
 import assert from 'node:assert/strict';
-import { planCourses, cleanCourse, clubCourse } from '../js/course-sync.js';
+import { planCourses, cleanCourse, clubCourse, clubNameOf, clubsFrom } from '../js/course-sync.js';
 import { snapCourse } from '../js/tourn-setup.js';
 import { fillLogos, ownTeam, courseLogoUrl } from '../js/club.js';
 
@@ -21,6 +21,10 @@ const courses = [lib('c1', 'East Berkshire Golf Course', V), lib('c2', 'Windlesh
 const on = name => clubCourse(name, courses)?.id ?? null;
 assert.deepEqual(['East Berks', 'east berkshire gc', 'Windlesham', 'Windlesham Ladies', 'Pennard', 'The Golf Club', 'Wind', 'Billingbear Park', '', 'Foxhills'].map(on), ['c1', 'c1', 'c2', 'c2', 'c5', null, null, null, null, null]);
 assert.equal(clubCourse('Pennard', [{ ...courses[4], catalogue: false }]), null, 'only the library’s own courses');
+
+// The club list: one line for each club, and what it is called on a board
+assert.deepEqual(['East Berkshire Golf Course', 'Sunningdale Golf Club (Old Course)', 'Billingbear Park - Old Course', 'Donnington Grove Country Club', 'Goring & Streatley Golf Club', 'The Grove', 'Bird Hills Golf Centre', 'The Golf Club', 'La Manga Club (West Course)', undefined].map(clubNameOf), ['East Berkshire', 'Sunningdale', 'Billingbear Park', 'Donnington Grove', 'Goring & Streatley', 'The Grove', 'Bird Hills', 'The Golf Club', 'La Manga Club', '']);
+assert.deepEqual(clubsFrom([lib('a', 'Park - Old Course'), lib('b', 'Park - New Course', V), lib('c', 'Badgemore Park Golf Club'), lib('d', 'Badgemore Park')]).map(c => [c.id, c.name]), [['b', 'Park'], ['c', 'Badgemore Park Golf Club']]);
 
 // Filling in a new match
 let saved = null, down = false;

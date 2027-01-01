@@ -33,6 +33,16 @@ export function coordsOf(c) {
 const logoOf = c => (/^[0-9a-f]{12}$/.test(c?.logo ?? '') ? { logo: c.logo } : {});
 const FILLER = new Set(['the', 'golf', 'club', 'course', 'courses', 'gc', 'centre', 'center', 'country', 'and', 'links', 'resort']);
 const nameKey = s => { const all = String(s ?? '').toLowerCase().replace(/['’]/g, '').split(/[^a-z0-9]+/).filter(Boolean), core = all.filter(w => !FILLER.has(w)); return (core.length ? core : all).join(' '); };
+// "Sunningdale Golf Club (Old Course)" and "Billingbear Park - Old Course" are one club each, whichever course is listed
+const oneClub = s => String(s ?? '').replace(/\s*\([^)]*\)/g, '').split(/\s+[–—-]\s+/)[0].trim();
+/** What a club is called on a board, from its course's name: "Theale Golf Club" is Theale. */
+export const clubNameOf = s => { const all = oneClub(s), core = all.replace(/\s+(golf|country|links)(\s+(and|&|golf|country|club|course|centre|center|links))*$/i, ''); return (core && !/^the$/i.test(core) ? core : all).slice(0, 24).trim(); };
+/** Every club there is a course for, once each, as { ...course, name }. One with a logo stands for the others. */
+export function clubsFrom(courses) {
+  const by = new Map();
+  for (const c of courses) { const key = clubNameOf(c.name).toLowerCase(), had = by.get(key); if (key && (!had || (!had.logo && c.logo))) by.set(key, { ...c, name: oneClub(c.name) }); }
+  return [...by.values()];
+}
 /** The library course a club plays on, by its name: "East Berks" is East Berkshire Golf Course. null when it could be two clubs. */
 export function clubCourse(name, courses) {
   const key = nameKey(name), near = (a, b) => a.length >= 5 && b.startsWith(a);
