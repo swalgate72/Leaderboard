@@ -74,10 +74,10 @@ export async function resultPicture({ title, sub, word, clubs, lines, sponsor })
 
 /** rows: { pos, name, colour, url, cells: [5], points }. lines: the latest results, { home, away, text, side, colours }. */
 export async function tablePicture({ title, sub, rows, lines, sponsor }) {
-  const ROW = 84, LINE = 62, top = 236, mid = top + rows.length * ROW + 34, high = mid + (lines.length ? 62 + lines.length * LINE : 0) + 196, p = pen(high), { c, x, text, box, fit } = p, cols = [596, 666, 736, 806, 886], end = W - PAD - 24;
+  const ROW = 84, LINE = 62, top = 236, mid = rows.length ? top + rows.length * ROW + 34 : 178, high = mid + (lines.length ? 62 + lines.length * LINE : 0) + 196, p = pen(high), { c, x, text, box, fit } = p, cols = [596, 666, 736, 806, 886], end = W - PAD - 24;
   x.fillStyle = '#0d3d24'; x.fillRect(0, 0, W, high);
   text(title, W / 2, 74, { size: 50, weight: 900, colour: '#fff', align: 'center' }); text(sub, W / 2, 128, { size: 29, weight: 600, colour: '#cfe5d6', align: 'center' });
-  ['P', 'W', 'D', 'L', '+/−'].forEach((h, i) => text(h, cols[i], top - 30, { size: 25, colour: '#cfe5d6', align: 'center' })); text('Pts', end, top - 30, { size: 25, colour: '#cfe5d6', align: 'right' });
+  if (rows.length) { ['P', 'W', 'D', 'L', '+/−'].forEach((h, i) => text(h, cols[i], top - 30, { size: 25, colour: '#cfe5d6', align: 'center' })); text('Pts', end, top - 30, { size: 25, colour: '#cfe5d6', align: 'right' }); }
   const crests = await Promise.all(rows.map(r => load(r.url)));
   rows.forEach((r, i) => {
     const y = top + i * ROW, m = y + (ROW - 8) / 2;

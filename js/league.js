@@ -9,9 +9,9 @@
 // What a Club Match says is boiled down once by digest(), and everything else is added up from that.
 // ================================================================
 
-import { matchState, onPoints, cupScore, cupGame, cupPoints, sideIds, half, TEAMS, other } from './cup.js?v=20270101h';
-import { holesOf, handicapFor, roundClosed } from './standings.js?v=20270101h';
-import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20270101h';
+import { matchState, onPoints, cupScore, cupGame, cupPoints, sideIds, half, TEAMS, other } from './cup.js?v=20270101j';
+import { holesOf, handicapFor, roundClosed } from './standings.js?v=20270101j';
+import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20270101j';
 
 export const MOST_CLUBS = 16, MOST_FIXTURES = 240, MOST_ROUNDS = 4;
 export const POINTS = { win: 2, draw: 1, loss: 0, match: false };
@@ -108,6 +108,7 @@ const clubAt = (lg, f, d, team) => (team === homeSide(lg, f, d) ? f.home : f.awa
 
 // ── The table ────────────────────────────────────────────────────
 /** Points, then match points won less lost, then match points won. Clubs level on all three share a place. */
+export const hasTable = lg => lg.table !== false;   // leagues from before it was a choice have one
 export function table(lg, got) {
   const p = { ...POINTS, ...lg.points }, rows = lg.clubs.map(c => ({ id: c.id, club: c, played: 0, won: 0, drawn: 0, lost: 0, for: 0, against: 0, points: 0, form: [] })), by = new Map(rows.map(r => [r.id, r]));
   inOrder(lg.fixtures).forEach(f => {

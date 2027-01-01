@@ -9,29 +9,29 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101h';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101h';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101h';
-import { teeTag } from './tee-pill.js?v=20270101h';
-import { isTwoMatches, matchParts } from '../scoring.js?v=20270101h';
-import { boardHtml, signed } from './board.js?v=20270101h';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101j';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101j';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101j';
+import { teeTag } from './tee-pill.js?v=20270101j';
+import { isTwoMatches, matchParts } from '../scoring.js?v=20270101j';
+import { boardHtml, signed } from './board.js?v=20270101j';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20270101h';
-import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, teeGroup, teeGroupNo } from './cup.js?v=20270101h';
-import { createCup } from './ryder.js?v=20270101h';
-import { isSquad } from './captain.js?v=20270101h';
-import { RYDER_RULES } from './ryder-setup.js?v=20270101h';
-import { teamPage, teamsPage } from './my-team.js?v=20270101h';
-import { teamsOf, nameOf } from './team-store.js?v=20270101h';
-import { dress, picture, courseLogoUrl } from './club.js?v=20270101h';
-import { clubNameOf, clubsFrom } from './course-sync.js?v=20270101h';
-import { createLeagues } from './league-pages.js?v=20270101h';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101h';
-import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101h';
-import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101h';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101h';
+} from './standings.js?v=20270101j';
+import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, teeGroup, teeGroupNo } from './cup.js?v=20270101j';
+import { createCup } from './ryder.js?v=20270101j';
+import { isSquad } from './captain.js?v=20270101j';
+import { RYDER_RULES } from './ryder-setup.js?v=20270101j';
+import { teamPage, teamsPage } from './my-team.js?v=20270101j';
+import { teamsOf, nameOf } from './team-store.js?v=20270101j';
+import { dress, picture, courseLogoUrl } from './club.js?v=20270101j';
+import { clubNameOf, clubsFrom } from './course-sync.js?v=20270101j';
+import { createLeagues } from './league-pages.js?v=20270101j';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101j';
+import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101j';
+import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101j';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101j';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
@@ -117,6 +117,9 @@ export function createTournaments(app) {
   async function keep(rec) { rec.updatedAt = Date.now(); all.set(rec.code, rec); await app.store.put(JSON.parse(JSON.stringify(rec))).catch(e => console.warn('[tournament] not kept', e)); return rec; }
   const blank = code => ({ code, v: 2, me: null, secret: null, live: null, rounds: {}, seenAt: 0 });
   const isOrg = rec => !!rec.secret;
+  // Who can approve a round that is all in: the organiser, and in a Club Match both captains and their assistants. The
+  // server checks it again. Not a captain who is not shown the scores. Closing a round early is for the organiser.
+  const mayClose = rec => isOrg(rec) || !!(rec.cap && isClub(rec.live?.t) && !rec.gone && !isHidden(rec) && !rec.live.hidden);
   const inIt = rec => !!(rec.me || rec.secret || rec.cap);   // playing, organising or a Ryder Cup captain
   // Can this round's scores still be changed?
   const editable = (t, r) => !!r && t.status !== 'finished' && (!roundClosed(r) || t.settings.lock === 'finished');
@@ -197,7 +200,7 @@ export function createTournaments(app) {
     });
     if (inIt(rec) || rec.watch || rec.removedAt) keep(rec);
     const r = currentRound(live.t);
-    if (r && isOrg(rec) && !hiddenNow() && !allIn(rec, r.n)) sawOut.add(`${rec.code}:${r.n}`);
+    if (r && mayClose(rec) && !hiddenNow() && !allIn(rec, r.n)) sawOut.add(`${rec.code}:${r.n}`);
     setTimeout(() => { notice(rec); cup.paintMessage(); cup.paintButton(); lookSoon(); }, 0);
     return rec;
   }
@@ -254,7 +257,7 @@ export function createTournaments(app) {
   const tag = (text, kind = '') => `<em class="tn-tag${kind ? ` is-${kind}` : ''}">${text}</em>`;
 
   const ctx = {
-    app, sheet, closeSheet, page, hub: () => (leagueBack && leagueBack.match === view?.code ? leagueBack.back() : hub()), choose: () => choose(), pickCourse, pickClub, leagues: { open: () => leagues.choices(), get: code => leagues.choice(code), crest: (code, id) => leagues.crestData(code, id) },
+    app, sheet, closeSheet, page, hub: () => (leagueBack && leagueBack.match === view?.code ? leagueBack.back() : hub()), choose: () => choose(), pickCourse, pickClub, leagues: { tablePart: (...a) => leagues.tablePart(...a), open: () => leagues.choices(), get: code => leagues.choice(code), crest: (code, id) => leagues.crestData(code, id) },
     startCup: (draft, asClub) => cup.wizard(draft, asClub), startPlain: seed => startWizard(ctx, { seed }),
     askIndex(name, now, done) {
       sheet({
@@ -359,7 +362,7 @@ export function createTournaments(app) {
           ${on.length ? `${label('On now')}<div class="su-card">${on.map(r => {
             const t = r.live.t, n = currentRound(t)?.n ?? t.rounds.length;
             const live = Object.values(r.live.scores?.[n] ?? {}).some(c => c.thru > 0);
-            return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="su-id"><b>${esc(t.name)}</b><small>Round ${n} of ${t.rounds.length}, ${playersOf(r)}${isOrg(r) ? '<br>You are the organiser' : r.cap ? '<br>You are a captain' : r.me ? '' : '<br>Watching'}</small></span>${isOrg(r) && allIn(r, n) ? tag('Ready to approve', 'lime') : live ? tag('LIVE', 'lime') : chevron}</button>`;
+            return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="su-id"><b>${esc(t.name)}</b><small>Round ${n} of ${t.rounds.length}, ${playersOf(r)}${isOrg(r) ? '<br>You are the organiser' : r.cap ? '<br>You are a captain' : r.me ? '' : '<br>Watching'}</small></span>${mayClose(r) && allIn(r, n) ? tag('Ready to approve', 'lime') : live ? tag('LIVE', 'lime') : chevron}</button>`;
           }).join('')}</div>` : ''}
           ${leagues.listed()}
           ${over.length ? `${label('Finished')}<div class="su-card">${over.map(r => { const w = winners(r); return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="gi-avatar">${esc(initials(r.name))}</span><span class="su-id"><b>${esc(r.name)}</b><small>${esc(gameName(r.live.t.settings))}, ${plural(r.live.t.rounds.length, 'round')}</small></span>${w === 'draw' && isCup(r.live.t) ? tag('Drawn') : w ? tag(`Won by ${esc(w)}`) : ''}</button>`; }).join('')}</div>` : ''}
@@ -397,7 +400,7 @@ export function createTournaments(app) {
       body: `${card('plain', 'Tournament', 'Several groups, one leaderboard. Stableford, Stroke Play, pairs and teams')}
         ${card('ryder', 'Ryder Cup', 'Blue v Red, captains, blind picks')}
         <div class="tn-big club-new"><span class="su-id"><b>Club Match ${tag('New', 'lime')}</b><small>Two clubs with their colours and crests, handicap lists, captains, blind picks and a live board. One-off or part of a league</small></span><button type="button" class="su-next" data-a="club">Set up club match</button></div>
-        ${card('league', `League ${tag('New', 'lime')}`, 'Your leagues, with their tables, player stats, results and next matches')}`,
+        ${card('league', `League ${tag('New', 'lime')}`, 'Your leagues, with their results, player stats and next matches')}`,
       on: { plain: () => begin(null), ryder: () => begin('cup'), club: () => begin('club'), league: () => leagueList() },
     });
   }
@@ -1380,7 +1383,7 @@ export function createTournaments(app) {
     if (allLost(rec, n)) return 'lost';
     if (pendingFor(rec.code, n)) return 'saved';
     if (over(rec, n)) return null;
-    return !isOrg(rec) ? 'player' : allIn(rec, n) ? 'ready' : 'waiting';
+    return !mayClose(rec) ? 'player' : allIn(rec, n) ? 'ready' : 'waiting';
   }
 
   function popText(rec, n, { kind, left }) {
@@ -1391,7 +1394,7 @@ export function createTournaments(app) {
       ready: { title: final ? 'All scores are in — tournament complete' : 'All scores are in', text: final ? `The final round of ${name} is complete. Review the final results and approve them when you’re ready.` : `Round ${n} of ${name} is complete. Review the results and approve them when you’re ready.`,
         buttons: [{ label: 'Review & approve results', main: true, run: () => closePage(rec) }, { label: 'Later', run: goHome }] },
       waiting: { title: 'Scores sent', text: `${mine_}. Waiting for ${of(left)} to finish${final ? ' the final round' : ''}. We’ll let you know here when all scores are in.`, buttons: [watch(true), out()] },
-      player: { title: 'Scores sent', text: `${dual.alertText(rec, n) ? `${dual.alertText(rec, n)} Settle it with the other scorer. ` : ''}Thanks — ${mine_[0].toLowerCase()}${mine_.slice(1)}. The organiser will approve the ${final ? 'final ' : ''}results. You can view the tournament any time from Home.${final ? '' : ` Round ${n + 1} will appear on Home once the organiser has approved round ${n}.`}`, buttons: [out(true), watch()] },
+      player: { title: 'Scores sent', text: `${dual.alertText(rec, n) ? `${dual.alertText(rec, n)} Settle it with the other scorer. ` : ''}Thanks — ${mine_[0].toLowerCase()}${mine_.slice(1)}. The organiser ${isClub(t) ? 'or a captain ' : ''}will approve the ${final ? 'final ' : ''}results. You can view the tournament any time from Home.${final ? '' : ` Round ${n + 1} will appear on Home once round ${n} has been approved.`}`, buttons: [out(true), watch()] },
       saved: { title: 'Scores saved on this phone', text: `Your ${cupT && !two ? 'match' : 'group’s'} scores for ${plain} have not been sent yet. They’ll send when you’re back online, so there is no need to enter them again.`, buttons: [out(true)] },
       lost: { title: 'Scores not sent', text: `${rec.rounds[n]?.err ?? 'These scores could not be sent.'}. Your card is kept in History on this phone. Speak to the organiser if it should count.`.replace(/([.!?])\./, '$1'), buttons: [out(true), watch()] },
     }[kind];
@@ -1455,7 +1458,7 @@ export function createTournaments(app) {
     const n = currentRound(rec.live.t)?.n;
     // Ryder Cup pairings have just come out: tell everyone who is not in the middle of scoring
     if (isCup(rec.live.t) && cup.wantsPop(rec) && !$('screen-game').classList.contains('active')) { if (busy()) wait(); else if (cup.notice(rec)) return; }
-    if (!n || !isOrg(rec) || rec.asked?.[n] || !allIn(rec, n)) return;
+    if (!n || !mayClose(rec) || rec.asked?.[n] || !allIn(rec, n)) return;
     // Already looking at the approve page, or just back on Home, where the card says it
     if ((isShown() && shown === `close-${rec.code}`) || (app.homeOn() && !sawOut.has(`${rec.code}:${n}`))) { (rec.asked ??= {})[n] = true; keep(rec); return; }
     if (busy()) wait(); else showPop(rec, n, 'ready');
@@ -1478,7 +1481,7 @@ export function createTournaments(app) {
     const last = t.rounds.filter(roundClosed).pop(), begun = roundStarted(rec.live, r), here = rec.rounds[r.n];
     if (!begun && !last && !isCup(t)) return null;
     if (!rec.follow) { rec.follow = true; keep(rec); }
-    if (allIn(rec, r.n) && org) return { a: 'approve', n: r.n, ready: true, sub: `Round ${r.n}: all scores are in`, tag: 'Ready to approve' };
+    if (allIn(rec, r.n) && mayClose(rec)) return { a: 'approve', n: r.n, ready: true, sub: `Round ${r.n}: all scores are in`, tag: 'Ready to approve' };
     if (allLost(rec, r.n)) return { a: 'open', sub: `Round ${r.n}: this phone’s scores were not sent` };
     if (pendingFor(rec.code, r.n) && here?.done) return { a: 'open', sub: `Round ${r.n}: scores saved here, not sent yet`, tag: 'Not sent', kind: 'amber' };
     if (here?.roundId && !here.done) return null;   // the Continue card at the top is this round
@@ -1521,7 +1524,7 @@ export function createTournaments(app) {
   const waitingFor = () => following().filter(r => {
     if (r.gone) return false;
     if (r.status !== 'finished' && isCup(r.live.t) && cup.waiting(r)) return true;
-    const now = isOrg(r) && r.status !== 'finished' ? currentRound(r.live.t) : null, here = now && r.rounds[now.n];
+    const now = mayClose(r) && r.status !== 'finished' ? currentRound(r.live.t) : null, here = now && r.rounds[now.n];
     return now && roundStarted(r.live, now) && (pop?.code === r.code || !allIn(r, now.n)) && !(here?.roundId && !here.done);
   }).slice(0, 3);
   document.addEventListener('visibilitychange', () => {
@@ -1707,6 +1710,15 @@ export function createTournaments(app) {
     take(rec, await api(`/${rec.code}`, 'PUT', squad ? { ...patch, view: 'org' } : patch, rec.secret, { rec, account: squad && JSON.stringify(patch).includes('"cid"') }));
     return true;
   }
+  // The same for a captain or an assistant, who can approve a round and nothing else. make() gives { round }
+  async function approve(rec, make) {
+    take(rec, await latest(rec));
+    if (!mayClose(rec)) throw new Error('You are no longer a captain of this match.');
+    const body = make(rec.live);
+    if (!body) return false;
+    take(rec, (await api(`/${rec.code}/approve`, 'POST', { ...body, key: rec.cap.key }, null, { rec })).live);
+    return true;
+  }
   async function run(btn, busy, fn) {
     const was = btn?.textContent;
     if (btn) { btn.disabled = true; btn.textContent = busy; }
@@ -1754,30 +1766,33 @@ export function createTournaments(app) {
   }
 
   // ── Closing a round ────────────────────────────────────────────
-  async function closePage(rec) {
-    view = { code: rec.code, draw: () => closePage(all.get(rec.code)) };
+  async function closePage(rec, back = null) {
+    if (!currentRound(rec.live.t) || !mayClose(rec)) { home(rec); return; }
+    const org = isOrg(rec), leave_ = back ?? (() => (org ? controls(rec) : home(rec)));
+    view = { code: rec.code, draw: () => closePage(all.get(rec.code), back) };
     const draw = () => {
       const { t, players } = rec.live, r = currentRound(t), s = t.settings, cupT = isCup(t), word = cupT ? 'Match' : 'Group', groups = groupStates(rec.live, r.n), nm = firstNames(players), next = t.rounds.find(x => x.n === r.n + 1);
       const open = groups.filter(g => g.left > 0), unsent = groups.filter(g => g.state === 'scored' && !g.differ.length), torn = groups.filter(g => g.differ.length), miss = missingHole(s) ? 'a net double bogey each' : 'no points', auto = s.change === 'auto' && next;
       const late = open.length ? open : [...unsent, ...torn];
       page({
-        key: `close-${rec.code}`, title: `${late.length ? 'Close' : 'Approve'} round ${r.n}`, meta: t.name, back: () => controls(rec), nav: true,
-        body: `${torn.map(g => `<div class="su-note is-amber tn-first"><b>⚠ ${word} ${g.id.slice(1)}: ${dual.unsureText(rec, r, g.id)[0].toLowerCase()}${dual.unsureText(rec, r, g.id).slice(1)}</b><span>Its two scorers entered different scores. Closing now keeps the entry that came in first. <button type="button" class="cap-inline" data-a="torn" data-v="${g.id}">Resolve it</button></span></div>`).join('')}
-          ${open.length ? `<div class="su-note is-amber tn-first"><b>${word}${cupT && open.length > 1 ? 'es' : ''} ${list(open.map(g => g.id.slice(1)))} ${open.length > 1 ? 'have' : 'has'} not finished</b><span>${cupT ? cup.closeNote() : `${open.map(g => `${esc(list(g.players.map(nm)))} ${g.players.length > 1 ? 'have' : 'has'} ${plural(g.left, 'hole')} left.`).join(' ')} Closing now scores those holes as ${miss}.`}</span></div>`
+        key: `close-${rec.code}`, title: `${late.length ? 'Close' : 'Approve'} round ${r.n}`, meta: t.name, back: leave_, nav: true,
+        body: `${torn.map(g => `<div class="su-note is-amber tn-first"><b>⚠ ${word} ${g.id.slice(1)}: ${dual.unsureText(rec, r, g.id)[0].toLowerCase()}${dual.unsureText(rec, r, g.id).slice(1)}</b><span>Its two scorers entered different scores. ${org ? 'Closing now keeps the entry that came in first.' : 'They need to agree before you can approve the round.'} <button type="button" class="cap-inline" data-a="torn" data-v="${g.id}">Resolve it</button></span></div>`).join('')}
+          ${open.length ? `<div class="su-note is-amber tn-first"><b>${word}${cupT && open.length > 1 ? 'es' : ''} ${list(open.map(g => g.id.slice(1)))} ${open.length > 1 ? 'have' : 'has'} not finished</b><span>${!org ? 'You can approve the round once every match is in. Only the organiser can close it before that.' : cupT ? cup.closeNote() : `${open.map(g => `${esc(list(g.players.map(nm)))} ${g.players.length > 1 ? 'have' : 'has'} ${plural(g.left, 'hole')} left.`).join(' ')} Closing now scores those holes as ${miss}.`}</span></div>`
           : unsent.length ? `<div class="su-note is-amber tn-first"><b>${word}${cupT && unsent.length > 1 ? 'es' : ''} ${list(unsent.map(g => g.id.slice(1)))} ${unsent.length > 1 ? 'have' : 'has'} not sent the final card</b><span>Every hole is in, but the scorer may still be checking it.</span></div>` : torn.length ? '' : `<div class="su-note is-lime tn-first"><b>Every ${word.toLowerCase()} is in</b><span>Nothing is missing.</span></div>`}
           <div class="su-card su-gap">${groups.map(g => `<div class="su-row">${badge(g.id.slice(1))}<span class="su-id"><b>${word} ${g.id.slice(1)}</b><small>${cupT ? `${esc(sideIds(g, 'blue').map(nm).join(' & '))} v ${esc(sideIds(g, 'red').map(nm).join(' & '))}` : `${plural(g.thru, 'hole')}${g.state === 'in' ? ', card sent' : ''}`}</small></span>${g.state === 'in' ? tag('Ready') : tag(g.differ.length ? 'Provisional' : g.left ? `${g.left} to play` : 'Not sent', 'amber')}</div>`).join('')}</div>
           <button type="button" class="su-second tn-wide" data-a="board">Review the ${cupT ? 'session board' : 'leaderboard'}</button>
-          ${label('Closing the round will')}<div class="su-card"><ul class="tn-list"><li>${s.lock === 'closed' ? `lock every score in round ${r.n}` : `end round ${r.n}. Scores can still be fixed until the tournament finishes`}</li>${!cupT && s.ties === 'countback' ? '<li>settle ties by countback</li>' : ''}${auto ? '<li>change handicaps from the round’s points</li>' : ''}<li>${next && cupT ? `let the captains pick for round ${next.n}, ${cupGame(next.game).title}` : next ? `open round ${next.n}${next.course ? ` at ${esc(next.course.name)}` : ''}` : 'finish the tournament and show the result'}</li></ul></div>
-          ${late.length ? `<button type="button" class="tn-dark" data-a="wait">Wait for ${word.toLowerCase()}${cupT && late.length > 1 ? 'es' : ''} ${list(late.map(g => g.id.slice(1)))}</button><button type="button" class="tn-red" data-a="go">Close round ${r.n} anyway</button>` : `<button type="button" class="tn-dark" data-a="go">Approve and close round ${r.n}</button>`}`,
+          ${label('Closing the round will')}<div class="su-card"><ul class="tn-list"><li>${s.lock === 'closed' ? `lock every score in round ${r.n}` : `end round ${r.n}. Scores can still be fixed until the tournament finishes`}</li>${!cupT && s.ties === 'countback' ? '<li>settle ties by countback</li>' : ''}${auto ? '<li>change handicaps from the round’s points</li>' : ''}<li>${next && cupT ? `let the captains pick for round ${next.n}, ${cupGame(next.game).title}` : next ? `open round ${next.n}${next.course ? ` at ${esc(next.course.name)}` : ''}` : `finish the ${isClub(t) ? 'match' : 'tournament'} and show the result`}</li></ul></div>
+          ${late.length ? `<button type="button" class="tn-dark" data-a="wait">Wait for ${word.toLowerCase()}${cupT && late.length > 1 ? 'es' : ''} ${list(late.map(g => g.id.slice(1)))}</button>${org ? `<button type="button" class="tn-red" data-a="go">Close round ${r.n} anyway</button>` : ''}` : `<button type="button" class="tn-dark" data-a="go">Approve and close round ${r.n}</button>`}`,
         on: {
-          wait: () => controls(rec), board: () => board(rec, { from: 'close' }), torn: v => (cupT ? cup.match(rec, r.n, v, () => closePage(rec)) : groupPage(rec, r.n, v)),
+          wait: leave_, board: () => board(rec, { from: 'close' }), torn: v => (cupT ? cup.match(rec, r.n, v, () => closePage(rec, back)) : groupPage(rec, r.n, v)),
           go: (_, b) => run(b, 'Closing…', async () => {
             const seen = groups.map(g => `${g.id}:${g.thru}:${g.sent}:${g.differ}`).join();
             let moved = false;
-            const ok = await change(rec, live => {
+            const ok = await (org ? change : approve)(rec, live => {
               if (!live.t.rounds[r.n - 1] || roundClosed(live.t.rounds[r.n - 1])) return null;
               // More scores came in since this page was drawn: show them first
               if (groupStates(live, r.n).map(g => `${g.id}:${g.thru}:${g.sent}:${g.differ}`).join() !== seen) { moved = true; return null; }
+              if (!org) return { round: r.n };
               const rounds = live.t.rounds.map(x => (x.n === r.n ? { ...x, status: 'closed', closedAt: Date.now() } : x));
               const moves = s.change === 'auto' && next && ownBall(gameById(s.game)) ? new Map(autoHandicaps(live, r.n).map(c => [c.id, c])) : new Map();
               const list2 = moves.size ? { players: live.players.map(p => { const c = moves.get(p.id); return c ? { ...p, adj: c.after, changes: [...(p.changes ?? []), { n: r.n, before: c.before, after: c.after, auto: true }] } : p; }) } : {};
@@ -1989,7 +2004,7 @@ export function createTournaments(app) {
   });
   const cup = createCup({
     dual, dualSaved, dualAct, told: code => live.told(code),
-    app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, take, refresh, isOrg, all, sha256, seenText, linkFor, roundStarted, allIn, leave, wipe, pastPage, check, fix, carryOn, startPage, mateFor, closePage, published, downPage, leaveCaptain, enterCaptain, captainBusy, mark, claim, secondOrganiser, handicaps, finishEarly, finalPage,
+    app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, take, refresh, isOrg, all, sha256, seenText, linkFor, roundStarted, allIn, mayClose, leave, wipe, pastPage, check, fix, carryOn, startPage, mateFor, closePage, published, downPage, leaveCaptain, enterCaptain, captainBusy, mark, claim, secondOrganiser, handicaps, finishEarly, finalPage,
     openLeague: code => leagues.open(code), pickCourse: (...a) => pickCourse(...a), pickClub, repaintHome: () => { if (app.homeOn()) paintHome(); }, shownKey: () => (isShown() ? shown : null),
     show: (rec, draw) => { view = { code: rec.code, draw }; dress(rec.live?.t.cup); lookSoon(); }, viewing: draw => view?.draw === draw && isShown(),
   });
