@@ -32,7 +32,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20270101m';
+const CACHE_NAME = 'leaderboard-v20270101n';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -70,48 +70,48 @@ const ESSENTIAL_URLS = [
   '/',
   '/index.html',
   '/privacy.html',
-  '/styles.css?v=20270101m',
+  '/styles.css?v=20270101n',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20270101m',
-  '/js/board.js?v=20270101m',
-  '/js/round-link.js?v=20270101m',
-  '/js/formats.js?v=20270101m',
-  '/js/setup.js?v=20270101m',
-  '/js/setup-ui.js?v=20270101m',
-  '/js/pairs.js?v=20270101m',
-  '/js/standings.js?v=20270101m',
-  '/js/tourn-setup.js?v=20270101m',
-  '/js/tournament.js?v=20270101m',
-  '/js/tourn-history.js?v=20270101m',
-  '/js/live.js?v=20270101m',
-  '/js/cup.js?v=20270101m',
-  '/js/dual.js?v=20270101m',
-  '/js/ryder.js?v=20270101m',
-  '/js/ryder-setup.js?v=20270101m',
-  '/js/lineup.js?v=20270101m',
-  '/js/captain.js?v=20270101m',
-  '/js/club.js?v=20270101m',
-  '/js/my-team.js?v=20270101m',
-  '/js/team-store.js?v=20270101m',
-  '/js/club-picture.js?v=20270101m',
-  '/js/club-file.js?v=20270101m',
-  '/js/league.js?v=20270101m',
-  '/js/league-pages.js?v=20270101m',
-  '/js/handicap-file.js?v=20270101m',
-  '/js/scan.js?v=20270101m',
-  '/js/update.js?v=20270101m',
-  '/js/install.js?v=20270101m',
-  '/js/cloud.js?v=20270101m',
-  '/js/course-sync.js?v=20270101m',
-  '/js/course-list.js?v=20270101m',
-  '/js/tee-pill.js?v=20270101m',
-  '/js/course-check.js?v=20270101m',
-  '/js/cloud-backup.js?v=20270101m',
-  '/scoring.js?v=20270101m',
+  '/js/app.js?v=20270101n',
+  '/js/board.js?v=20270101n',
+  '/js/round-link.js?v=20270101n',
+  '/js/formats.js?v=20270101n',
+  '/js/setup.js?v=20270101n',
+  '/js/setup-ui.js?v=20270101n',
+  '/js/pairs.js?v=20270101n',
+  '/js/standings.js?v=20270101n',
+  '/js/tourn-setup.js?v=20270101n',
+  '/js/tournament.js?v=20270101n',
+  '/js/tourn-history.js?v=20270101n',
+  '/js/live.js?v=20270101n',
+  '/js/cup.js?v=20270101n',
+  '/js/dual.js?v=20270101n',
+  '/js/ryder.js?v=20270101n',
+  '/js/ryder-setup.js?v=20270101n',
+  '/js/lineup.js?v=20270101n',
+  '/js/captain.js?v=20270101n',
+  '/js/club.js?v=20270101n',
+  '/js/my-team.js?v=20270101n',
+  '/js/team-store.js?v=20270101n',
+  '/js/club-picture.js?v=20270101n',
+  '/js/club-file.js?v=20270101n',
+  '/js/league.js?v=20270101n',
+  '/js/league-pages.js?v=20270101n',
+  '/js/handicap-file.js?v=20270101n',
+  '/js/scan.js?v=20270101n',
+  '/js/update.js?v=20270101n',
+  '/js/install.js?v=20270101n',
+  '/js/cloud.js?v=20270101n',
+  '/js/course-sync.js?v=20270101n',
+  '/js/course-list.js?v=20270101n',
+  '/js/tee-pill.js?v=20270101n',
+  '/js/course-check.js?v=20270101n',
+  '/js/cloud-backup.js?v=20270101n',
+  '/scoring.js?v=20270101n',
   '/game.js?v=20260704l',
-  '/db.js?v=20270101m',
-  '/provider.js?v=20270101m',
-  '/local.js?v=20270101m',
+  '/db.js?v=20270101n',
+  '/provider.js?v=20270101n',
+  '/local.js?v=20270101n',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not
@@ -129,19 +129,24 @@ const OPTIONAL_URLS = [
 
 const BUILD = CACHE_NAME.replace('leaderboard-v', '');
 
+// A request that never answers would keep this worker busy, and a busy worker can't be replaced
+const giveUp = ms => AbortSignal.timeout?.(ms);
+
 // Everything is fetched before anything is stored, so a cache is never left half old, half new.
 // 'reload' skips the browser's own cache, which could still hold the last build's page.
 async function precache() {
   const get = async url => {
-    const response = await fetch(url, { cache: 'reload' });
+    const response = await fetch(url, { cache: 'reload', signal: giveUp(90000) });
     // The server answered, and the file isn't there: trying again won't help until a new release
     if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status} for ${url}`), { missing: response.status === 404 || response.status === 410 });
-    return [url, response];
+    // Read whole at once, so nothing is left half downloaded
+    return [url, new Response(await response.blob(), { headers: { 'Content-Type': response.headers.get('Content-Type') ?? '' } })];
   };
   const essential = await Promise.all(ESSENTIAL_URLS.map(get));
-  // During a release the page can briefly still be the old one
+  // During a release the page or its script can briefly still be the old one
+  const mark = { '/': `app.js?v=${BUILD}`, '/index.html': `app.js?v=${BUILD}`, [`/js/app.js?v=${BUILD}`]: `APP_BUILD = '${BUILD}'` };
   for (const [url, response] of essential) {
-    if ((url === '/' || url === '/index.html') && !(await response.clone().text()).includes(`app.js?v=${BUILD}`)) throw new Error(`${url} is from another build`);
+    if (mark[url] && !(await response.clone().text()).includes(mark[url])) throw new Error(`${url} is from another build`);
   }
   // Optional assets — a failure is logged and does not stop the install.
   const optional = (await Promise.allSettled(OPTIONAL_URLS.map(get))).filter(r => r.status === 'fulfilled' || console.warn('[SW] Optional precache skipped:', r.reason?.message)).map(r => r.value);
@@ -158,29 +163,36 @@ self.addEventListener('install', event => {
   }));
 });
 
+// ── Taking over ──────────────────────────────────────────────────
+// skipWaiting() is not always enough: while the old worker still has a request or message open,
+// Safari and Chrome leave the new one waiting, and no number of reloads changes that. So after five
+// seconds the old build's files are removed. This build's are complete, so the next load is the new
+// build whichever worker answers it. A page asks for this only at a safe moment, behind "Updating app…".
+let active = false;
+async function takeOver() {
+  self.skipWaiting();
+  for (let i = 0; i < 20 && !active; i++) await new Promise(r => setTimeout(r, 250));
+  if (!active) await dropOldFiles();
+  return true;
+}
+
 // ── Messages from js/update.js ────────────────────────────────────
 self.addEventListener('message', event => {
   const type = event.data?.type ?? event.data, reply = v => event.ports[0]?.postMessage(v);
-  if (type === 'SKIP_WAITING') self.skipWaiting();
+  if (type === 'SKIP_WAITING') event.waitUntil(takeOver().then(reply));
   if (type === 'BUILD') reply(BUILD);
   if (type === 'REFILL') event.waitUntil(precache().then(() => reply(true), () => reply(false)));
 });
 
 // ── Activate — delete stale caches, then claim open pages ───────────
 // Runs only once the page has asked for it (above) or every tab has closed.
+const dropOldFiles = async () => Promise.all((await caches.keys())
+  .filter(k => k !== CACHE_NAME && !k.startsWith('admin-'))   // the admin app's files are admin-sw.js's to look after
+  .map(k => caches.delete(k)));
+
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(
-        keys
-          .filter(k => k !== CACHE_NAME && !k.startsWith('admin-'))   // the admin app's files are admin-sw.js's to look after
-          .map(k => {
-            console.log('[SW] Deleting old cache:', k);
-            return caches.delete(k);
-          })
-      ))
-      .then(() => clients.claim())
-  );
+  active = true;
+  event.waitUntil(dropOldFiles().then(() => clients.claim()));
 });
 
 // ── Fetch — cache-first for app shell, passthrough for everything else ─
@@ -221,7 +233,7 @@ self.addEventListener('fetch', event => {
       }
 
       // Not in cache — fetch from network.
-      return fetch(request).then(response => {
+      return fetch(request, request.mode === 'navigate' ? undefined : { signal: giveUp(30000) }).then(response => {
         // Only cache successful responses for known app-shell paths.
         // This prevents indiscriminate runtime caching of arbitrary routes.
         if (response.ok && isKnownAppAsset(url.pathname)) {

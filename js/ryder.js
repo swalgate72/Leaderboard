@@ -8,21 +8,21 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20270101m';
-import { shortNames } from '../scoring.js?v=20270101m';
-import { teeTag } from './tee-pill.js?v=20270101m';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor, matchRun } from './standings.js?v=20270101m';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20270101n';
+import { shortNames } from '../scoring.js?v=20270101n';
+import { teeTag } from './tee-pill.js?v=20270101n';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor, matchRun } from './standings.js?v=20270101n';
 import {
   TEAMS, other, onPoints, pointsBoard, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, teamIds, teamOf, isClub, cupKind, styleOf, shortOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches, teeGroupAt, teeGroup, teeGroupNo,
-} from './cup.js?v=20270101m';
-import { dualOn, markHtml, markKey, slotOf, slotsOf } from './dual.js?v=20270101m';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20270101m';
-import { createLineup, fitted, membersOf } from './lineup.js?v=20270101m';
-import { createClub, picture, courseLogoUrl } from './club.js?v=20270101m';
-import { resultPicture, sharePicture } from './club-picture.js?v=20270101m';
-import { createCaptain, isSquad } from './captain.js?v=20270101m';
-import { isHidden } from './tourn-history.js?v=20270101m';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, rulesOf } from './ryder-setup.js?v=20270101m';
+} from './cup.js?v=20270101n';
+import { dualOn, markHtml, markKey, slotOf, slotsOf } from './dual.js?v=20270101n';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20270101n';
+import { createLineup, fitted, membersOf } from './lineup.js?v=20270101n';
+import { createClub, picture, courseLogoUrl } from './club.js?v=20270101n';
+import { resultPicture, sharePicture } from './club-picture.js?v=20270101n';
+import { createCaptain, isSquad } from './captain.js?v=20270101n';
+import { isHidden } from './tourn-history.js?v=20270101n';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, rulesOf } from './ryder-setup.js?v=20270101n';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg, dual } = T;
