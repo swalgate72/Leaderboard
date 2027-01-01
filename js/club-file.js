@@ -3,9 +3,9 @@
 // The result of a Club Match as a spreadsheet (.xlsx) and a PDF, both made on the phone. resultModel() works out what
 // they say, and xlsxOf() and pdfOf() only set it out, so the two always agree with each other and with the board.
 // ================================================================
-import { TEAMS, cupGame, cupSettings, cupScore, cupWinner, matchState, onPoints, pointsBoard, sideIds, half } from './cup.js?v=20270101k';
-import { handicapFor, holesOf } from './standings.js?v=20270101k';
-import { shotsByHole } from './setup.js?v=20270101k';
+import { TEAMS, cupGame, cupSettings, cupScore, cupWinner, matchState, onPoints, pointsBoard, sideIds, half } from './cup.js?v=20270101l';
+import { handicapFor, holesOf } from './standings.js?v=20270101l';
+import { shotsByHole } from './setup.js?v=20270101l';
 
 // Everyone plays their own ball in these, so each player has a line of scores. In the others it is one for each pair.
 const OWN = ['singles', 'betterball', 'shamble', 'stableford', 'stablefordpairs'];
