@@ -9,9 +9,9 @@
 // What a Club Match says is boiled down once by digest(), and everything else is added up from that.
 // ================================================================
 
-import { matchState, onPoints, cupScore, cupGame, cupPoints, sideIds, half, TEAMS, other } from './cup.js?v=20270101j';
-import { holesOf, handicapFor, roundClosed } from './standings.js?v=20270101j';
-import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20270101j';
+import { matchState, onPoints, cupScore, cupGame, cupPoints, sideIds, half, TEAMS, other } from './cup.js?v=20270101k';
+import { holesOf, handicapFor, roundClosed } from './standings.js?v=20270101k';
+import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20270101k';
 
 export const MOST_CLUBS = 16, MOST_FIXTURES = 240, MOST_ROUNDS = 4;
 export const POINTS = { win: 2, draw: 1, loss: 0, match: false };

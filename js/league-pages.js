@@ -8,16 +8,16 @@
 // played fixture as digest() left it, with the mark the server gave it, so only matches that have changed are fetched.
 // ================================================================
 
-import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270101j';
-import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270101j';
-import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270101j';
-import { picture, courseLogoUrl, clubButton } from './club.js?v=20270101j';
-import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270101j';
-import { clubCourse } from './course-sync.js?v=20270101j';
-import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270101j';
-import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, hasTable, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270101j';
+import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270101k';
+import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270101k';
+import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270101k';
+import { picture, courseLogoUrl, clubButton } from './club.js?v=20270101k';
+import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270101k';
+import { clubCourse } from './course-sync.js?v=20270101k';
+import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270101k';
+import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, hasTable, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270101k';
 
-const DRAFT = 'lb-league-draft', MADE = 2;   // MADE goes up when digest() changes, so phones work the matches out again
+const FORGOT = 'lb-league-forgot', DRAFT = 'lb-league-draft', MADE = 2;   // MADE goes up when digest() changes, so phones work the matches out again
 const $ = id => document.getElementById(id);
 const shortId = k => `${k}${newId().slice(2)}`;
 const readDraft = () => { try { return JSON.parse(localStorage.getItem(DRAFT)); } catch { return null; } };
@@ -65,6 +65,18 @@ export function createLeagues(T) {
   }
   let asking = null;
   const look = rec => asking ??= refresh(rec, () => redraw(rec.code)).catch(e => { if (rec.deletedAt) open(rec.code); else if (T.shownKey()?.startsWith('lg')) say(e.message); }).finally(() => { asking = null; redraw(rec.code); });
+  // Leagues someone has through their matches. Those of their own matches join the list by themselves, to look at, unless
+  // they were taken off this phone for good. The open ones are then asked for news, at most once a minute each.
+  const forgot = () => { try { return JSON.parse(localStorage.getItem(FORGOT)) ?? []; } catch { return []; } }, setForgot = list => { try { localStorage.setItem(FORGOT, JSON.stringify(list.slice(-50))); } catch { /* it may come back */ } };
+  const tried = new Map();
+  async function lookAll(codes, then) {
+    if (!navigator.onLine) return;
+    const gone = forgot(), ready = c => Date.now() - Math.max(tried.get(c) ?? 0, all.get(c)?.seenAt ?? 0) > 60e3;
+    const list = [...codes.filter(c => !all.has(c) && !gone.includes(c)), ...mine().filter(r => !isHidden(r) && r.league.status !== 'finished').map(r => r.code)].filter(ready).slice(0, 6);
+    if (!list.length) return;
+    await Promise.allSettled(list.map(async code => { tried.set(code, Date.now()); const rec = all.get(code) ?? { code, v: 2, secret: null, got: {} }; if (!rec.league) { take(rec, await api(`/${code}`)); if (!rec.league || all.has(code)) return; await keep(rec); } await refresh(rec); }));
+    then();
+  }
   function redraw(code) { if (now?.code === code && T.shownKey() === now.key) now.draw(); }
   const show = (rec, key, draw) => { now = { code: rec.code, key, draw }; T.left(); };
   // Back to a league page after a while: see what has been played since
@@ -97,7 +109,7 @@ export function createLeagues(T) {
       got ??= await api(`/${code}`);
       const rec = all.get(code) ?? { code, v: 2, secret: null, got: {} };
       if (secret) rec.secret = secret;
-      delete rec.removedAt; take(rec, got); await keep(rec); app.changed();
+      setForgot(forgot().filter(c => c !== code)); delete rec.removedAt; take(rec, got); await keep(rec); app.changed();
       if (secret) say('You are now an organiser of this league');
       home(rec); look(rec);
     } catch (e) { T.fail('League', e, () => arrived(code, got, secret)); }
@@ -108,7 +120,7 @@ export function createLeagues(T) {
       body: `<div class="empty-card"><b>${rec.deletedAt ? 'This league has been deleted' : 'You removed this league'}</b><p>${rec.deletedAt ? (isOrg(rec) ? `You can bring it back for everyone for ${KEEP_REMOVED} days.` : 'Only an organiser can bring it back.') : 'Restore it to see it again.'}</p>${!rec.deletedAt || isOrg(rec) ? '<button type="button" class="btn btn-primary btn-full" data-a="restore">Restore</button>' : ''}</div><button type="button" class="tn-link" data-a="forget">Delete from this device</button>`,
       on: {
         restore: (_, b) => run(b, 'Restoring…', async () => { if (rec.deletedAt) take(rec, await api(`/${rec.code}/restore`, 'POST', {}, rec.secret)); delete rec.removedAt; await keep(rec); app.changed(); home(rec); look(rec); }),
-        forget: async () => { all.delete(rec.code); await app.store.delete(rec.code).catch(() => {}); app.changed(); T.hub(); },
+        forget: async () => { setForgot([...forgot(), rec.code]); all.delete(rec.code); await app.store.delete(rec.code).catch(() => {}); app.changed(); T.hub(); },
       },
     });
   }
@@ -535,10 +547,11 @@ export function createLeagues(T) {
   }
 
   // ── What the Tournaments page shows ────────────────────────────
-  const row = rec => { const r = table(rec.league, rec.got ?? {}), top = r.filter(x => x.pos === 1); return `<button type="button" class="su-row" data-a="league" data-v="${rec.code}"><span class="su-id"><b>${esc(rec.name)}</b><small>${!hasTable(rec.league) ? `${plural(rec.league.clubs.length, 'club')}, ${rec.league.fixtures.filter(f => state(rec, f) === 'final').length} of ${plural(rec.league.fixtures.length, 'fixture')} played` : r[0]?.played || r.some(x => x.played) ? `${esc(top.map(x => x.club.name).join(' and '))} ${top.length > 1 ? 'level' : rec.league.status === 'finished' ? 'won it' : 'lead'} on ${pts(top[0].points)}` : `${plural(rec.league.clubs.length, 'club')}, ${plural(rec.league.fixtures.length, 'fixture')}`}${isOrg(rec) ? '<br>You are the organiser' : ''}</small></span>${rec.league.fixtures.some(f => state(rec, f) === 'live') ? tag('LIVE', 'lime') : chevron}</button>`; };
+  const row = rec => { const r = table(rec.league, rec.got ?? {}), top = r.filter(x => x.pos === 1); return `<button type="button" class="su-row" data-a="league" data-v="${rec.code}"><span class="su-id"><b>${esc(rec.name)}</b><small>${!hasTable(rec.league) ? `${plural(rec.league.clubs.length, 'club')}, ${rec.league.fixtures.filter(f => state(rec, f) === 'final').length} of ${plural(rec.league.fixtures.length, 'fixture')} played` : r[0]?.played || r.some(x => x.played) ? `${esc(top.map(x => x.club.name).join(' and '))} ${top.length > 1 ? 'level' : rec.league.status === 'finished' ? 'won it' : 'lead'} on ${pts(top[0].points)}` : `${plural(rec.league.clubs.length, 'club')}, ${plural(rec.league.fixtures.length, 'fixture')}`}<br>${isOrg(rec) ? 'You are the organiser' : 'View only'}</small></span>${rec.league.fixtures.some(f => state(rec, f) === 'live') ? tag('LIVE', 'lime') : chevron}</button>`; };
   const drafted = () => { const d = readDraft(); return d?.clubs && (d.name || d.clubs.length) ? `${label('League not published yet')}<div class="su-card"><div class="su-row"><button type="button" class="tn-open su-id" data-a="leagueDraft"><b>${esc(d.name || 'New league')}</b><small>Carry on setting it up</small></button><button type="button" class="su-pill" data-a="leagueBin" aria-label="Delete this setup">Delete</button></div></div>` : ''; };
-  const listed = () => { const list = mine().filter(r => !isHidden(r)); return `${drafted()}${list.length ? `${label('Leagues')}<div class="su-card">${list.map(row).join('')}</div>` : ''}`; };
-  const removed = () => { const list = mine().filter(isHidden); return list.length ? `${label('Leagues')}<div class="su-card">${list.map(r => `<button type="button" class="su-row" data-a="league" data-v="${r.code}"><span class="su-id"><b>${esc(r.name)}</b><small>${r.deletedAt ? 'Deleted for everyone' : 'Removed from this device'}</small></span>${chevron}</button>`).join('')}</div>` : ''; };
+  const listed = () => { const list = mine().filter(r => !isHidden(r) && r.league.status !== 'finished'); return `${drafted()}${list.length ? `${label('Leagues')}<div class="su-card">${list.map(row).join('')}</div>` : ''}`; };
+  // For History: past seasons, and the ones that were removed
+  const past = () => { const list = mine().filter(r => isHidden(r) || r.league.status === 'finished'); return list.length ? `${label('Leagues')}<div class="su-card">${list.map(r => !isHidden(r) ? row(r) : `<button type="button" class="su-row" data-a="league" data-v="${r.code}"><span class="su-id"><b>${esc(r.name)}</b><small>${r.deletedAt ? 'Deleted for everyone' : 'Removed from this device'}</small></span>${chevron}</button>`).join('')}</div>` : ''; };
   /** Every league on this phone: the open ones, then past seasons. begin() sets up a Club Match that goes in one. */
   function listPage(back, begin) {
     const again = () => listPage(back, begin); now = null; T.left();
@@ -554,7 +567,7 @@ export function createLeagues(T) {
   const listOn = again => ({ league: v => { listBack = null; open(v); }, leagueDraft: () => start(), leagueBin: () => sheet({ title: 'Delete this setup?', text: 'It was never published, so nobody else has seen it.', buttons: [{ label: 'Delete', danger: true, run: () => { clear(); again(); } }, { label: 'Cancel', quiet: true }] }) });
 
   return {
-    loaded, listed, removed, listOn, listPage, choices, choice, crestData, open: code => { listBack = null; return open(code); }, arrived, start, drafting, made, tablePart, has: code => all.has(code), fixture: ({ code, fixture }) => { const rec = all.get(code); if (rec && !fixture) home(rec); else if (rec) fixturePage(rec, fixture, () => home(rec)); else T.hub(); },
+    loaded, listed, past, lookAll, listOn, listPage, choices, choice, crestData, open: code => { listBack = null; return open(code); }, arrived, start, drafting, made, tablePart, has: code => all.has(code), fixture: ({ code, fixture }) => { const rec = all.get(code); if (rec && !fixture) home(rec); else if (rec) fixturePage(rec, fixture, () => home(rec)); else T.hub(); },
     // For an update that interrupts: a league's own pages open again at the league, and a setup carries on
     place: key => (/^lgnew/.test(key) ? { at: 'leagueDraft' } : /^lg[a-z0-9]{0,2}-[A-Z0-9]{6}$/.test(key) ? { at: 'league', code: key.slice(-6) } : null),
   };
