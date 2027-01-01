@@ -9,7 +9,7 @@
 // What a Club Match says is boiled down once by digest(), and everything else is added up from that.
 // ================================================================
 
-import { matchState, cupScore, cupGame, cupPoints, sideIds, half, TEAMS, other } from './cup.js?v=20270101b';
+import { matchState, onPoints, cupScore, cupGame, cupPoints, sideIds, half, TEAMS, other } from './cup.js?v=20270101b';
 import { holesOf, handicapFor, roundClosed } from './standings.js?v=20270101b';
 import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20270101b';
 
@@ -46,13 +46,13 @@ export const inOrder = fixtures => fixtures.map((f, i) => ({ f, i })).sort((a, b
 
 // ── One Club Match, boiled down ──────────────────────────────────
 // Who hit what. A ball of their own is worth a best score; a shared one is only worth a moment, for both of them.
-const OWN = ['singles', 'betterball'];
+const OWN = ['singles', 'betterball', 'stableford', 'stablefordpairs'];
 const UNDER = { '-2': 'eagle', '-3': 'albatross' };
 function cardFacts(live, r, g) {
   const card = live.scores?.[r.n]?.[g.id], log = card?.state?.log, out = { players: {}, moments: [] };
   if (!Array.isArray(log) || !log.length) return out;
   const { offset, count } = holesOf(r), tee = r.course?.tee, first = (card.state.start ?? offset + 1) - 1 - offset, ids = (card.players ?? []).map(p => p.id);
-  const own = ['singles', 'betterball', 'shamble'].includes(r.game), balls = own ? ids.map(id => [id]) : [ids.slice(0, ids.length / 2), ids.slice(ids.length / 2)];
+  const own = [...OWN, 'shamble'].includes(r.game), balls = own ? ids.map(id => [id]) : [ids.slice(0, ids.length / 2), ids.slice(ids.length / 2)];
   const got = balls.map(() => ({ gross: 0, points: 0, holes: 0, whole: true, birdies: 0 }));
   log.slice(0, count).forEach((e, j) => {
     const at = offset + (((first + j) % count) + count) % count, par = Number(tee?.par?.[at]), si = Number(tee?.si?.[at]);
@@ -76,10 +76,10 @@ export function digest({ live, notes = [] }) {
   const all = t.status === 'finished' || t.rounds.every(roundClosed) || (t.rounds.every(r => r.groups?.length) && done === total), out = { state: done && all ? 'final' : done || on ? 'live' : 'none', score, stands, total, clubs: Object.fromEntries(TEAMS.map(k => [k, t.cup.teams[k].name])), course: t.rounds.find(r => r.course)?.course?.name ?? '', date: t.rounds.find(r => r.date)?.date ?? t.starts ?? null, matches: [], players: [], moments: [] };
   t.rounds.forEach(r => (r.groups ?? []).forEach((g, i) => {
     const m = matchState(live, r, g), sides = { blue: sideIds(g, 'blue'), red: sideIds(g, 'red') }, { count } = holesOf(r), facts = cardFacts(live, r, g), v = live.scores?.[r.n]?.[g.id]?.units?.find(u => u.key === 'blue')?.v ?? [];
-    out.matches.push({ round: r.n, no: i + 1, game: r.game, blue: names(sides.blue), red: names(sides.red), state: m.state, side: m.side, text: m.state === 'waiting' ? '' : m.side ? m.text : m.state === 'final' ? 'Halved' : 'AS' });
+    out.matches.push({ round: r.n, no: i + 1, game: r.game, blue: names(sides.blue), red: names(sides.red), state: m.state, side: m.side, text: m.state === 'waiting' ? '' : m.side || m.pts ? m.text : m.state === 'final' ? 'Halved' : 'AS' });
     if (m.state === 'final') TEAMS.forEach(k => sides[k].forEach(id => out.players.push({ team: k, name: name.get(id) ?? 'Player', round: r.n, game: r.game, with: names(sides[k].filter(q => q !== id)), against: names(sides[other(k)]), won: m.side === k ? 1 : 0, halved: m.side ? 0 : 1, text: m.side ? m.text : 'Halved', ...facts.players[id] })));
     facts.moments.forEach(x => out.moments.push({ kind: x.kind, team: sides.blue.includes(x.ids[0]) ? 'blue' : 'red', names: names(x.ids), hole: x.hole, par: x.par }));
-    if (m.state !== 'final' || m.award || !m.side) return;
+    if (m.state !== 'final' || m.award || !m.side || onPoints(r.game)) return;
     // How far behind the winners were at their worst
     let run = 0, worst = 0;
     v.slice(0, m.thru).forEach(x => { run += Math.sign(x || 0) * (m.side === 'blue' ? 1 : -1); worst = Math.min(worst, run); });

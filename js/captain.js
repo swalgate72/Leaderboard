@@ -35,10 +35,10 @@ export function createCaptain(T) {
     const { t, players, joined } = rec.live, k = rec.cap.team, x = team(rec, k), ids = teamIds(t, k), byId = new Map(players.map(p => [p.id, p])), min = t.cup.min, r = currentRound(t);
     const picking = pickRound(rec.live), here = picking && (picksIn(rec.live, picking.n)[k] || T.sent(rec, picking, k)), rested = (t.cup.out ?? []).filter(id => x.players.includes(id)), me = x.captain?.id ?? null, plays = me && ids.includes(me);
     const short = Math.max(0, min - ids.length), playing = r ? need(t, r) : 0, msgs = (rec.live.messages ?? []).filter(m => m.mine);
-    const row = id => { const p = byId.get(id); return `<button type="button" class="su-row" data-a="one" data-v="${id}">${avatar(p.name)}<span class="su-id"><b>${esc(p.name)}${id === me ? ` ${captBadge()}` : ''}</b><small>${p.asst ? 'Assistant captain. ' : ''}Handicap ${app.fmtIndex(p.adj ?? p.hcp)}</small></span>${joined.includes(id) ? tag('In the app') : ''}${chevron}</button>`; };
-    const asst = !!rec.cap.asst, more = playing - ids.length, solo = r?.game === 'singles';
+    const row = id => { const p = byId.get(id); return `<button type="button" class="su-row" data-a="one" data-v="${id}">${avatar(p.name)}<span class="su-id"><b>${esc(p.name)}${id === me ? ` ${captBadge()}` : ''}</b><small>${p.asst ? 'Assistant captain. ' : ''}Handicap ${app.fmtIndex(p.adj ?? p.hcp)}</small></span>${joined.includes(id) ? tag('In the app') : isClub(t) ? tag('Guest') : ''}${chevron}</button>`; };
+    const asst = !!rec.cap.asst, more = playing - ids.length, solo = cupGame(r?.game).size === 1;
     const act = !r ? '' : !picking ? `<h2>Round ${r.n}, ${cupGame(r.game).title}</h2><p>The pairings are out.</p><button type="button" class="su-second tn-wide" data-a="board">Session board</button>`
-      : here ? `<h2>Round ${r.n} is locked in</h2><p>Nobody can see your ${r.game === 'singles' ? 'order' : 'pairings'} until the other team is in too.</p><button type="button" class="su-second tn-wide" data-a="pick">See what I picked</button>`
+      : here ? `<h2>Round ${r.n} is locked in</h2><p>Nobody can see your ${cupGame(r.game).size === 1 ? 'order' : 'pairings'} until the other team is in too.</p><button type="button" class="su-second tn-wide" data-a="pick">See what I picked</button>`
         : more > 0 ? `<h2>Recruit ${plural(more, 'more player')}</h2><p>Round ${r.n} is ${cupGame(r.game).title}: ${matches(matchCount(t, r))}, ${plural(playing, 'player')} from each team.</p>${t.cup.locked ? '' : '<button type="button" class="su-next" data-a="invite">Invite players</button>'}<button type="button" class="su-second tn-wide" data-a="pick">Start picking</button>`
           : `<h2>Pick round ${r.n}, ${cupGame(r.game).title}</h2><p>${matches(matchCount(t, r))}, ${plural(playing, 'player')}. The other team can’t see it.</p><button type="button" class="su-next" data-a="pick">${solo ? 'Pick your order' : 'Pick your pairings'}</button>`;
     page({
@@ -49,6 +49,7 @@ export function createCaptain(T) {
           <small>${short ? `${plural(short, 'more player')} needed.` : `Squad of ${ids.length}. ${ids.length > playing && playing ? `${playing} play in round ${r?.n ?? t.rounds.length}, so ${ids.length - playing} ${ids.length - playing === 1 ? 'sits' : 'sit'} out.` : 'You can still add more.'}`}</small></div>
         ${t.cup.locked ? '<div class="su-note is-amber"><b>Recruiting is closed</b><span>The organiser has closed it. Ask them if you need another player.</span></div>'
           : '<div class="su-two"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="invite">Invite link and QR</button></div>'}
+        ${isClub(t) && !t.cup.locked ? '<div class="su-two su-gap"><button type="button" class="su-pill" data-a="guest">Add a guest</button><button type="button" class="su-pill" data-a="hlist">Add from a list</button></div>' : ''}
         <div class="su-card su-gap">${ids.map(row).join('') || '<p class="su-lead cap-none">Nobody yet. Add friends, or send your team’s invite.</p>'}</div>
         ${rested.length ? `${label('Withdrawn')}<div class="su-card">${rested.map(row).join('')}</div>` : ''}
         ${asst || (me && !plays) ? '' : `<button type="button" class="tn-link" data-a="play">${plays ? 'I’m not playing, only captaining' : 'I’m playing too'}</button>`}
@@ -60,6 +61,7 @@ export function createCaptain(T) {
         ...(isClub(t) ? T.club.toolsOn(rec, () => captain(T.all.get(rec.code) ?? rec)) : {}),
         pick: () => T.pick(rec, k, 'captain'), board: () => T.session(rec, r.n), home: () => T.home(rec), write: () => write(rec),
         invite: () => teamInvite(rec, k, () => captain(T.all.get(rec.code) ?? rec)),
+        guest: () => T.club.guest(rec, k, 'captain', () => captain(T.all.get(rec.code) ?? rec)),
         friends: () => addPage(ctx, { title: `Add to ${x.name}`, taken: () => rec.live.players.filter(p => x.players.includes(p.id)).map(p => p.name), back: () => captain(rec), done: more => squad(rec, { add: more.map(p => ({ id: newId(), ...p })) }, n => (n ? `${plural(n, 'player')} added` : '')) }),
         one: id => person(rec, id),
         play: () => { const mine = app.me(); if (plays) squad(rec, { remove: [me] }, () => 'You are captain, and not playing'); else if (mine) squad(rec, { add: [{ id: newId(), name: mine.name, hcp: mine.hcp, me: true }] }, () => 'You are in the squad'); },
@@ -78,10 +80,10 @@ export function createCaptain(T) {
   });
   function person(rec, id) {
     const p = rec.live.players.find(q => q.id === id), t = rec.live.t, out = t.cup.out.includes(id), k = rec.cap.team, picked = pickRound(rec.live), locked = picked && T.sent(rec, picked, k)?.ids.includes(id);
-    sheet({ title: p.name, text: out ? 'Withdrawn, so not in your picks.' : rec.live.joined.includes(id) ? 'They have opened the tournament, so they get your messages.' : 'They have not opened the tournament yet. Send them your team’s invite so they get your messages.', buttons: [
+    sheet({ title: p.name, text: out ? 'Withdrawn, so not in your picks.' : rec.live.joined.includes(id) ? 'They have opened the tournament, so they get your messages.' : 'They have not opened the tournament yet. Send them your team’s invite so they get your messages.' + (isClub(t) ? ' Their place, handicap and matches stay as they are.' : ''), buttons: [
       ...(out ? [{ label: 'Bring back', main: true, run: () => squad(rec, { add: [{ id, name: p.name, hcp: p.hcp }] }, () => `${p.name} is back`) }] : []),
       ...(!out && !rec.live.joined.includes(id) && !t.cup.locked ? [{ label: 'Send the invite', main: true, run: () => teamInvite(rec, k, () => captain(rec)) }] : []),
-      ...(isClub(t) && !out ? [{ label: 'Handicap and CDH number', stay: true, run: () => { closeSheet(); T.club.edit(rec, k, 'captain', id, () => captain(T.all.get(rec.code) ?? rec)); } }] : []),
+      ...(isClub(t) && !out ? [{ label: rec.live.joined.includes(id) ? 'Handicap and CDH number' : 'Handicap, CDH number and email', stay: true, run: () => { closeSheet(); T.club.edit(rec, k, 'captain', id, () => captain(T.all.get(rec.code) ?? rec)); } }] : []),
       ...(!out ? [{ label: 'Take out of the team', danger: true, run: () => (locked ? sheet({ title: `${p.name} is in your picks`, text: `Your picks for round ${picked.n} are locked in. Taking ${p.name} out opens them again, and you send them once more.`, buttons: [{ label: 'Take out', danger: true, run: () => squad(rec, { remove: [id] }, () => 'Taken out. Pick again') }, { label: 'Cancel', quiet: true }] }) : squad(rec, { remove: [id] }, () => `${p.name} is out of the team`)) }] : []),
       { label: 'Cancel', quiet: true }] });
   }
@@ -186,7 +188,7 @@ export function createCaptain(T) {
     });
   }
   const teamInvite = (rec, k, back) => { const x = team(rec, k); return invitePage(rec, { k, role: 'player', title: `Join ${x.name}`, meta: rec.live.t.name, back, lead: 'Players scan this, or type the code. The same invite works for the whole team.', words: code => `You’re wanted for ${x.name} in ${rec.live.t.name}. Tap the link to join my team on Leaderboard, or enter code ${code} in the app.` }); };
-  const captainInvite = (rec, k, back) => { const x = team(rec, k), who = x.captain?.name ?? 'the captain', first = who.split(' ')[0]; return invitePage(rec, { k, role: 'captain', title: `Invite ${first}`, meta: `Captain of ${x.name}`, back, lead: `For ${esc(first)} only. It works once, and makes whoever opens it captain.`, words: code => `${x.captain ? `${first}, you’re` : 'You’re'} captain of ${x.name} in ${rec.live.t.name}! Tap the link to get Leaderboard, set up your player and pick your team. Or enter code ${code} in the app.` }); };
+  const captainInvite = (rec, k, back) => { const x = team(rec, k), who = x.captain?.name ?? 'the captain', first = who.split(' ')[0]; return invitePage(rec, { k, role: 'captain', title: `Invite ${first}`, meta: `Captain of ${x.name}`, back, lead: `For ${esc(first)} only. It works once, and makes whoever opens it captain.`, words: code => `${x.captain ? `${first}, you’re` : 'You’re'} captain of ${x.name} in ${rec.live.t.name}! Tap the link to get Leaderboard, set up your player and ${isClub(rec.live.t) ? 'add your players. They don’t need the app: you can type them in or use a handicap list' : 'pick your team'}. Or enter code ${code} in the app.` }); };
 
   return { captain, liveCap, paintMessage, paintButton, banners, inbox, unread, teamInvite, captainInvite, TEAMS };
 }

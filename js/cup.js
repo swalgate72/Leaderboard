@@ -34,13 +34,18 @@ export const CUP_GAMES = [
   { id: 'scramble',   title: 'Scramble',    size: 2, engine: 'scramble2',  line: 'Each pair plays from its best shot' },
   { id: 'shamble',    title: 'Shamble',     size: 2, engine: 'betterball', line: 'Best drive, then own ball. The better score counts' },
   { id: 'singles',    title: 'Singles',     size: 1, engine: 'match',      line: 'One against one' },
+  // Won on Stableford points over the whole round, not on holes. Only offered in a Club Match.
+  { id: 'stableford', title: 'Stableford',  size: 1, engine: 'stableford', points: true, line: 'One against one, most Stableford points' },
+  { id: 'stablefordpairs', title: 'Pairs Stableford', size: 2, engine: 'betterball', points: true, line: 'Own ball, the better points in each pair count' },
 ];
-export const cupGame = id => CUP_GAMES.find(g => g.id === id) ?? CUP_GAMES[CUP_GAMES.length - 1];
+export const cupGames = club => CUP_GAMES.filter(g => club || !g.points);
+export const onPoints = id => !!cupGame(id).points;
+export const cupGame = id => CUP_GAMES.find(g => g.id === id) ?? CUP_GAMES.find(g => g.id === 'singles');
 
-// The settings a round is scored with: always Match Play, always off the lowest handicap in the match
+// The settings a round is scored with: Match Play off the lowest handicap in the match, or Stableford off full handicaps
 export function cupSettings(t, r) {
   const g = cupGame(r.game), engine = gameById(g.engine);
-  return { ...t.settings, cup: true, game: engine.id, mode: engine.modes ? 'match' : null, method: 'average', drives: null, drives3: null, minDrives: null, count: 1, relief: t.settings.relief ?? 'club1', ld: [], ntp: [], cupGame: g.id };
+  return { ...t.settings, cup: true, game: engine.id, mode: g.points && engine.modes ? 'stableford' : engine.modes ? 'match' : null, method: 'average', drives: null, drives3: null, minDrives: null, count: 1, relief: t.settings.relief ?? 'club1', ld: [], ntp: [], cupGame: g.id };
 }
 
 // ── Teams and matches ────────────────────────────────────────────
@@ -73,7 +78,7 @@ export function cupPoints(t) {
 export const half = n => (n % 1 ? `${Math.floor(n) || ''}½` : String(n));
 
 /**
- * How one match stands: { state: 'waiting' | 'live' | 'final', side, up, thru, left, text, won, points: { blue, red } | null, award }
+ * How one match stands. One on points also has pts: { blue, red } and how: 'countback' when that split it. { state: 'waiting' | 'live' | 'final', side, up, thru, left, text, won, points: { blue, red } | null, award }
  * unsure = the holes its two scorers have entered differently (js/dual.js). Until they are settled the match is not over.
  * side leads or won, and is null when level. In a closed round, a match that was not finished counts as it stood.
  */
@@ -82,6 +87,7 @@ export function matchState(live, r, g) {
     const side = g.award.to === 'half' ? null : g.award.to;
     return { state: 'final', side, up: 0, thru: 0, left: 0, text: side ? 'WON' : 'TIED', points: pointsFor(side), award: g.award, unsure: [] };
   }
+  if (onPoints(r.game)) return pointsState(live, r, g);
   const { count } = holesOf(r), card = live.scores?.[r.n]?.[g.id], v = card?.units?.find(u => u.key === 'blue')?.v ?? [], run = matchRun(v, count);
   const side = run.up > 0 ? 'blue' : run.up < 0 ? 'red' : null, up = Math.abs(run.up), unsure = differing(live, r, g.id), final = (run.over && !unsure.length) || (roundClosed(r) && run.thru > 0);
   if (!run.thru) return { state: 'waiting', side: null, up: 0, thru: 0, left: count, text: '', points: null, award: null, unsure };
@@ -89,6 +95,28 @@ export function matchState(live, r, g) {
     state: final ? 'final' : 'live', side, up, thru: run.thru, left: run.left, award: null, unsure, dormie: !final && up > 0 && up === run.left,
     text: !side ? 'TIED' : run.over && run.left ? `${up}&${run.left}` : `${up}UP`, points: final ? pointsFor(side) : null,
   };
+}
+// Level on points after the last hole: the better last 9, 6, 3 and 1 holes, if the organiser settles ties that way
+const LAST = [9, 6, 3, 1], sum = a => a.reduce((n, x) => n + (x ?? 0), 0);
+export function countbackOf(a, b, count) {
+  for (const k of LAST.filter(x => x < count)) { const d = sum(a.slice(count - k, count)) - sum(b.slice(count - k, count)); if (d) return { cmp: d, why: k === 1 ? 'the last hole' : `the last ${k} holes` }; }
+  return { cmp: 0, why: '' };
+}
+function pointsState(live, r, g) {
+  const { count } = holesOf(r), card = live.scores?.[r.n]?.[g.id], [a, b] = TEAMS.map(k => (card?.units?.find(u => u.key === k)?.v ?? []).slice(0, count)), thru = a.length, unsure = differing(live, r, g.id);
+  if (!thru) return { state: 'waiting', side: null, up: 0, thru: 0, left: count, text: '', points: null, award: null, unsure };
+  const pts = { blue: sum(a), red: sum(b) }, final = (thru >= count && !unsure.length) || roundClosed(r), split = final && pts.blue === pts.red && live.t.settings?.ties !== 'share' ? countbackOf(a, b, count) : { cmp: 0, why: '' };
+  const d = pts.blue - pts.red || split.cmp, side = d > 0 ? 'blue' : d < 0 ? 'red' : null;
+  return { state: final ? 'final' : 'live', side, up: Math.abs(pts.blue - pts.red), thru, left: count - thru, award: null, unsure, pts, text: `${Math.max(pts.blue, pts.red)}–${Math.min(pts.blue, pts.red)}`, points: final ? pointsFor(side) : null, ...(split.cmp ? { how: split.why } : {}) };
+}
+/** Everyone in a round on points, best first: [{ ids, team, pts, thru, pos, tied, why }]. Countback settles ties once their round is complete. */
+export function pointsBoard(live, r) {
+  const { count } = holesOf(r), cb = live.t.settings?.ties !== 'share', rows = (r.groups ?? []).flatMap(g => TEAMS.map(team => { const v = (live.scores?.[r.n]?.[g.id]?.units?.find(u => u.key === team)?.v ?? []).slice(0, count); return { ids: sideIds(g, team), team, match: g.id, v, pts: sum(v), thru: v.length }; })).filter(x => x.ids.length);
+  const split = (a, b) => (cb && a.thru >= count && b.thru >= count ? countbackOf(a.v, b.v, count) : { cmp: 0, why: '' }), on = x => (x.thru ? 1 : 0);
+  rows.sort((a, b) => on(b) - on(a) || b.pts - a.pts || split(b, a).cmp);
+  rows.forEach((x, i) => { const p = rows[i - 1], level = p?.thru && x.thru && p.pts === x.pts, s = level ? split(p, x) : null; x.pos = !x.thru ? null : level && !s.cmp ? p.pos : i + 1; if (s?.cmp) p.why = s.why; });
+  rows.forEach(x => { x.tied = x.pos != null && rows.some(y => y !== x && y.pos === x.pos); });
+  return rows;
 }
 const pointsFor = side => (side ? { blue: side === 'blue' ? 1 : 0, red: side === 'red' ? 1 : 0 } : { blue: 0.5, red: 0.5 });
 

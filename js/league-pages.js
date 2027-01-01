@@ -9,14 +9,14 @@
 // ================================================================
 
 import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270101b';
-import { COLOURS, CUP_GAMES, cupGame, half, shortOf } from './cup.js?v=20270101b';
+import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270101b';
 import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270101b';
 import { picture } from './club.js?v=20270101b';
 import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270101b';
 import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270101b';
 import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270101b';
 
-const DRAFT = 'lb-league-draft', MADE = 1;   // MADE goes up when digest() changes, so phones work the matches out again
+const DRAFT = 'lb-league-draft', MADE = 2;   // MADE goes up when digest() changes, so phones work the matches out again
 const $ = id => document.getElementById(id);
 const shortId = k => `${k}${newId().slice(2)}`;
 const readDraft = () => { try { return JSON.parse(localStorage.getItem(DRAFT)); } catch { return null; } };
@@ -339,7 +339,7 @@ export function createLeagues(T) {
   }
   const gamesPart = games => `<div class="su-card">${games.map((g, i) => `<div class="su-row"><button type="button" class="tn-open su-id" data-a="game" data-v="${i}"><b>${games.length > 1 ? `Round ${i + 1}, ` : ''}${cupGame(g).title}</b><small>${cupGame(g).line}</small></button><button type="button" class="su-pill" data-a="${games.length > 1 ? 'lessGame' : 'game'}" data-v="${i}">${games.length > 1 ? 'Take out' : 'Change'}</button></div>`).join('')}</div>${games.length < MOST_ROUNDS ? '<button type="button" class="tn-link" data-a="moreGame">Add another round</button>' : ''}`;
   const gamesOn = (games, redraw_) => {
-    const choose = (at, now_) => sheet({ title: 'Which format?', text: 'All Match Play. Every match is worth 1 point.', html: `<div class="su-card tn-scroll">${CUP_GAMES.map(g => `<button type="button" class="su-row" data-k="${g.id}"><span class="su-id"><b>${g.title}</b><small>${g.line}</small></span>${g.id === now_ ? '<em>Chosen</em>' : ''}</button>`).join('')}</div>`, buttons: [{ label: 'Cancel', quiet: true }], wire: el => el.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { closeSheet(); games[at] = b.dataset.k; redraw_(); })) });
+    const choose = (at, now_) => sheet({ title: 'Which format?', text: 'Every match is worth 1 point, in Match Play or on Stableford points.', html: `<div class="su-card tn-scroll">${cupGames(true).map(g => `<button type="button" class="su-row" data-k="${g.id}"><span class="su-id"><b>${g.title}</b><small>${g.line}</small></span>${g.id === now_ ? '<em>Chosen</em>' : ''}</button>`).join('')}</div>`, buttons: [{ label: 'Cancel', quiet: true }], wire: el => el.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { closeSheet(); games[at] = b.dataset.k; redraw_(); })) });
     return { game: v => choose(Number(v), games[v]), moreGame: () => choose(games.length, null), lessGame: v => { games.splice(Number(v), 1); redraw_(); } };
   };
   /** One fixture: who, when, where and what. done(fixture). clear = its match or result is taken off */

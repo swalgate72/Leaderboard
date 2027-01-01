@@ -47,7 +47,7 @@ assert.deepEqual(shots('betterball', [10, 20, 6, 30], 100), [4, 14, 0, 24]); ass
 assert.deepEqual(shots('foursomes', [10, 20, 6, 30], 100), [0, 3]); assert.deepEqual(shots('scramble', [10, 20, 6, 30], 0), [0, 0]); assert.deepEqual(shots('greensomes', [10, 20, 6, 30], 85).length, 2);
 
 // Every format, scored the way the app does it, sends the right hole results: Blue is always the first side
-for (const g of C.CUP_GAMES) {
+for (const g of C.CUP_GAMES.filter(g => !g.points)) {
   const x = cup(4, 4, [g.id]), s = C.cupSettings(x, x.rounds[0]), n = g.size * 2, from = Array(n).fill(10), plan = roundPlan(s, from), ids = [...team('b', g.size), ...team('r', g.size)];
   let gs = E.buildInitialState({ format: gameById(s.game).format, names: ids, handicapIndexes: from, playingHandicaps: from, matchHandicaps: from.map(() => 0), allowancePct: 100, si: tee.si, par: tee.par, numHoles: 18, holeOffset: 0, courseName: 'X', teeName: 'W', groupNumber: 1, totalGroups: 1, longestDriveHoles: [], nearestPinHoles: [], teamScoringMode: 'match', texasScoringFmt: 'match', ...plan.options, ...plan.state });
   const one = ['foursomes', 'greensomes', 'scramble'].includes(g.id), hole = (b, r) => (one ? [b, r, ...(g.id === 'scramble' ? [-1, -1] : [])] : [...Array(g.size).fill(b), ...Array(g.size).fill(r)]);

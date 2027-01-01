@@ -92,6 +92,7 @@ const ESSENTIAL_URLS = [
   '/js/captain.js?v=20270101b',
   '/js/club.js?v=20270101b',
   '/js/club-picture.js?v=20270101b',
+  '/js/club-file.js?v=20270101b',
   '/js/league.js?v=20270101b',
   '/js/league-pages.js?v=20270101b',
   '/js/handicap-file.js?v=20270101b',

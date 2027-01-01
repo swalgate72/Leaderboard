@@ -8,9 +8,10 @@
 
 import { esc, plural, list, gate } from './setup-ui.js?v=20270101b';
 import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101b';
-import { currentRound } from './standings.js?v=20270101b';
+import { currentRound, roundClosed } from './standings.js?v=20270101b';
 import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101b';
-import { readList, canRead, peopleIn, matchList, cdhOf } from './handicap-file.js?v=20270101b';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101b';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101b';
 import { shrinkPicture } from './club-picture.js?v=20270101b';
 
 const $ = id => document.getElementById(id);
@@ -60,14 +61,26 @@ export function clubsPart({ x, url, saved, redraw, renamed = () => {}, fail, sho
   };
 }
 
-// ── A handicap and CDH number by hand ────────────────────────────
-export function editPerson(ctx, p, done) {
+// ── A handicap, CDH number and email by hand ─────────────────────
+const MAIL_WHY = 'Or their email. When they join Leaderboard with it, this place becomes theirs. Nobody can see it here.';
+// mail: they have not joined yet, so their email can be added for them to claim their place with
+export function editPerson(ctx, p, done, { mail = false } = {}) {
   const { app } = ctx;
   ctx.sheet({
     title: p.name, html: `<label class="su-field"><span>Handicap index</span><input id="cb-hcp" type="text" inputmode="decimal" autocomplete="off" value="${esc(app.fmtIndex(p.adj ?? p.hcp))}"></label>
-      <label class="su-field"><span>CDH number, optional</span><input id="cb-cdh" type="text" inputmode="numeric" maxlength="14" autocomplete="off" value="${esc(p.cdh ?? '')}"></label><p class="su-lead">Only this club’s captains and the organiser see it.</p><p class="su-why" data-why></p>`,
-    wire: el => { const a = $('cb-hcp'), b = $('cb-cdh'), why = () => gate(el, app.parseIndex(a.value) == null ? 'Enter an index up to 54, such as 12.4' : b.value.trim() && !cdhOf(b.value) ? 'A CDH number is 10 digits' : ''); [a, b].forEach(i => i.addEventListener('input', why)); why(); },
-    buttons: [{ label: 'Save', main: true, stay: true, run: () => { const hcp = app.parseIndex($('cb-hcp').value), cdh = cdhOf($('cb-cdh').value); if (hcp == null) return; ctx.closeSheet(); done({ hcp, ...(cdh ? { cdh } : {}) }); } }, { label: 'Cancel', quiet: true }],
+      <label class="su-field"><span>CDH number, optional</span><input id="cb-cdh" type="text" inputmode="numeric" maxlength="14" autocomplete="off" value="${esc(p.cdh ?? '')}"></label><p class="su-lead">Only this club’s captains and the organiser see it.</p>${mail ? `<label class="su-field"><span>Email, optional${p.mail ? '. One is saved' : ''}</span><input id="cb-mail" type="email" inputmode="email" maxlength="120" autocomplete="off"></label><p class="su-lead">${MAIL_WHY}</p>` : ''}<p class="su-why" data-why></p>`,
+    wire: el => { const a = $('cb-hcp'), b = $('cb-cdh'), c = $('cb-mail'), why = () => gate(el, app.parseIndex(a.value) == null ? 'Enter an index up to 54, such as 12.4' : b.value.trim() && !cdhOf(b.value) ? 'A CDH number is 10 digits' : c?.value.trim() && !emailOf(c.value) ? 'Check the email address' : ''); [a, b, c].filter(Boolean).forEach(i => i.addEventListener('input', why)); why(); },
+    buttons: [{ label: 'Save', main: true, stay: true, run: () => { const hcp = app.parseIndex($('cb-hcp').value), cdh = cdhOf($('cb-cdh').value), email = emailOf($('cb-mail')?.value); if (hcp == null) return; ctx.closeSheet(); done({ hcp, ...(cdh ? { cdh } : {}), ...(email ? { email } : {}) }); } }, { label: 'Cancel', quiet: true }],
+  });
+}
+// Someone who is not in Leaderboard: a guest until they join. taken = names already in the match
+export function addGuest(ctx, taken, done) {
+  const { app } = ctx, field = (id, title, more) => `<label class="su-field"><span>${title}</span><input id="${id}" autocomplete="off" ${more}></label>`, have = new Set(taken.map(n => tidy(n).toLowerCase()));
+  ctx.sheet({
+    title: 'Add a guest', text: 'For a player who is not in Leaderboard yet. They can take their place later.',
+    html: `${field('cg-name', 'Name', 'type="text" maxlength="40" autocapitalize="words"')}${field('cg-hcp', 'Handicap index', 'type="text" inputmode="decimal"')}${field('cg-cdh', 'CDH number, optional', 'type="text" inputmode="numeric" maxlength="14"')}${field('cg-mail', 'Email, optional', 'type="email" inputmode="email" maxlength="120"')}<p class="su-lead">${MAIL_WHY.replace('Or their email. When', 'When').replace('with it', 'with this email or CDH number')}</p><p class="su-why" data-why></p>`,
+    wire: el => { const v = id => $(id).value.trim(), why = () => gate(el, !v('cg-name') ? 'Enter their name' : have.has(tidy(v('cg-name')).toLowerCase()) ? 'Someone with this name is already in the match' : app.parseIndex(v('cg-hcp')) == null ? 'Enter an index up to 54, such as 12.4' : v('cg-cdh') && !cdhOf(v('cg-cdh')) ? 'A CDH number is 10 digits' : v('cg-mail') && !emailOf(v('cg-mail')) ? 'Check the email address' : ''); el.querySelectorAll('input').forEach(i => i.addEventListener('input', why)); why(); },
+    buttons: [{ label: 'Add to the team', main: true, stay: true, run: () => { const cdh = cdhOf($('cg-cdh').value), email = emailOf($('cg-mail').value), row = { name: tidy($('cg-name').value), hcp: app.parseIndex($('cg-hcp').value), ...(cdh ? { cdh } : {}), ...(email ? { email } : {}) }; if (!row.name || row.hcp == null) return; ctx.closeSheet(); done(row); } }, { label: 'Cancel', quiet: true }],
   });
 }
 
@@ -119,12 +132,12 @@ export function listPage(ctx, { key = 'list', team, squad, others = [], note = '
     const why = () => (cols.hcp < 0 ? 'Choose the handicap index column' : cols.name < 0 && cols.last < 0 ? 'Choose the name column' : '');
     ctx.page({
       key: `${key}-cols`, title: 'Which column is which?', meta: team, back: () => { st.read = null; st.cols = false; st.err = ''; draw(); },
-      body: `${st.err ? `<div class="su-note is-amber"><b>Check the columns</b><span>${esc(st.err)}</span></div>` : '<p class="su-lead">Each choice shows the first names or numbers in it.</p>'}${pick('name', 'Full name')}${pick('first', 'First name, if separate')}${pick('last', 'Surname, if separate')}${pick('hcp', 'Handicap index')}${pick('cdh', 'CDH number, optional')}`,
+      body: `${st.err ? `<div class="su-note is-amber"><b>Check the columns</b><span>${esc(st.err)}</span></div>` : '<p class="su-lead">Each choice shows the first names or numbers in it.</p>'}${pick('name', 'Full name')}${pick('first', 'First name, if separate')}${pick('last', 'Surname, if separate')}${pick('hcp', 'Handicap index')}${pick('cdh', 'CDH number, optional')}${pick('email', 'Email, optional')}`,
       foot: footer('Check the list', { why: why() }), on: { next: () => { settle(); draw(); } },
       wire: el => el.querySelectorAll('[data-col]').forEach(s => s.addEventListener('change', () => { cols[s.dataset.col] = Number(s.value); if (s.dataset.col === 'name' && cols.name >= 0) cols.first = cols.last = -1; if (s.dataset.col === 'last' && cols.last >= 0) cols.name = -1; draw(); })),
     });
   };
-  const line = r => [r.now != null && Math.abs(r.now - r.hcp) >= 0.05 ? `Handicap ${index(r.now)} to ${index(r.hcp)}` : r.hcp != null ? `Handicap ${index(r.hcp)}` : '', r.kind === 'change' && r.cdh && squad.find(p => p.id === r.id)?.cdh !== r.cdh ? 'CDH number added' : r.cdh && r.kind !== 'change' ? `CDH ${r.cdh}` : '', r.note ?? ''].filter(Boolean).join('. ');
+  const line = r => [r.now != null && Math.abs(r.now - r.hcp) >= 0.05 ? `Handicap ${index(r.now)} to ${index(r.hcp)}` : r.hcp != null ? `Handicap ${index(r.hcp)}` : '', r.kind === 'change' && r.cdh && squad.find(p => p.id === r.id)?.cdh !== r.cdh ? 'CDH number added' : r.cdh && r.kind !== 'change' ? `CDH ${r.cdh}` : '', r.email ? 'Email to claim their place' : '', r.note ?? ''].filter(Boolean).join('. ');
   const preview = () => {
     const of = kind => st.rows.map((r, i) => ({ r, i })).filter(x => x.r.kind === kind), same = of('same').length, bad = [...of('bad'), ...of('skip')], on = st.rows.filter(r => r.on), many = st.rows.length > 14;
     const count = ['change', 'new', 'check'].map(k => of(k).length), nothing = !count.some(Boolean);
@@ -140,7 +153,7 @@ export function listPage(ctx, { key = 'list', team, squad, others = [], note = '
       foot: nothing ? footer('Done', { a: 'close' }) : footer(on.length ? `Confirm ${plural(on.length, 'player')}` : 'Confirm', { why: on.length ? '' : 'Tick at least one player', note }),
       on: {
         tick: v => { const r = st.rows[Number(v)]; r.on = !r.on; preview(); }, cols: () => { st.cols = true; draw(); }, close: back,
-        next: (_, b) => { b.disabled = true; done(on.map(r => ({ ...(r.id ? { id: r.id } : {}), name: r.known ?? r.name, hcp: r.hcp, ...(r.cdh ? { cdh: r.cdh } : {}) }))); },
+        next: (_, b) => { b.disabled = true; done(on.map(r => ({ ...(r.id ? { id: r.id } : {}), name: r.known ?? r.name, hcp: r.hcp, ...(r.cdh ? { cdh: r.cdh } : {}), ...(r.email ? { email: r.email } : {}) }))); },
       },
       wire: el => { const q = el.querySelector('#cb-q'), sift = () => el.querySelectorAll('[data-who]').forEach(r => { r.style.display = r.dataset.who.includes(st.q.trim().toLowerCase()) ? '' : 'none'; }); q?.addEventListener('input', () => { st.q = q.value; sift(); }); if (q) sift(); },
     });
@@ -153,7 +166,8 @@ export function listPage(ctx, { key = 'list', team, squad, others = [], note = '
 // THE LIVE PAGES. as = 'captain' (assistants too) or 'org'
 // ================================================================
 export function createClub(T) {
-  const { app, ctx, page, sheet, api, run, say, keep, take, show, menuRow } = T;
+  const { app, ctx, page, sheet, api, run, say, keep, take, show, menuRow, tag } = T;
+  const addresses = n => `${n} address${n === 1 ? '' : 'es'}`;
   const team = (rec, k) => rec.live.t.cup.teams[k], now = rec => T.all.get(rec.code) ?? rec;
   const artUrl = (code, slot, ver) => (ver ? `${app.workerUrl}/t/${code}/art/${slot}/${ver}` : '');
   const crestUrl = (rec, k) => artUrl(rec.code, k, team(rec, k).crest), crest = (rec, k, cls) => picture(crestUrl(rec, k), cls);
@@ -179,7 +193,8 @@ export function createClub(T) {
     show(rec, () => {});
     listPage(ctx, { note: 'Kept in the record of changes', team: team(rec, k).name, squad: players.filter(p => own.has(p.id)).map(p => ({ ...p, hcp: p.adj ?? p.hcp })), others: players.filter(p => t.cup.teams[other(k)].players.includes(p.id)).map(p => p.name), back, done: rows => roster(rec, k, as, rows, 'file', back) });
   }
-  const edit = (rec, k, as, id, back) => { const p = rec.live.players.find(q => q.id === id); editPerson(ctx, p, x => roster(rec, k, as, [{ id, name: p.name, ...x }], 'hand', back)); };
+  const edit = (rec, k, as, id, back) => { const p = rec.live.players.find(q => q.id === id); editPerson(ctx, p, x => roster(rec, k, as, [{ id, name: p.name, ...x }], 'hand', back), { mail: !rec.live.joined?.includes(id) }); };
+  const guest = (rec, k, as, back) => addGuest(ctx, rec.live.players.map(p => p.name), row => roster(rec, k, as, [row], 'hand', back));
 
   // ── Swapping a player ──────────────────────────────────────────
   function swap(rec, k, as, back) {
@@ -270,6 +285,58 @@ export function createClub(T) {
   const extras = rec => `${rec.live.notes?.length ? `${label('Key moments')}<div class="su-card">${rec.live.notes.map(n => `<div class="su-row"><span class="su-id"><b>${esc(n.text)}</b><small>${esc([n.player, team(rec, n.team).name].filter(Boolean).join(', '))}</small></span></div>`).join('')}</div>` : ''}${rec.live.league ? `<button type="button" class="su-second tn-wide" data-a="league">${esc(rec.live.league.name)}</button>` : ''}`;
   const noteRow = rec => (rec.live.notes ? menuRow('notes', 'Key moments', 'Add one from the match') : '');
 
+  // ── The result as files, to keep or to have by email ───────────
+  const PROOF = 'lb-mail';   // this phone's own address, once it has been confirmed, so that it is only asked once
+  const proof = () => { try { return JSON.parse(localStorage.getItem(PROOF)) ?? null; } catch { return null; } };
+  const overYet = t => t.status === 'finished' || t.rounds.some(roundClosed);
+  async function made(rec) {
+    const got = await api(`/${rec.code}/sheet`, 'GET', null, rec.secret, { rec });
+    return resultFiles({ ...rec.live, scores: got.scores }, TEAMS.map(k => crestUrl(rec, k)));
+  }
+  const post = (rec, as, path, body, method = 'POST') => api(`/${rec.code}/${path}`, method, { ...body, ...(as === 'org' ? {} : { key: rec.cap?.key }) }, rec.secret, { rec });
+  const sendTo = async (rec, as, auto) => { const f = await made(rec); return post(rec, as, 'result', { pdf: base64(f.pdf), xlsx: base64(f.xlsx), ...(auto ? { auto: true } : {}) }); };
+  // Once the match is over, the organiser's phone sends the result by itself. Without signal it tries again the next time the match is opened.
+  async function sendResult(rec) {
+    if (!rec.mailDue || rec.live?.t.status !== 'finished' || !rec.live.mail?.on) return;
+    rec.mailDue = false; await keep(rec);
+    try { const got = await sendTo(rec, 'org', true); if (got.sent) say(`Result emailed to ${addresses(got.sent)}`); } catch (e) { if (e.code === 'offline' || e.status >= 500 && e.code !== 'not_configured') { rec.mailDue = true; await keep(rec); } }
+  }
+  function files(rec, as, back) {
+    const st = { email: proof()?.email ?? '', pin: '', step: null, files: null, busy: false }, slot = () => (as === 'org' ? 'org' : rec.cap?.asst ? rec.me : rec.cap?.team);
+    const ready = () => { if (!st.files) { st.files = made(rec); st.files.catch(() => { st.files = null; }); } return st.files; };
+    const draw = () => {
+      rec = now(rec);
+      const { t } = rec.live, mail = as ? rec.live.mail : null, over = overYet(t), mine = mail?.list.find(x => x.who === slot()), others = as === 'org' ? (mail?.list ?? []).filter(x => x !== mine) : [], s = t.settings, ask = st.step === 'pin' || (mine && !mine.ok && st.step !== 'new');
+      const nameOf = who => (who === 'org' ? 'Organiser' : TEAMS.includes(who) ? `${team(rec, who).name} captain` : `${rec.live.players.find(p => p.id === who)?.name ?? 'Assistant'}, assistant`), tick = (a, on, title, sub) => `<button type="button" class="su-row tn-tick" role="checkbox" aria-checked="${on}" data-a="${a}"><i></i><span class="su-id"><b>${title}</b><small>${sub}</small></span></button>`;
+      const mineHtml = !mail ? '' : !mail.on ? '<p class="su-lead">Email is not set up yet, so download the files instead.</p>'
+        : mine?.ok && st.step !== 'new' ? `<div class="su-card"><div class="su-row"><span class="su-id"><b>${esc(mine.hint)}</b><small>Your email. You get the result when the match finishes.</small></span><button type="button" class="su-pill" data-a="forget">Remove</button></div></div>`
+          : ask ? `<p class="su-lead">A code is on its way to ${esc(mine?.hint ?? st.email)}. Enter it here.</p><label class="su-field"><span>Code from the email</span><input id="cf-pin" type="text" autocomplete="one-time-code" autocapitalize="characters" maxlength="9" value="${esc(st.pin)}"></label><button type="button" class="su-second tn-wide" data-a="confirm">Confirm</button><button type="button" class="tn-link" data-a="anew">Use another address, or send a new code</button>`
+            : `<label class="su-field"><span>Your email</span><input id="cf-mail" type="email" inputmode="email" autocomplete="email" maxlength="120" value="${esc(st.email)}"></label><button type="button" class="su-second tn-wide" data-a="add">Email me the result</button><p class="su-lead su-gap">Only used for this match’s result. Nobody else sees it. It is deleted with the match, or after 180 days.</p>`;
+      page({
+        key: `files-${rec.code}`, title: 'Result files', meta: t.name, back,
+        body: `<p class="su-lead">Every match, the points, each hole and the handicaps used.${over ? '' : ' Until a round is closed, the files show the match as it stands.'}</p>
+          <div class="su-two"><button type="button" class="su-pill" data-a="pdf">Download PDF</button><button type="button" class="su-pill" data-a="xlsx">Download Excel</button></div><p class="su-err" id="cf-err"></p>
+          ${mail ? `${label('By email')}${mineHtml}` : ''}
+          ${as === 'org' && mail?.on ? `${label('Who else gets it')}<div class="su-card">${tick('caps', s.mailCaps !== false, 'Both captains', 'Once they have added their email')}${tick('helpers', s.mailAsst === true, 'Assistant captains', 'Once they have added their email')}${others.map(x => `<div class="su-row"><span class="su-id"><b>${esc(nameOf(x.who))}</b><small>${esc(x.hint)}</small></span>${tag(x.ok ? 'Ready' : 'Not confirmed', x.ok ? undefined : 'amber')}</div>`).join('')}</div>${others.length ? '' : '<p class="su-lead su-gap">No captain has added an email yet. It is under Result files on their captain’s page.</p>'}` : ''}
+          ${mail?.sent ? `<p class="su-lead su-gap">Last sent ${dayTime(mail.sent)}.</p>` : ''}`,
+        foot: mail?.on && mail.list.some(x => x.ok) ? footer(mail.sent || as !== 'org' ? 'Email the result again' : 'Email the result now', { why: over ? '' : 'Ready once a round is closed', note: as === 'org' ? '' : 'Only to your own address' }) : '',
+        on: {
+          ...Object.fromEntries(['pdf', 'xlsx'].map(k => [k, async (_, b) => { const was = b.textContent; b.disabled = true; b.textContent = 'Making it…'; try { const f = await ready(); if (await giveFile(f[k], f.name, k) === 'saved') say('Saved to this device'); } catch (e) { const el = $('cf-err'); if (el) el.textContent = e.message || 'The file could not be made. Try again.'; } if (b.isConnected) { b.disabled = false; b.textContent = was; } }])),
+          add: (_, b) => run(b, 'Checking…', async () => { const p = proof(), got = await post(rec, as, 'mail', { email: st.email, ...(p?.email === st.email.trim().toLowerCase() ? { proof: p.proof } : {}) }); take(rec, got.live); st.step = got.asked ? 'pin' : null; draw(); if (got.ok) say('Saved'); }),
+          confirm: (_, b) => run(b, 'Checking…', async () => { const got = await post(rec, as, 'mail', { pin: st.pin }); take(rec, got.live); if (st.email && got.proof) try { localStorage.setItem(PROOF, JSON.stringify({ email: st.email.trim().toLowerCase(), proof: got.proof })); } catch { /* asked again next time */ } st.step = null; st.pin = ''; draw(); say('Confirmed'); }),
+          anew: () => { st.step = 'new'; draw(); }, forget: (_, b) => run(b, 'Removing…', async () => { take(rec, (await post(rec, as, 'mail', {}, 'DELETE')).live); st.step = null; draw(); }),
+          caps: (_, b) => run(null, '', async () => { b.disabled = true; await T.change(rec, live => ({ settings: { ...live.t.settings, mailCaps: live.t.settings.mailCaps === false } })); draw(); }), helpers: (_, b) => run(null, '', async () => { b.disabled = true; await T.change(rec, live => ({ settings: { ...live.t.settings, mailAsst: !live.t.settings.mailAsst } })); draw(); }),
+          next: (_, b) => run(b, 'Sending…', async () => { const got = await sendTo(rec, as, false); await T.refresh(rec.code); rec = now(rec); draw(); say(got.sent ? `Sent to ${addresses(got.sent)}${got.missed ? `. ${got.missed} could not be sent` : ''}` : 'Nobody has confirmed an email yet'); }),
+        },
+        wire: () => { $('cf-mail')?.addEventListener('input', e => { st.email = e.target.value; }); $('cf-pin')?.addEventListener('input', e => { st.pin = e.target.value; }); },
+      });
+      show(rec, () => {});
+      if (over) ready().catch(() => {});   // made ahead, because a phone only opens its share menu straight after a tap
+    };
+    draw();
+  }
+  const filesRow = rec => menuRow('files', 'Result files', rec.live.mail?.on ? 'PDF and Excel, to download or by email' : 'PDF and Excel, to download');
+
   // ── The record of changes ──────────────────────────────────────
   const KINDS = { file: 'Handicap list', hcp: 'Handicaps', swap: 'Swap', assist: 'Assistant captains', pick: 'Pairings', team: 'Squad' };
   function record(rec, back) {
@@ -310,14 +377,14 @@ export function createClub(T) {
   async function pictures(rec, arts) { for (const [slot, data] of Object.entries(arts)) take(rec, (await api(`/${rec.code}/art/${slot}`, 'PUT', { data }, rec.secret, { rec })).live); }
 
   // ── What the captain's and organiser's pages show of this ──────
-  const tools = rec => `${menuRow('swap', 'Swap a player', 'When someone can’t play')}${noteRow(rec)}${rec.cap?.asst ? '' : menuRow('assts', 'Assistant captains', esc(list(rec.live.players.filter(p => p.asst && team(rec, rec.cap.team).players.includes(p.id)).map(p => p.name))) || 'Tick anyone who helps you')}${menuRow('hlist', 'Handicap list', 'Update or add players from a CSV file')}${menuRow('log', 'Record of changes', 'Who changed what, and when')}`;
-  const toolsOn = (rec, back) => { const k = rec.cap?.team; return { swap: () => swap(rec, k, 'captain', back), assts: () => assistants(rec, k, 'captain', back), hlist: () => handicapList(rec, k, 'captain', back), log: () => record(rec, back), notes: () => notes(rec, k, 'captain', back) }; };
+  const tools = rec => `${menuRow('swap', 'Swap a player', 'When someone can’t play')}${noteRow(rec)}${rec.cap?.asst ? '' : menuRow('assts', 'Assistant captains', esc(list(rec.live.players.filter(p => p.asst && team(rec, rec.cap.team).players.includes(p.id)).map(p => p.name))) || 'Tick anyone who helps you')}${menuRow('hlist', 'Handicap list', 'Update or add players from a CSV file')}${filesRow(rec)}${menuRow('log', 'Record of changes', 'Who changed what, and when')}`;
+  const toolsOn = (rec, back) => { const k = rec.cap?.team; return { files: () => files(rec, 'captain', back), swap: () => swap(rec, k, 'captain', back), assts: () => assistants(rec, k, 'captain', back), hlist: () => handicapList(rec, k, 'captain', back), log: () => record(rec, back), notes: () => notes(rec, k, 'captain', back) }; };
   const which = (rec, title, go) => sheet({ title, buttons: [...TEAMS.map(k => ({ label: team(rec, k).name, run: () => go(k) })), { label: 'Cancel', quiet: true }] });
-  const orgTools = rec => `${menuRow('clubs', 'Clubs and sponsor', 'Names, colours, crests, sponsor')}${noteRow(rec)}${menuRow('swap', 'Swap a player', 'Until the match has a score')}${menuRow('assts', 'Assistant captains', 'For either club')}${menuRow('hlist', 'Handicap list', 'Update or add players from a CSV file')}${menuRow('log', 'Record of changes', 'Who changed what, and when')}`;
-  const orgOn = (rec, back) => ({ clubs: () => clubs(rec, back), swap: () => which(rec, 'Swap a player in which club?', k => swap(rec, k, 'org', back)), assts: () => which(rec, 'Assistant captains of which club?', k => assistants(rec, k, 'org', back)), hlist: () => which(rec, 'Whose handicap list?', k => handicapList(rec, k, 'org', back)), log: () => record(rec, back), notes: () => which(rec, 'A key moment for which club?', k => notes(rec, k, 'org', back)) });
+  const orgTools = rec => `${T.isSquad(rec) ? menuRow('captains', 'Opposition captain', 'Send their link. They add their own players') : ''}${menuRow('clubs', 'Clubs and sponsor', 'Names, colours, crests, sponsor')}${noteRow(rec)}${menuRow('swap', 'Swap a player', 'Until the match has a score')}${menuRow('assts', 'Assistant captains', 'For either club')}${menuRow('hlist', 'Handicap list', 'Update or add players from a CSV file')}${filesRow(rec)}${menuRow('log', 'Record of changes', 'Who changed what, and when')}`;
+  const orgOn = (rec, back) => ({ files: () => files(rec, 'org', back), clubs: () => clubs(rec, back), swap: () => which(rec, 'Swap a player in which club?', k => swap(rec, k, 'org', back)), assts: () => which(rec, 'Assistant captains of which club?', k => assistants(rec, k, 'org', back)), hlist: () => which(rec, 'Whose handicap list?', k => handicapList(rec, k, 'org', back)), log: () => record(rec, back), notes: () => which(rec, 'A key moment for which club?', k => notes(rec, k, 'org', back)) });
 
   // Swaps this person should hear of: not their own, not old ones, and not in a round that is over
   const swaps = rec => (isClub(rec.live?.t) && rec.live.t.status !== 'finished' ? (rec.live.log ?? []).filter(e => e.tell && e.id > (rec.logSeen ?? 0) && Date.now() - e.at < 2 * 864e5) : []);
 
-  return { crest, crestUrl, sponsor, sponsorLine, tools, toolsOn, orgTools, orgOn, notes, which, extras, record, edit, pictures, swaps };
+  return { files, sendResult, crest, crestUrl, sponsor, sponsorLine, tools, toolsOn, orgTools, orgOn, notes, which, extras, record, edit, guest, pictures, swaps };
 }
