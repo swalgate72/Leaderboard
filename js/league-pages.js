@@ -8,13 +8,14 @@
 // played fixture as digest() left it, with the mark the server gave it, so only matches that have changed are fetched.
 // ================================================================
 
-import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270101c';
-import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270101c';
-import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270101c';
-import { picture } from './club.js?v=20270101c';
-import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270101c';
-import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270101c';
-import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270101c';
+import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270101d';
+import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270101d';
+import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270101d';
+import { picture, courseLogoUrl } from './club.js?v=20270101d';
+import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270101d';
+import { clubCourse } from './course-sync.js?v=20270101d';
+import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270101d';
+import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270101d';
 
 const DRAFT = 'lb-league-draft', MADE = 2;   // MADE goes up when digest() changes, so phones work the matches out again
 const $ = id => document.getElementById(id);
@@ -232,7 +233,7 @@ export function createLeagues(T) {
   const put = (rec, f, change) => save(rec, lg => ({ fixtures: lg.fixtures.map(x => (x.id === f.id ? { ...x, ...change } : x)) }));
   // The Club Match setup, with everything the league already knows filled in
   async function setUp(rec, f) {
-    const lg = rec.league, [h, a] = [f.home, f.away].map(id => clubOf(lg, id)), pic = url => (url ? asData(url).catch(() => null) : null), c = f.course && app.courses().find(x => x.id === f.course.id || x.name === f.course.name);
+    const lg = rec.league, [h, a] = [f.home, f.away].map(id => clubOf(lg, id)), pic = url => (url ? asData(url).catch(() => undefined) : undefined), c = f.course && app.courses().find(x => x.id === f.course.id || x.name === f.course.name);
     T.busy(title(rec, f), () => fixturePage(rec, f.id, () => home(rec)));
     const [blue, red, sponsor] = await Promise.all([pic(crestUrl(rec, h)), pic(crestUrl(rec, a)), pic(artUrl(rec.code, 'sponsor', lg.sponsor.art))]);
     T.startMatch({
@@ -316,7 +317,12 @@ export function createLeagues(T) {
           <p class="club-colour">${COLOURS.find(k => k[1] === x.colour)?.[0] ?? ''}${others.some(o => o.colour === x.colour) ? '. Another club uses this too' : ''}</p></section>
         ${drop ? `<button type="button" class="tn-red" data-a="drop"${dropWhy ? ' disabled' : ''}>Take ${esc(c.name)} out</button>${dropWhy ? `<p class="su-lead">${dropWhy}</p>` : ''}` : ''}`,
       foot: footer(c ? 'Save club' : 'Add club', { why: why() }),
-      on: { colour: v => { x.colour = v; draw(); }, noArt: () => { art = null; draw(); }, drop, next: (_, b) => { if (why()) return; done({ id: c?.id ?? shortId('c'), ...(c?.crest ? { crest: c.crest } : {}), name: tidy(x.name), short: tidy(x.short).toUpperCase() || shortOf(x.name), colour: x.colour }, art, b); } },
+      on: { colour: v => { x.colour = v; draw(); }, noArt: () => { art = null; draw(); }, drop, next: async (_, b) => {
+        if (why()) return;
+        // Nobody has chosen a logo, so the one on the club's course in the library goes on
+        const from = art === undefined && !url && courseLogoUrl(app, clubCourse(x.name, app.courses()));
+        if (from) { b.disabled = true; art = await asData(from).catch(() => undefined); }
+        done({ id: c?.id ?? shortId('c'), ...(c?.crest ? { crest: c.crest } : {}), name: tidy(x.name), short: tidy(x.short).toUpperCase() || shortOf(x.name), colour: x.colour }, art, b); } },
       wire: el => {
         const n = $('lg-name'), s = $('lg-short');
         n.addEventListener('input', () => { const was = shortOf(x.name); x.name = n.value; if (!x.short || x.short === was) s.value = x.short = shortOf(x.name); el.querySelector('.club-edit header').textContent = tidy(x.name) || 'New club'; gate(el, why()); });

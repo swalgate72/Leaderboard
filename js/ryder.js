@@ -8,21 +8,21 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20270101c';
-import { shortNames } from '../scoring.js?v=20270101c';
-import { teeTag } from './tee-pill.js?v=20270101c';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor, matchRun } from './standings.js?v=20270101c';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20270101d';
+import { shortNames } from '../scoring.js?v=20270101d';
+import { teeTag } from './tee-pill.js?v=20270101d';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor, matchRun } from './standings.js?v=20270101d';
 import {
   TEAMS, other, onPoints, pointsBoard, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, teamIds, teamOf, isClub, cupKind, styleOf, shortOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches, teeGroupAt, teeGroup, teeGroupNo,
-} from './cup.js?v=20270101c';
-import { dualOn, markHtml, markKey, slotOf, slotsOf } from './dual.js?v=20270101c';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20270101c';
-import { createLineup, fitted, membersOf } from './lineup.js?v=20270101c';
-import { createClub, picture } from './club.js?v=20270101c';
-import { resultPicture, sharePicture } from './club-picture.js?v=20270101c';
-import { createCaptain, isSquad } from './captain.js?v=20270101c';
-import { isHidden } from './tourn-history.js?v=20270101c';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, rulesOf } from './ryder-setup.js?v=20270101c';
+} from './cup.js?v=20270101d';
+import { dualOn, markHtml, markKey, slotOf, slotsOf } from './dual.js?v=20270101d';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20270101d';
+import { createLineup, fitted, membersOf } from './lineup.js?v=20270101d';
+import { createClub, picture, courseLogoUrl } from './club.js?v=20270101d';
+import { resultPicture, sharePicture } from './club-picture.js?v=20270101d';
+import { createCaptain, isSquad } from './captain.js?v=20270101d';
+import { isHidden } from './tourn-history.js?v=20270101d';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, rulesOf } from './ryder-setup.js?v=20270101d';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg, dual } = T;
@@ -213,7 +213,7 @@ export function createCup(T) {
       meta: T.seenText(rec) || `${cupKind(t)}${r ? `, round ${r.n} of ${t.rounds.length}` : ''}`,
       // A Club Match is mostly one round, so its matches are on the first page
       body: `${isClub(t) && r?.groups.length ? `<div class="club-board">${sky(rec, r).replaceAll('data-a="match"', 'data-a="one"')}</div>` : `<div class="sky is-top">${boardTop(rec)}${cupScore(rec.live).live ? `<div class="sky-foot is-mid"><span><small>AS IT STANDS ${standsLine(rec)}</small></span></div>` : ''}${club.sponsorLine(rec)}</div>`}${r?.groups.length ? hiddenNote(rec, r) : ''}
-        ${r ? `<div class="tn-hero on-dark"><small>Round ${r.n}${r.date ? `, ${dayText(r.date)}` : ''}</small><h2>${cupGame(r.game).title}</h2><p>${r.course ? `${esc(r.course.name)} ${teeTag(app.teeOf(r.course))} ${holesText(r.holes)}` : 'Course to be picked'}</p>${act}</div>` : ''}
+        ${r ? `<div class="tn-hero on-dark">${isClub(t) ? '' : picture(courseLogoUrl(app, r.course))}<small>Round ${r.n}${r.date ? `, ${dayText(r.date)}` : ''}</small><h2>${cupGame(r.game).title}</h2><p>${r.course ? `${esc(r.course.name)} ${teeTag(app.teeOf(r.course))} ${holesText(r.holes)}` : 'Course to be picked'}</p>${act}</div>` : ''}
         ${isClub(t) && cap.liveCap(rec) ? `<div class="su-card club-tools"><b>Captain tools</b><p>Swap a player, ${rec.cap.asst ? 'update handicaps' : 'choose assistants'}, message the team.</p>${btn('captain', 'Open tools', '', act.includes('su-next') ? 'su-second' : 'su-next')}</div>` : ''}
         ${org && loose.length ? `<div class="su-note is-amber"><b>${plural(loose.length, 'player')} without a team</b><span>${esc(list(loose.slice(0, 4).map(p => p.name)))}${loose.length > 4 ? ' and others' : ''}</span></div>` : ''}
         ${label('Rounds', `${half(cupPoints(t).total)} points in all`)}<div class="su-card">${t.rounds.map(x => sessionRow(rec, x)).join('')}</div>

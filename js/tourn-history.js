@@ -10,7 +10,7 @@
 // A setup that was never published is { code: 'draft-…', v: 2, draft: {the wizard's draft}, editedAt }.
 // ================================================================
 
-import { roundClosed } from './standings.js?v=20270101c';
+import { roundClosed } from './standings.js?v=20270101d';
 
 const DAY = 864e5;
 export const KEEP_REMOVED = 60, KEEP_DRAFT = 60, KEEP_FINISHED = 365;   // days

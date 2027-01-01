@@ -79,6 +79,7 @@
 //   GET    /api/my-courses                  — provisional courses this player asked for (Bearer token)
 //   POST   /api/my-courses/:id/check        — { version }: looks right (Bearer token)
 //   POST   /api/my-courses/:id/report       — { version, tee?, hole?, note, photo? }: something's wrong (Bearer token)
+//   GET    /courses/logo/:version            — a club's logo, for a course whose `logo` is that version (public)
 //   GET    /courses/catalogue?rev=          — the whole library, or { unchanged: true } (public)
 //
 // Course Admin (schema in cloudflare/migrations/0006_admin_login.sql). Secret ADMIN_EMAIL: where the first account's
@@ -224,6 +225,9 @@ export default {
     if (method === 'GET' && path === '/courses/catalogue') {
       return handleCatalogue(env, url);
     }
+
+    // GET /courses/logo/:version — a club's logo
+    if (method === 'GET' && path.startsWith('/courses/logo/')) return courseLogo(env, path.slice(14));
 
     // GET /courses/:id — single approved course
     if (method === 'GET' && path.startsWith('/courses/') && path.split('/').length === 3) {
@@ -443,14 +447,32 @@ function coursePosition(input, problems) {
 }
 const POSITION = c => (c?.latitude != null && c?.longitude != null ? { latitude: c.latitude, longitude: c.longitude } : {});
 
+// A club's logo. The course holds its version, the first 12 characters of the picture's hash, and the picture is in KV
+// under course-logo:<version>, so an address never changes what it shows. Like the position, it isn't part of the card.
+const LOGO = c => (/^[0-9a-f]{12}$/.test(c?.logo ?? '') ? { logo: c.logo } : {});
+async function courseLogo(env, ver) {
+  return pictureAnswer(LOGO({ logo: ver }).logo && await env.COURSE_LIBRARY?.get('course-logo:' + ver));
+}
+// PUT /admin-api/courses/logo — { data }: keeps a picture and answers { logo } to save with a course
+async function handleAdminLogo(request, env) {
+  if (!env.COURSE_LIBRARY) return err('KV not configured', 503);
+  const { body, tooLarge } = await readJson(request, CLUB_ART + 2000);
+  if (tooLarge) return apiErr('payload_too_large', 'That picture is too big.', 413);
+  if (!clubPicture(body?.data)) return apiErr('invalid_picture', 'Use a PNG, JPG or WebP picture.', 422);
+  const logo = (await sha256Hex(body.data)).slice(0, 12);
+  await env.COURSE_LIBRARY.put('course-logo:' + logo, body.data);
+  return apiOk({ logo });
+}
+
 /** What an admin's change does to a course. Its position isn't part of the card, so moving only that is not a new version. */
 function mergeCourse(existing, updates) {
   const problems = [], sent = coursePosition(updates, problems);
+  if (updates?.logo != null && !LOGO(updates).logo) problems.push('logo must be one that was uploaded');
   if (problems.length) return { problems };
-  const { latitude, longitude, ...rest } = { ...existing, ...updates };
+  const { latitude, longitude, logo: _l, ...rest } = { ...existing, ...updates };
   const cleared = updates?.latitude === null && updates?.longitude === null;
   const card = c => JSON.stringify([c.name, c.location ?? null, c.town ?? null, c.country ?? null, (c.tees ?? []).map(({ color, ...t }) => t)]);   // a colour is not part of the card
-  return { course: { ...rest, ...(cleared ? {} : { ...POSITION(existing), ...sent }) }, sameCard: card(existing) === card(rest) };
+  return { course: { ...rest, ...(cleared ? {} : { ...POSITION(existing), ...sent }), ...LOGO(updates?.logo === undefined ? existing : updates) }, sameCard: card(existing) === card(rest) };
 }
 
 async function handleCourseSubmit(request, env) {
@@ -525,7 +547,7 @@ async function handleAdminApprove(id, request, env) {
   const { editOf, ...course } = { ...pending, ...overrides };
   const ts = new Date().toISOString();
   const approved = old
-    ? { ...old, name: course.name, location: course.location, town: course.town ?? old.town, country: course.country ?? old.country, ...POSITION(course), tees: course.tees, version: (old.version ?? 1) + 1, updatedAt: ts }
+    ? { ...old, name: course.name, location: course.location, town: course.town ?? old.town, country: course.country ?? old.country, ...POSITION(course), ...LOGO(course), tees: course.tees, version: (old.version ?? 1) + 1, updatedAt: ts }
     : { ...course, id, status: 'approved', approvedAt: ts };
   await env.COURSE_LIBRARY.put('course:approved:' + approved.id, JSON.stringify(approved));
   await env.COURSE_LIBRARY.delete('course:pending:' + id);
@@ -547,8 +569,8 @@ async function handleAdminEdit(id, request, env) {
 
   const { course, sameCard, problems } = mergeCourse(existing, updates);
   if (problems) return apiErr('invalid_course', problems.join('. '), 422, { problems });
-  const looks = c => JSON.stringify([POSITION(c), (c.tees ?? []).map(t => t.color ?? null)]);
-  const moved = sameCard && looks(existing) !== looks(course);   // a new position or tee colour is not a corrected card
+  const looks = c => JSON.stringify([POSITION(c), LOGO(c), (c.tees ?? []).map(t => t.color ?? null)]);
+  const moved = sameCard && looks(existing) !== looks(course);   // a new position, logo or tee colour is not a corrected card
   const updated = {
     ...course,
     id,                                   // id is immutable
@@ -1379,7 +1401,7 @@ function t2rounds(list) {
     out.push({
       n: i + 1, status: r.status === 'closed' ? 'closed' : 'open',
       holes: ['front9', 'back9'].includes(r.holes) ? r.holes : 18, date: /^\d{4}-\d\d-\d\d$/.test(r.date ?? '') ? r.date : null,
-      course: c && tee ? { id: t2text(c.id, 80), name: t2text(c.name, 80), ...(c.sharedId ? { sharedId: t2text(c.sharedId, 40) } : {}), ...(c.version ? { version: parseInt(c.version, 10) || 1 } : {}), ...(c.provisional ? { provisional: true } : {}),
+      course: c && tee ? { id: t2text(c.id, 80), name: t2text(c.name, 80), ...(c.sharedId ? { sharedId: t2text(c.sharedId, 40) } : {}), ...(c.version ? { version: parseInt(c.version, 10) || 1 } : {}), ...(c.provisional ? { provisional: true } : {}), ...LOGO(c),
         tee: { name: t2text(tee.name, 40), ...(teeColour(tee.color) ? { color: teeColour(tee.color) } : {}), par: nums(tee.par), si: nums(tee.si), ...(Array.isArray(tee.yards) ? { yards: nums(tee.yards) } : {}), courseRating: Number(tee.courseRating) || null, slopeRating: Number(tee.slopeRating) || null } } : null,
       groups: groups.map(g => ({ id: g.id, time: /^\d\d:\d\d$/.test(g.time ?? '') ? g.time : '', players: g.players,
         ...(['blue', 'red', 'half'].includes(g.award?.to) ? { award: { to: g.award.to, note: t2text(g.award.note, 80) } } : {}) })),
@@ -1939,7 +1961,11 @@ async function clubActor(request, env, code, t, body) {
 
 async function clubArt(env, code, slot, ver) {
   if (![...T2_TEAMS, 'sponsor'].includes(slot) && !/^c[a-z0-9]{1,8}$/.test(slot) || !/^[0-9a-f]{12}$/.test(ver ?? '')) return err('Not found', 404);
-  const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(await env.GAMES.get(`t2art:${code}:${slot}:${ver}`) ?? await leagueArt(env, code, slot, ver) ?? '');
+  return pictureAnswer(await env.GAMES.get(`t2art:${code}:${slot}:${ver}`) ?? await leagueArt(env, code, slot, ver));
+}
+/** A picture kept as a data URL, as itself. */
+function pictureAnswer(data) {
+  const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(data || '');
   if (!m) return err('Not found', 404);
   return new Response(Uint8Array.from(atob(m[2]), c => c.charCodeAt(0)), { headers: { ...CORS, 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" } });
 }
@@ -2744,7 +2770,7 @@ async function routeT2(request, env, ctx, method, path) {
   if (extra != null) return err('Not found', 404);
 
   // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once. fast: and saving a score does not wait for KV
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, ...(await leagueReady(env) ? { league: 1 } : {}) } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1 } : {}) } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
   if (rawCode === 'league' && !what && method === 'POST') return leagueMake(request, env, ctx);
 
@@ -5108,7 +5134,7 @@ function checkCourse(input) {
     };
   });
   if (problems.length) return { problems };
-  return { course: { name, location: text(input.location, 100) || null, town: text(input.town, 60) || null, country: text(input.country, 60) || null, ...position, tees } };
+  return { course: { name, location: text(input.location, 100) || null, town: text(input.town, 60) || null, country: text(input.country, 60) || null, ...position, ...LOGO(input), tees } };
 }
 
 const saveVersion = (env, id, version, by, card, notes = null) => env.DB.prepare(
@@ -5127,6 +5153,7 @@ async function creqSaveCourse(request, env, ctx, row, role) {
   const old = await courseOfRequest(env, row.id), ts = nowIso();
   // A corrected card without a position keeps the one we have. Only an admin can take it off, by clearing both boxes
   if (old && !('latitude' in course) && !(role === 'admin' && body.course.latitude === null)) Object.assign(course, POSITION(JSON.parse(old.card)));
+  if (old && body.course.logo === undefined) Object.assign(course, LOGO(JSON.parse(old.card)));
   const card = JSON.stringify(course);
   const id = old?.id ?? genCourseId(), version = (old?.version ?? 0) + 1;
   const source = body.sourceNotes === undefined ? old?.source_notes ?? null : creqText(body.sourceNotes, 1000) || null;
@@ -5635,6 +5662,7 @@ const ADMIN_ROUTES = [
   ['POST',   /^\/courses\/submit$/,                'both',  'Submitted a pending course', c => handleCourseSubmit(c.request, c.env),
     async (env, m, request) => { try { return String((await request.clone().json()).name ?? ''); } catch { return null; } }],
   ['POST',   /^\/courses\/positions$/,             'admin', 'Added course positions', c => handleAdminPositions(c.request, c.env)],
+  ['PUT',    /^\/courses\/logo$/,                  'both',  'Added a club logo', c => handleAdminLogo(c.request, c.env)],
   ['PUT',    /^\/courses\/pending\/([\w-]+)$/,     'both',  'Edited a pending course', c => handleAdminEditPending(c.m[0], c.request, c.env), nameInKv('pending')],
   ['POST',   /^\/courses\/approve\/([\w-]+)$/,     'admin', 'Approved a course', c => handleAdminApprove(c.m[0], c.request, c.env), nameInKv('pending')],
   ['DELETE', /^\/courses\/pending\/([\w-]+)$/,     'admin', 'Discarded a pending course', c => handleAdminDeletePending(c.m[0], c.env), nameInKv('pending')],
@@ -5736,7 +5764,7 @@ async function assistantEdit({ request, env, m }) {
   const { body } = await readJson(request, 64 * 1024);
   const { course, problems } = checkCourse(body);
   if (problems) return apiErr('invalid_course', 'The course card has mistakes.', 422, { problems });
-  return handleAdminEdit(m[0], new Request(request.url, { method: 'PUT', body: JSON.stringify(course) }), env);
+  return handleAdminEdit(m[0], new Request(request.url, { method: 'PUT', body: JSON.stringify({ ...course, ...(body.logo === null ? { logo: null } : {}) }) }), env);
 }
 
 // ── Settings ─────────────────────────────────────────────────────

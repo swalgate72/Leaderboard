@@ -29,6 +29,18 @@ export function coordsOf(c) {
   return latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ? null : { latitude, longitude };
 }
 
+// A club's logo is a version, 12 characters of the picture's hash. The Worker has the picture
+const logoOf = c => (/^[0-9a-f]{12}$/.test(c?.logo ?? '') ? { logo: c.logo } : {});
+const FILLER = new Set(['the', 'golf', 'club', 'course', 'courses', 'gc', 'centre', 'center', 'country', 'and', 'links', 'resort']);
+const nameKey = s => { const all = String(s ?? '').toLowerCase().replace(/['’]/g, '').split(/[^a-z0-9]+/).filter(Boolean), core = all.filter(w => !FILLER.has(w)); return (core.length ? core : all).join(' '); };
+/** The library course a club plays on, by its name: "East Berks" is East Berkshire Golf Course. null when it could be two clubs. */
+export function clubCourse(name, courses) {
+  const key = nameKey(name), near = (a, b) => a.length >= 5 && b.startsWith(a);
+  if (!key) return null;
+  const lib = courses.filter(c => c.catalogue).map(c => [nameKey(c.name), c]), exact = lib.filter(([k]) => k === key), hits = exact.length ? exact : lib.filter(([k]) => near(key, k) || near(`${k} `, key));
+  return new Set(hits.map(([k]) => k)).size === 1 ? (hits.find(([, c]) => c.logo) ?? hits[0])[1] : null;
+}
+
 /** A tee as the app stores it, or null when its card can't be played from. */
 export function cleanTee(t) {
   const whole = a => Array.isArray(a) && [9, 18].includes(a.length) && a.every(n => Number.isInteger(Number(n)) && Number(n) > 0);
@@ -45,7 +57,7 @@ export function cleanCourse(c) {
   const tees = (Array.isArray(c?.tees) ? c.tees : []).map(cleanTee).filter(Boolean);
   if (!c?.id || !c.name || !tees.length) return null;
   const where = [c.location, c.town, c.country].map(v => String(v ?? '').trim()).filter(Boolean);
-  return { sharedId: String(c.id), name: String(c.name).trim(), location: where.filter((v, i) => where.indexOf(v) === i).join(', ') || null, town: null, country: null, ...coordsOf(c), tees, version: c.version ?? 1 };
+  return { sharedId: String(c.id), name: String(c.name).trim(), location: where.filter((v, i) => where.indexOf(v) === i).join(', ') || null, town: null, country: null, ...coordsOf(c), ...logoOf(c), tees, version: c.version ?? 1 };
 }
 
 const card = tees => (tees ?? []).map(t => [t.name, t.par, t.si, num(t.courseRating), num(t.slopeRating), (t.yards ?? []).some(y => num(y) != null) ? t.yards.map(num) : 0]);

@@ -7,11 +7,11 @@
 // For a Ryder Cup with t.cup.min, where the captains recruit. The server only sends a captain their own team.
 // ================================================================
 
-import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101c';
-import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101c';
-import { currentRound } from './standings.js?v=20270101c';
-import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101c';
-import { captBadge } from './ryder-setup.js?v=20270101c';
+import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101d';
+import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101d';
+import { currentRound } from './standings.js?v=20270101d';
+import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101d';
+import { captBadge } from './ryder-setup.js?v=20270101d';
 
 export const isSquad = rec => !!(rec?.squads || rec?.live?.t.cup?.min);
 const TEXT = 500;
@@ -30,7 +30,7 @@ export function createCaptain(T) {
   let synced = '';
   function captain(rec) {
     if (!liveCap(rec)) { T.home(rec); return; }
-    if (rec.capNew) { delete rec.capNew; keep(rec); }
+    if (rec.capNew) { delete rec.capNew; keep(rec); if (isClub(rec.live.t)) T.club.bringLogo(rec); }
     show(rec, () => captain(T.all.get(rec.code) ?? rec));
     const { t, players, joined } = rec.live, k = rec.cap.team, x = team(rec, k), ids = teamIds(t, k), byId = new Map(players.map(p => [p.id, p])), min = t.cup.min, r = currentRound(t);
     const picking = pickRound(rec.live), here = picking && (picksIn(rec.live, picking.n)[k] || T.sent(rec, picking, k)), rested = (t.cup.out ?? []).filter(id => x.players.includes(id)), me = x.captain?.id ?? null, plays = me && ids.includes(me);

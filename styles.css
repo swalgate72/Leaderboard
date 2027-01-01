@@ -4450,6 +4450,7 @@ button.su-row { cursor: pointer; }
 .tn-no.is-on { background: var(--ink); color: #fff; }
 .tn-num { font-size: 17px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .tn-hero { margin-bottom: 2px; padding: 15px 16px 16px; border-radius: 20px; background: var(--ink); color: #fff; }
+.tn-hero > .club-crest { float: right; width: 52px; height: 52px; margin: 0 0 8px 12px; }
 .tn-hero > small { font-size: 13px; font-weight: 700; color: #c8e8d5; }
 .tn-hero h2 { margin-top: 2px; font-size: 23px; font-weight: 900; letter-spacing: -.7px; line-height: 1.15; color: #fff; }
 .tn-hero p { margin-top: 6px; font-size: 14.5px; line-height: 1.4; color: #dcefe3; }
@@ -5222,6 +5223,7 @@ select.is-tee option { background: #fff; color: #000; }
 .club-swatches [aria-pressed="true"]::after { content: ''; position: absolute; top: 9px; left: calc(50% - 4px); width: 7px; height: 13px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(42deg); }
 .club-swatches button:disabled { cursor: default; opacity: .45; }
 .club-swatches button:disabled::after { content: ''; position: absolute; top: 18px; left: 6px; right: 6px; height: 3px; background: #fff; transform: rotate(-32deg); }
+.club-mine .tn-link { display: inline; width: auto; min-height: 0; margin: 0; padding: 6px 0; font-size: inherit; }
 .club-colour { margin-top: 8px; font-size: 13px; color: var(--text-muted); }
 .tn-tick.is-one i { border-radius: 50%; }
 .tn-tick:disabled { opacity: .6; cursor: default; }

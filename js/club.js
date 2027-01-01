@@ -6,13 +6,14 @@
 // given what it needs as T by js/ryder.js. The server decides who may do what: see Club Match in cloudflare-worker.js.
 // ================================================================
 
-import { esc, plural, list, gate } from './setup-ui.js?v=20270101c';
-import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101c';
-import { currentRound, roundClosed } from './standings.js?v=20270101c';
-import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101c';
-import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101c';
-import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101c';
-import { shrinkPicture } from './club-picture.js?v=20270101c';
+import { esc, plural, list, gate } from './setup-ui.js?v=20270101d';
+import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101d';
+import { currentRound, roundClosed } from './standings.js?v=20270101d';
+import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101d';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101d';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101d';
+import { shrinkPicture, asData } from './club-picture.js?v=20270101d';
+import { clubCourse } from './course-sync.js?v=20270101d';
 
 const $ = id => document.getElementById(id);
 const tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -28,10 +29,45 @@ export function dress(cup) {
   ['--cup-blue', '--cup-red', '--cup-blue-tint', '--cup-red-tint'].forEach(k => { if (set[k]) at.setProperty(k, set[k]); else at.removeProperty(k); });
 }
 
+// ── Logos that fill themselves in ────────────────────────────────
+// A club's logo comes from its course in the library. Where that has none, a captain's own club gets the last logo they
+// uploaded, which is kept in IndexedDB so that the cloud backup carries it: { data, at }. Either can be changed or taken
+// off for one match.
+export const logoOf = app => app.logo.get().then(x => x?.data ?? null, () => null);
+export async function keepLogo(app, data) { try { await app.logo.set(data ? { data, at: Date.now() } : null); app.changed(); return true; } catch (e) { console.warn('[club] logo not kept:', e.message); return false; } }
+export const courseLogoUrl = (app, c) => (/^[0-9a-f]{12}$/.test(c?.logo ?? '') ? `${app.workerUrl}/courses/logo/${c.logo}` : '');
+/** The team whose logo is this person's own: the one they captain, otherwise the home club. */
+export const ownTeam = (teams, me) => TEAMS.find(k => me && teams[k].captain?.id === me) ?? 'blue';
+/** The library logo of each club: the one on the course with its name or, for the home club, the one on the first round's course. */
+export function courseLogos(teams, course, courses) {
+  const named = TEAMS.map(k => clubCourse(teams[k].name, courses)), [home, away] = named.map(c => c?.logo ?? null);
+  const here = named[0] ? null : courses.find(c => c.id === course?.id)?.logo ?? course?.logo ?? null;
+  return { blue: home ?? (here === away ? null : here), red: away };
+}
+/**
+ * Fills in the logos that nobody has chosen, and moves the ones filled in before when the course or the captain changes.
+ * Says whether anything changed. A picture that was uploaded, or taken off, is left alone.
+ */
+export async function fillLogos(app, teams, { course = null, me = null, own = true } = {}) {
+  const from = courseLogos(teams, course, app.courses()), free = k => teams[k].art === undefined || (teams[k].art && teams[k].auto), saved = own ? await logoOf(app) : null, mine = ownTeam(teams, me);
+  let changed = false;
+  for (const k of TEAMS) {
+    const auto = from[k] ?? (k === mine && saved ? 'mine' : null);
+    if (!free(k) || (teams[k].auto ?? null) === auto && (auto !== 'mine' || teams[k].art === saved)) continue;
+    const art = auto === 'mine' ? saved : auto && await asData(courseLogoUrl(app, { logo: auto })).catch(() => null);
+    if (auto && !art || !free(k)) continue;   // no signal: tried again on the next page. Or they chose one meanwhile
+    if (auto) Object.assign(teams[k], { art, auto }); else { delete teams[k].art; delete teams[k].auto; }
+    changed = true;
+  }
+  return changed;
+}
+
 // ── The clubs themselves: names, colours, crests, sponsor ────────
+// A team's art is undefined until it is touched and null once taken off. up = uploaded here.
+// auto = it was filled in: 'mine' for the saved logo, or the version of a library one.
 // x = { teams: { blue, red: { name, short, colour, art } }, sponsor: { name, art } }. url(slot) = the picture to show now.
 export const clubsWhy = x => { const [a, b] = TEAMS.map(k => tidy(x.teams[k].name).toLowerCase()); return !a ? 'Name the home club to continue' : !b ? 'Name the away club to continue' : a === b ? 'The two clubs need different names' : ''; };
-export function clubsPart({ x, url, saved, redraw, renamed = () => {}, fail, short, ready = () => {} }) {
+export function clubsPart({ x, url, saved, redraw, forget = null, renamed = () => {}, fail, short, ready = () => {} }) {
   const shown = k => tidy(x.teams[k].name) || (k === 'blue' ? 'Home club' : 'Away club');
   const art = (slot, what) => { const now = url(slot); return `<label class="club-up">${now ? picture(now) : '<i aria-hidden="true">+</i>'}<span>${now ? `Change ${what}` : `Add ${what}`}</span><input type="file" accept="image/*" data-art="${slot}"></label>${now ? `<button type="button" class="club-off" data-a="noArt" data-v="${slot}">Take off</button>` : ''}`; };
   return {
@@ -39,11 +75,12 @@ export function clubsPart({ x, url, saved, redraw, renamed = () => {}, fail, sho
         <label class="su-field"><span>Club name</span><input data-name="${k}" type="text" maxlength="24" autocapitalize="words" autocomplete="off" placeholder="${k === 'blue' ? 'Your club' : 'Their club'}" value="${esc(x.teams[k].name)}"></label>
         <label class="su-field"><span>On the board, up to 4 letters</span><input data-short="${k}" type="text" maxlength="4" autocapitalize="characters" autocomplete="off" value="${esc(x.teams[k].short)}"></label></div></div>
         <div class="club-swatches" role="group" aria-label="Team colour">${COLOURS.map(([name, hex]) => { const on = x.teams[k].colour === hex, theirs = x.teams[other(k)].colour === hex; return `<button type="button" data-a="colour" data-v="${k}:${hex}" style="background:${hex}" aria-pressed="${on}" aria-label="${name}${theirs ? `, used by ${esc(shown(other(k)))}` : ''}"${theirs ? ' disabled' : ''}></button>`; }).join('')}</div>
-        <p class="club-colour">${COLOURS.find(c => c[1] === x.teams[k].colour)?.[0] ?? ''}. Crossed out means the other club has it.</p></section>`).join('')}`,
+        <p class="club-colour">${COLOURS.find(c => c[1] === x.teams[k].colour)?.[0] ?? ''}. Crossed out means the other club has it.</p>${x.teams[k].auto ? `<p class="club-colour club-mine">${x.teams[k].art ? (x.teams[k].auto === 'mine' ? 'This is your saved logo. Changing it here changes it for your next match too.' : 'This logo comes with the course. You can change it for this match.') : x.teams[k].auto !== 'mine' ? 'Taken off this match only.' : 'Taken off this match only. <button type="button" class="tn-link" data-a="forgetLogo">Don’t use it next time either</button>'}</p>` : ''}</section>`).join('')}`,
     sponsor: `${label('Sponsor, optional')}<div class="su-card club-edit"><div class="club-who"><div>${art('sponsor', 'logo')}</div><label class="su-field"><span>Sponsor’s name</span><input data-sponsor type="text" maxlength="40" autocapitalize="words" autocomplete="off" value="${esc(x.sponsor.name)}"></label></div><p class="club-colour">Shown on the live board and the shared result.</p></div>`,
     on: {
       colour: v => { const [k, hex] = v.split(':'); x.teams[k].colour = hex; dress({ club: true, teams: x.teams }); saved(); redraw(); },
-      noArt: slot => { (slot === 'sponsor' ? x.sponsor : x.teams[slot]).art = null; saved(); redraw(); },
+      noArt: slot => { const o = slot === 'sponsor' ? x.sponsor : x.teams[slot]; o.art = null; delete o.up; saved(); redraw(); },
+      forgetLogo: () => forget?.(),
     },
     wire: el => {
       el.querySelectorAll('[data-name]').forEach(i => i.addEventListener('input', () => {
@@ -55,7 +92,7 @@ export function clubsPart({ x, url, saved, redraw, renamed = () => {}, fail, sho
       el.querySelector('[data-sponsor]')?.addEventListener('input', e => { x.sponsor.name = e.target.value; saved(); ready(el); });
       el.querySelectorAll('[data-art]').forEach(i => i.addEventListener('change', async () => {
         const file = i.files?.[0]; if (!file) return;
-        try { const data = await shrinkPicture(file); (i.dataset.art === 'sponsor' ? x.sponsor : x.teams[i.dataset.art]).art = data; saved(); if (i.isConnected) redraw(); } catch (e) { fail(e.message); i.value = ''; }
+        try { const data = await shrinkPicture(file); const o = i.dataset.art === 'sponsor' ? x.sponsor : x.teams[i.dataset.art]; o.art = data; if (o !== x.sponsor) { o.up = true; delete o.auto; } saved(); if (i.isConnected) redraw(); } catch (e) { fail(e.message); i.value = ''; }
       }));
     },
   };
@@ -367,18 +404,43 @@ export function createClub(T) {
         on: { ...part.on, next: (_, b) => run(b, 'Saving…', async () => {
           await T.change(rec, live => ({ cup: { ...live.t.cup, sponsor: { ...live.t.cup.sponsor, name: tidy(x.sponsor.name) }, teams: Object.fromEntries(TEAMS.map(k => [k, { ...live.t.cup.teams[k], name: tidy(x.teams[k].name), short: x.teams[k].short || T.shortOf(x.teams[k].name), colour: x.teams[k].colour }])) } }));
           await pictures(rec, Object.fromEntries(['blue', 'red', 'sponsor'].filter(s => art(s) !== undefined && (art(s) || held[s])).map(s => [s, art(s)])));
+          const own = x.teams[rec.cap?.team ?? ownTeam(c.teams, rec.me)]; if (own.up && !rec.cap?.asst) await keepLogo(app, own.art);
           say('Saved'); back();
         }) },
       });
     };
     draw();
   }
+  // ── The captain's own crest ────────────────────────────────────
+  // Saved as soon as it is chosen. An assistant can change the team's crest too, but it is not theirs to keep.
+  const sendLogo = async (rec, data) => take(rec, (await api(`/${rec.code}/art/${rec.cap.team}`, 'PUT', { data, key: rec.cap.key }, rec.secret, { rec })).live);
+  async function logo(rec, back) {
+    const mine = await logoOf(app), k = rec.cap.team, keeps = !rec.cap.asst, again = () => logo(now(rec), back);
+    const set = (data, text) => run(null, '', async () => { await sendLogo(rec, data); if (data && keeps) await keepLogo(app, data); say(text); again(); });
+    const url = crestUrl(rec, k);
+    show(rec, () => {});
+    page({
+      key: 'crest', title: 'Club logo', meta: team(rec, k).name, back,
+      body: `<section class="su-card club-edit is-${k}"><header>${esc(team(rec, k).name)}</header><div class="club-who"><div><label class="club-up">${url ? picture(url) : '<i aria-hidden="true">+</i>'}<span>${url ? 'Change logo' : 'Add logo'}</span><input type="file" accept="image/*" data-mylogo></label>${url ? '<button type="button" class="club-off" data-a="off">Take off</button>' : ''}</div>
+          <p class="su-lead">Everyone sees it on the board and the result.${keeps ? ' It is kept for the next match you captain, where you can still change it.' : ''}</p></div></section>
+        ${keeps && mine && !url ? '<button type="button" class="su-second tn-wide" data-a="use">Use my saved logo</button>' : ''}
+        ${keeps && mine ? '<button type="button" class="tn-link" data-a="forget">Don’t fill it in for new matches</button>' : ''}`,
+      on: { off: () => set(null, 'Logo taken off'), use: () => set(mine, 'Logo added'), forget: async () => { if (await keepLogo(app, null)) say('New matches will start without it'); again(); } },
+      wire: el => el.querySelector('[data-mylogo]').addEventListener('change', async e => { const file = e.target.files?.[0]; if (!file) return; let data; try { data = await shrinkPicture(file); } catch (x) { say(x.message); e.target.value = ''; return; } set(data, 'Logo saved'); }),
+    });
+  }
+  /** Someone has just become captain: their saved logo goes on, unless the team has one. An organiser chose theirs in the setup. */
+  async function bringLogo(rec) {
+    if (rec.secret || rec.cap?.asst || team(rec, rec.cap.team).crest) return;
+    const data = await logoOf(app);
+    if (data) await sendLogo(rec, data).then(() => say('Your saved logo is on. Change it under Club logo'), e => console.warn('[club] logo not sent:', e.code));
+  }
   /** Sends pictures, one after the other: { slot: data URL, or null to take it off } */
   async function pictures(rec, arts) { for (const [slot, data] of Object.entries(arts)) take(rec, (await api(`/${rec.code}/art/${slot}`, 'PUT', { data }, rec.secret, { rec })).live); }
 
   // ── What the captain's and organiser's pages show of this ──────
-  const tools = rec => `${menuRow('swap', 'Swap a player', 'When someone can’t play')}${noteRow(rec)}${rec.cap?.asst ? '' : menuRow('assts', 'Assistant captains', esc(list(rec.live.players.filter(p => p.asst && team(rec, rec.cap.team).players.includes(p.id)).map(p => p.name))) || 'Tick anyone who helps you')}${menuRow('hlist', 'Handicap list', 'Update or add players from a CSV file')}${filesRow(rec)}${menuRow('log', 'Record of changes', 'Who changed what, and when')}`;
-  const toolsOn = (rec, back) => { const k = rec.cap?.team; return { files: () => files(rec, 'captain', back), swap: () => swap(rec, k, 'captain', back), assts: () => assistants(rec, k, 'captain', back), hlist: () => handicapList(rec, k, 'captain', back), log: () => record(rec, back), notes: () => notes(rec, k, 'captain', back) }; };
+  const tools = rec => `${menuRow('crest', 'Club logo', team(rec, rec.cap.team).crest ? 'Change it or take it off' : 'Add your club’s logo')}${menuRow('swap', 'Swap a player', 'When someone can’t play')}${noteRow(rec)}${rec.cap?.asst ? '' : menuRow('assts', 'Assistant captains', esc(list(rec.live.players.filter(p => p.asst && team(rec, rec.cap.team).players.includes(p.id)).map(p => p.name))) || 'Tick anyone who helps you')}${menuRow('hlist', 'Handicap list', 'Update or add players from a CSV file')}${filesRow(rec)}${menuRow('log', 'Record of changes', 'Who changed what, and when')}`;
+  const toolsOn = (rec, back) => { const k = rec.cap?.team; return { crest: () => logo(rec, back), files: () => files(rec, 'captain', back), swap: () => swap(rec, k, 'captain', back), assts: () => assistants(rec, k, 'captain', back), hlist: () => handicapList(rec, k, 'captain', back), log: () => record(rec, back), notes: () => notes(rec, k, 'captain', back) }; };
   const which = (rec, title, go) => sheet({ title, buttons: [...TEAMS.map(k => ({ label: team(rec, k).name, run: () => go(k) })), { label: 'Cancel', quiet: true }] });
   const orgTools = rec => `${T.isSquad(rec) ? menuRow('captains', 'Opposition captain', 'Send their link. They add their own players') : ''}${menuRow('clubs', 'Clubs and sponsor', 'Names, colours, crests, sponsor')}${noteRow(rec)}${menuRow('swap', 'Swap a player', 'Until the match has a score')}${menuRow('assts', 'Assistant captains', 'For either club')}${menuRow('hlist', 'Handicap list', 'Update or add players from a CSV file')}${filesRow(rec)}${menuRow('log', 'Record of changes', 'Who changed what, and when')}`;
   const orgOn = (rec, back) => ({ files: () => files(rec, 'org', back), clubs: () => clubs(rec, back), swap: () => which(rec, 'Swap a player in which club?', k => swap(rec, k, 'org', back)), assts: () => which(rec, 'Assistant captains of which club?', k => assistants(rec, k, 'org', back)), hlist: () => which(rec, 'Whose handicap list?', k => handicapList(rec, k, 'org', back)), log: () => record(rec, back), notes: () => which(rec, 'A key moment for which club?', k => notes(rec, k, 'org', back)) });
@@ -386,5 +448,5 @@ export function createClub(T) {
   // Swaps this person should hear of: not their own, not old ones, and not in a round that is over
   const swaps = rec => (isClub(rec.live?.t) && rec.live.t.status !== 'finished' ? (rec.live.log ?? []).filter(e => e.tell && e.id > (rec.logSeen ?? 0) && Date.now() - e.at < 2 * 864e5) : []);
 
-  return { files, sendResult, crest, crestUrl, sponsor, sponsorLine, tools, toolsOn, orgTools, orgOn, notes, which, extras, record, edit, guest, pictures, swaps };
+  return { files, sendResult, crest, crestUrl, sponsor, sponsorLine, tools, toolsOn, orgTools, orgOn, notes, which, extras, record, edit, guest, pictures, bringLogo, swaps };
 }

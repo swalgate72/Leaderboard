@@ -4,13 +4,13 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101c';
-import { openRules } from './setup.js?v=20270101c';
-import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101c';
-import { holesOf } from './standings.js?v=20270101c';
-import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101c';
-import { clubsPart, clubsWhy, listPage, editPerson, dress, picture } from './club.js?v=20270101c';
-import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101c';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101d';
+import { openRules } from './setup.js?v=20270101d';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101d';
+import { holesOf } from './standings.js?v=20270101d';
+import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101d';
+import { clubsPart, clubsWhy, fillLogos, keepLogo, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270101d';
+import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101d';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -248,7 +248,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
   const save = () => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
   ctx.keepDraft = save;
   const wctx = { ...ctx, saved: save };
-  const redraw = () => { save(); draw(); }, go = step => { d.step = step; st.picked = null; redraw(); };
+  const redraw = () => { save(); draw(); }, go = step => { d.step = step; st.picked = null; redraw(); if (isClub) fill(); };
   const page = p => ctx.page({ title: d.step === 1 ? NEW : STEP_TITLES[d.step], meta: d.name.trim() || NEW, step: d.step, stepName: STEPS[d.step], ...p, key: `cup${d.step}` });
   // After an Edit from the review, the way forward leads straight back there
   const jump = v => { const [step, i] = String(v).split(':').map(Number); if (i >= 0) d.open = i; d.back = true; go(step); };
@@ -257,11 +257,20 @@ export function startCupWizard(ctx, { draft, club = false }) {
   const asT = () => ({ status: 'open', cup: d.cup, rounds: d.rounds, settings: d.settings });
   let publishing = false;
 
+  // The logos nobody has chosen. In a league the clubs bring their own, so a saved one waits until this person is captain
+  let filling = null;
+  const fill = () => (filling = (async () => {
+    const teams = d.cup.teams, mine = TEAMS.some(k => d.me && teams[k].captain?.id === d.me);
+    if (!await fillLogos(app, teams, { course: d.rounds[0].course, me: d.me, own: !d.league || mine })) return;
+    save();
+    // Not under somebody's fingers while they type
+    if ([1, 6].includes(d.step) && document.querySelector('#screen-tourn [data-art], #screen-tourn #tw-pub') && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) draw();
+  })().catch(e => console.warn('[club] logos:', e.message)));
   // Two clubs: names, colours and crests come first, and name the match
   function clubs() {
     const x = d.cup, auto = () => TEAMS.map(k => x.teams[k].name.trim()).filter(Boolean).join(' v ').slice(0, 60), why = () => clubsWhy(x) || detailsWhy(d);
     const part = clubsPart({
-      x, url: slot => (slot === 'sponsor' ? x.sponsor : x.teams[slot]).art, saved: save, redraw, fail: app.toast, short: shortOf, ready: el => gate(el, why()),
+      x, url: slot => (slot === 'sponsor' ? x.sponsor : x.teams[slot]).art, saved: save, redraw, fail: app.toast, short: shortOf, forget: () => keepLogo(app, null).then(() => { TEAMS.forEach(k => { if (x.teams[k].auto === 'mine') delete x.teams[k].auto; }); redraw(); app.toast('New matches will start without it'); }), ready: el => gate(el, why()),
       renamed: el => { if (d.name === d.auto) { d.name = auto(); el.querySelector('#tw-name').value = d.name; } d.auto = auto(); },
     });
     page({
@@ -316,6 +325,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
     }
     x.captain = c && { id: c.id, name: c.name, ...(c.cid ? { cid: c.cid } : {}), ...(c.isNew ? { own: true } : {}) };
     redraw();
+    if (isClub) fill();
   }
   const choose = k => pickCaptain(ctx, { cup: d.cup, k, players: d.players, done: c => setCaptain(k, c) });
   function captains() {
@@ -388,13 +398,16 @@ export function startCupWizard(ctx, { draft, club = false }) {
   }
   async function publish(_, btn) {
     if (publishing) return;
+    publishing = true; btn.disabled = true; btn.textContent = 'Publishing…';
+    await filling;
     // The pictures follow once the match is there to hold them
     const arts = isClub ? Object.fromEntries([...TEAMS.map(k => [k, d.cup.teams[k].art]), ['sponsor', d.cup.sponsor.art]].filter(x => x[1])) : {};
-    const bare = !isClub ? d.cup : { ...d.cup, sponsor: { name: d.cup.sponsor.name.trim() }, teams: Object.fromEntries(TEAMS.map(k => { const { art: _a, ...x } = d.cup.teams[k]; return [k, x]; })) };
-    publishing = true; btn.disabled = true; btn.textContent = 'Publishing…';
+    const bare = !isClub ? d.cup : { ...d.cup, sponsor: { name: d.cup.sponsor.name.trim() }, teams: Object.fromEntries(TEAMS.map(k => { const { art: _a, up: _u, auto: _o, ...x } = d.cup.teams[k]; return [k, x]; })) };
     try {
       await ctx.create({ name: d.name.trim(), desc: d.desc.trim(), starts: d.starts, ends: d.ends, settings: d.settings, rounds: d.rounds.map((r, i) => ({ ...r, n: i + 1, groups: [] })), players: d.players, cup: bare }, d.me, !!d.second, arts, d.league ?? null);
       clearDraft();
+      const own = d.cup.teams[ownTeam(d.cup.teams, d.me)];
+      if (isClub && own.up && own.art) await keepLogo(app, own.art);
     } catch (e) {
       const el = document.getElementById('tw-pub');
       if (el) el.textContent = e.message;
@@ -407,4 +420,5 @@ export function startCupWizard(ctx, { draft, club = false }) {
     ({ 1: details, 2: rounds, 3: options, 4: captains, 5: players, 6: review }[d.step] ?? details)();
   }
   redraw();
+  if (isClub) fill();
 }

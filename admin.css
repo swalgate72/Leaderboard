@@ -72,6 +72,13 @@ a.btn-second { display: flex; align-items: center; justify-content: center; text
 .code { font-weight: 800; letter-spacing: .08em; color: var(--accent); }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .acts > * { flex: 1 1 auto; }
+.logo { display: block; width: 72px; height: 72px; margin-top: 10px; padding: 4px; border: 1px solid var(--border); border-radius: 14px; background: #fff; object-fit: contain; }
+.logo-card { display: flex; gap: 14px; margin-top: 10px; }
+.logo-card .logo { flex: none; margin: 0; }
+.logo-card .logo-pick { color: var(--accent); font: 800 15px/1.2 var(--font-ui); }
+.logo-pick { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
+.logo-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.logo-pick:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
 .btn-main, .btn-second, .btn-danger, .btn-quiet { min-height: 46px; padding: 10px 16px; border-radius: 14px; font: 800 15px/1.2 var(--font-ui); }
 .btn-main { border: 0; background: var(--accent); color: #fff; }
 .btn-second { border: 1px solid var(--border2); background: #fff; color: var(--accent); }
