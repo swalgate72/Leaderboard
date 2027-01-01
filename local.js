@@ -15,8 +15,8 @@
 
 import { players as playersStore, courses as coursesStore,
          rounds as roundsStore, settings as settingsStore,
-         competitions as competitionsStore, tournaments as tournamentsStore } from './db.js?v=20270101a';
-import { planCourses, courseMark, coordsOf } from './js/course-sync.js?v=20270101a';
+         competitions as competitionsStore, tournaments as tournamentsStore } from './db.js?v=20270101d';
+import { planCourses, courseMark, coordsOf } from './js/course-sync.js?v=20270101d';
 
 // ── Local owner ID ───────────────────────────────────────────────
 // A stable UUID generated once on first run and persisted in settings.
@@ -143,7 +143,7 @@ export async function courseLoadById(id) {
   return coursesStore.get(id);
 }
 
-export async function courseSave({ id, name, location, town, country, tees, isDefault, createdBy, sharedId, version, provisional, viaGame, latitude, longitude }) {
+export async function courseSave({ id, name, location, town, country, tees, isDefault, createdBy, sharedId, version, provisional, viaGame, latitude, longitude, logo }) {
   const all = await coursesStore.getAll();
 
   // If setting default, clear existing default first
@@ -174,6 +174,7 @@ export async function courseSave({ id, name, location, town, country, tees, isDe
     town:      town      ?? existing?.town      ?? null,
     country:   country   ?? existing?.country   ?? null,
     ...(coordsOf({ latitude, longitude }) ?? coordsOf(existing)),
+    ...(logo ?? existing?.logo ? { logo: logo ?? existing.logo } : {}),
     tees:      normTees,
     isDefault: isDefault ?? false,
     sharedId:  sharedId  ?? existing?.sharedId  ?? null,

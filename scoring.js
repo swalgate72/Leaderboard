@@ -495,6 +495,22 @@ export function singlesParts(state) {
     return out;
   });
 }
+/**
+ * Two cards from one round: two singles matches, or two Stableford matches of a Club Match that go round together.
+ * In Stableford every hole counts to the end, so those four play one ordinary round that is only divided to be sent.
+ */
+export const isTwoMatches = state => isSinglesGroup(state) || (state?.format === 'stableford' && state.tourn?.groups?.length === 2);
+export function matchParts(state) {
+  if (isSinglesGroup(state)) return singlesParts(state);
+  return SIDES.map((two, k) => {
+    const { allGroupStates, ...rest } = state, { groups, ...own } = state.tourn, pick = a => (Array.isArray(a) && a.length === state.names.length ? two.map(i => a[i]) : a);
+    const part = { ...rest, tourn: { ...own, group: groups[k], ids: two.map(i => own.ids[i]) } };
+    PER_PLAYER.forEach(f => { if (Array.isArray(state[f])) part[f] = two.map(i => state[f][i]); });
+    part.totals = pick(state.totals);
+    part.log = (state.log ?? []).map(e => ({ ...e, ...Object.fromEntries(['grosses', 'extras', 'nets', 'holePts', 'pickups'].filter(f => e[f]).map(f => [f, pick(e[f])])) }));
+    return part;
+  });
+}
 // The two matches again, when they are already known (parts), or worked out here
 const partsOf = (state, parts) => parts ?? singlesParts(state);
 /** Was match k already won before hole h (from 0)? */

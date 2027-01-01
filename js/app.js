@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20270101a';
+window.APP_BUILD = '20270101d';
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
 // If the scorer hasn't chosen their tee yet, open their card first and run `fn` after Confirm/Cancel
@@ -51,12 +51,12 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20270101a';
+} from '../provider.js?v=20270101d';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20270101a';
-import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20270101a';
-import { courseList } from './course-list.js?v=20270101a';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20270101a';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20270101d';
+import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20270101d';
+import { courseList } from './course-list.js?v=20270101d';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20270101d';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -73,18 +73,18 @@ import {
   wolfOnHole, openWolfHole, wolfRecord, LONE_WOLF, BLIND_WOLF, underPar,
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
-  isSinglesGroup, singlesParts, singlesWonBefore, singlesNeeds, singlesOver, openSinglesHole, withSingle,
-} from '../scoring.js?v=20270101a';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20270101a';
-import { packRound, slimState } from './round-link.js?v=20270101a';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20270101a';
-import { markHtml } from './dual.js?v=20270101a';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20270101a';
-import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20270101a';
-import { scanQr, leaderboardCode } from './scan.js?v=20270101a';
-import { createUpdater } from './update.js?v=20270101a';
-import { createInstall } from './install.js?v=20270101a';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20270101a';
+  isSinglesGroup, singlesParts, isTwoMatches, matchParts, singlesWonBefore, singlesNeeds, singlesOver, openSinglesHole, withSingle,
+} from '../scoring.js?v=20270101d';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20270101d';
+import { packRound, slimState } from './round-link.js?v=20270101d';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20270101d';
+import { markHtml } from './dual.js?v=20270101d';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20270101d';
+import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20270101d';
+import { scanQr, leaderboardCode } from './scan.js?v=20270101d';
+import { createUpdater } from './update.js?v=20270101d';
+import { createInstall } from './install.js?v=20270101d';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20270101d';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -93,12 +93,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20270101a';
+} from './cloud.js?v=20270101d';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20270101a';
+} from './cloud-backup.js?v=20270101d';
 
 
 // ================================================================
@@ -111,7 +111,7 @@ let _linkRecovery = {};
 
 function pHex(i) { return P_HEX[i] ?? P_HEX[0]; }
 // In a Ryder Cup match the first half of the card is Blue and the rest is Red
-function _sideHex(state, i, rows) { return state?.tourn?.cup || gameState?.tourn?.cup ? ((isSinglesGroup(state) ? i % 2 === 0 : i < rows / 2) ? '#1b4fa3' : '#b3202c') : pHex(i); }
+function _sideHex(state, i, rows) { return state?.tourn?.cup || gameState?.tourn?.cup ? ((isTwoMatches(state) ? i % 2 === 0 : i < rows / 2) ? '#1b4fa3' : '#b3202c') : pHex(i); }
 
 // ================================================================
 // PUSH NOTIFICATIONS
@@ -4596,7 +4596,7 @@ const tourneyFlow = createTournaments({
   showScreen: (id, tab) => { showScreen(id); if (tab) setActiveBottomNav(tab); }, goHome: () => showHome(), homeOn: () => document.getElementById('screen-home').classList.contains('active'),
   showNav: on => { document.getElementById('bottom-nav').style.display = on ? 'flex' : 'none'; if (on) setActiveBottomNav(null); },
   sheet: setupFlow.sheet, closeSheet: setupFlow.closeSheet,
-  store: idbTournaments, workerUrl: SYNC_WORKER_URL, siteUrl: 'https://ldrbd.app/',
+  store: idbTournaments, logo: { get: () => idbSettings.get('clubLogo'), set: v => (v ? idbSettings.set('clubLogo', v) : idbSettings.delete('clubLogo')) }, workerUrl: SYNC_WORKER_URL, siteUrl: 'https://ldrbd.app/',
   qr: async url => (await getQRMod()).toSVG(url, { errorCorrectionLevel: 'M', margin: 1, width: 190, color: { dark: '#06281b', light: '#ffffff' } }),
   scan: () => openScanner('tournament'), toast: _toast, showCopy: _showCopy, changed: () => backupSoon(),
   // The key to this player's cloud account, made first if they have none and make is true. null when there is none to be had.
@@ -4713,12 +4713,13 @@ async function _adoptHoles(id, list, gid = null) {
   if (!was) return false;
   const count = was.numHoles ?? 18, places = [];
   let gs = was;
-  const k = isSinglesGroup(was) ? was.tourn.groups.indexOf(gid) : -1;
+  const single = isSinglesGroup(was), k = isTwoMatches(was) ? was.tourn.groups.indexOf(gid) : -1;
   list.forEach(({ i, g, p, pp, add }) => {
     const j = (i - (was.holeShift ?? 0) + count) % count;
     if (k >= 0) {
       if (j > gs.log.length || (j === gs.log.length && !add)) return;
       const four = withSingle(gs.log[j]?.grosses, k, g), had = gs.log[j]?.pickups;
+      if (!single && four.includes(null)) return;   // on points, a hole goes in with all four scores
       gs = j < gs.log.length ? _applyEdit(gs, j, four) : processHole(gs, four); places.push(j);
       const up = four.map((_, q) => (q >> 1 === k ? !!p?.[q % 2] : !!had?.[q]));
       if (up.some(Boolean)) gs.log[j].pickups = up; else delete gs.log[j].pickups;
@@ -8918,11 +8919,11 @@ function _wonEarly(gs) {
 
 // ── Two singles matches on one card ──────────────────────────────
 // Everything that shows a round one match at a time asks for these instead: a singles group is its two matches.
-const _groupsOf = gs => (gs.allGroupStates?.length ? gs.allGroupStates : [gs]).filter(s => s?.names).flatMap(s => (isSinglesGroup(s) ? singlesParts(s).map((p, k) => ({ ...p, groupNumber: k + 1 })) : [s]));
+const _groupsOf = gs => (gs.allGroupStates?.length ? gs.allGroupStates : [gs]).filter(s => s?.names).flatMap(s => (isTwoMatches(s) ? matchParts(s).map((p, k) => ({ ...p, groupNumber: k + 1 })) : [s]));
 const _matchNo = part => part.tourn?.group?.slice(1) ?? '';
 const _groupName = (g, i) => (g.tourn?.cup ? `Match ${_matchNo(g)}` : `Group ${g.groupNumber ?? i + 1}`);
 // "Steve won 3&2", "Halved", "Steve is 1 up" or "All square"
-const _matchText = part => (!part.log.length ? 'Not started' : !part.matchScore && part.log.length >= (part.numHoles ?? 18) && !_wonEarly(part) ? 'Halved' : _standing(part).title);
+const _matchText = part => (!part.log.length ? 'Not started' : part.format === 'stableford' ? _standing(part).title : !part.matchScore && part.log.length >= (part.numHoles ?? 18) && !_wonEarly(part) ? 'Halved' : _standing(part).title);
 const _isWon = part => singlesWonBefore(part, part.log.length) || part.log.length >= (part.numHoles ?? 18);
 // What the scorer sees for each match on hole h. shown: scores are entered for it. lock: why they can't be changed.
 // note: why there is nothing to enter
@@ -8967,9 +8968,9 @@ function _touchedAt(gs, h) {
 
 // Where the round stands: { title, sub, side } from any round state.
 function _standing(gs) {
-  if (isSinglesGroup(gs)) {
+  if (isTwoMatches(gs)) {
     const left = (gs.numHoles ?? 18) - (gs.log?.length ?? 0);
-    return { title: singlesParts(gs).map(p => `Match ${_matchNo(p)}: ${_matchText(p)}`).join('. '), sub: left > 0 ? `${_pl(left, 'hole')} to play` : 'All holes played' };
+    return { title: matchParts(gs).map(p => `Match ${_matchNo(p)}: ${_matchText(p)}`).join('. '), sub: left > 0 ? `${_pl(left, 'hole')} to play` : 'All holes played' };
   }
   const fmt    = gs.format;
   const played = gs.log?.length ?? 0;
@@ -9095,8 +9096,8 @@ function _holeOutcome(gs, entry) {
 // Returns { label, name, value, unit, rows: [{ name, sub, score, unit, pos, first }] }
 // ----------------------------------------------------------------
 function _roundResult(gs, groups = []) {
-  if (isSinglesGroup(gs)) {
-    const each = singlesParts(gs).map(p => ({ p, res: _roundResult(p, [p]) }));
+  if (isTwoMatches(gs)) {
+    const each = matchParts(gs).map(p => ({ p, res: _roundResult(p, [p]) }));
     return { label: 'Results', name: each.map(({ p }) => _matchText(p)).join(', '), value: '', unit: '', winSide: -1, rows: each.flatMap(({ p, res }) => res.rows.map(r => ({ ...r, sub: `Match ${_matchNo(p)}, ${r.sub}` }))) };
   }
   const fmt = gs.format, log = gs.log ?? [];
@@ -9713,7 +9714,7 @@ function renderScoreHeader() {
   }
   const overall = tourneyFlow.forRound(gs), ahead = _pairColours(gs) && title ? _standing(gs).side : null;
   ['a', 'b'].forEach((k, i) => el.classList.toggle(`is-${k}`, !overall && ahead === i));
-  el.classList.toggle('is-tourn', !!overall); el.classList.toggle('is-two', isSinglesGroup(gs));
+  el.classList.toggle('is-tourn', !!overall); el.classList.toggle('is-two', isTwoMatches(gs));
   ['blue', 'red'].forEach(k => el.classList.toggle(`is-${k}`, overall?.side === k));
   document.getElementById('screen-game').classList.toggle('is-cup', !!gs.tourn?.cup);
   if (overall) {
@@ -10014,8 +10015,8 @@ function renderHolePanel() {
   }));
 
   if (gameState.tourn?.cup && fmt !== 'singles') {   // Blue's card first, then Red's
-    const cards = [...inputsEl.children].filter(el => el.querySelector('.gi-name'));
-    cards.forEach((el, i) => el.classList.add(i < cards.length / 2 ? 'is-side-blue' : 'is-side-red'));
+    const cards = [...inputsEl.children].filter(el => el.querySelector('.gi-name')), two = isTwoMatches(gameState);
+    cards.forEach((el, i) => el.classList.add((two ? i % 2 === 0 : i < cards.length / 2) ? 'is-side-blue' : 'is-side-red'));
   } else if (_pairColours(gameState)) {   // the colours the pairs were given in setup
     inputsEl.querySelectorAll('.pair-card[data-side], .gi-team[data-pair]').forEach(el => el.classList.add(el.dataset.side === '0' || el.dataset.pair === 'A' ? 'is-side-a' : 'is-side-b'));
   }
@@ -11928,9 +11929,9 @@ const _boardNames = gs => ({ first: i => _firstName(gs, i), side: s => _sideName
 
 // Draw the board into el and wire its rows. Returns false when the game has no board view.
 function _renderBoard(el, gs, { live = false } = {}) {
-  if (isSinglesGroup(gs)) {
+  if (isTwoMatches(gs)) {
     el.innerHTML = '';
-    singlesParts(gs).forEach(p => { const at = document.createElement('div'); el.insertAdjacentHTML('beforeend', `<div class="section-label">Match ${_matchNo(p)}</div>`); el.appendChild(at); _renderBoard(at, p); });
+    matchParts(gs).forEach(p => { const at = document.createElement('div'); el.insertAdjacentHTML('beforeend', `<div class="section-label">Match ${_matchNo(p)}</div>`); el.appendChild(at); _renderBoard(at, p); });
     return true;
   }
   const model = boardModel(gs, _boardNames(gs));
@@ -13041,7 +13042,7 @@ function _buildGameSummaryHtml(gs) {
     // match-style formats use the scratch-reduced match handicap.
     const useIndiv = usesFullHandicap(fmt);
     const isPairBB = isOwnBallPairs(gs);
-    const two = isSinglesGroup(gs), groups = isPairBB || two ? [[0, 1], [2, 3]] : [names.map((_, i) => i)];
+    const two = isTwoMatches(gs), groups = isPairBB || two ? [[0, 1], [2, 3]] : [names.map((_, i) => i)];
     groups.forEach((g, gi) => {
       const inner = g.map(i => {
         const n = useIndiv ? (play[i] ?? 0) : (mh[i] ?? 0);
@@ -13468,7 +13469,7 @@ function renderScorecardOverlay() {
 
   // Build per-group state list (own group's slot replaced with live gameState)
   const allStates = gameState.allGroupStates ?? [gameState];
-  const groups = (isSinglesGroup(gameState) ? _groupsOf(gameState) : allStates
+  const groups = (isTwoMatches(gameState) ? _groupsOf(gameState) : allStates
     .map(s => s.groupNumber === gameState.groupNumber ? gameState : s))
     .slice()
     .sort((a, b) => (a.groupNumber ?? 0) - (b.groupNumber ?? 0));
@@ -15529,7 +15530,7 @@ function buildLandscapeScorecard(state, opts = {}) {
 }
 
 function buildEndRoundScorecard(state) {
-  if (isSinglesGroup(state)) return singlesParts(state).map(p => `<div class="section-label sc-match">Match ${_matchNo(p)}</div>${buildLandscapeScorecard(p)}`).join('');
+  if (isTwoMatches(state)) return matchParts(state).map(p => `<div class="section-label sc-match">Match ${_matchNo(p)}</div>${buildLandscapeScorecard(p)}`).join('');
   return buildLandscapeScorecard(state);
 }
 
@@ -15620,8 +15621,8 @@ async function shareScorecardImage(state, title) {
 }
 
 function drawScorecardToCanvas(canvas, state, title) {
-  if (isSinglesGroup(state)) {   // one card under the other
-    const each = singlesParts(state).map(p => { const at = document.createElement('canvas'); drawScorecardToCanvas(at, p, `${title ?? state.courseName ?? 'Scorecard'} · Match ${_matchNo(p)}`); return at; });
+  if (isTwoMatches(state)) {   // one card under the other
+    const each = matchParts(state).map(p => { const at = document.createElement('canvas'); drawScorecardToCanvas(at, p, `${title ?? state.courseName ?? 'Scorecard'} · Match ${_matchNo(p)}`); return at; });
     canvas.width = Math.max(...each.map(c => c.width)); canvas.height = each.reduce((n, c) => n + c.height, 0);
     let top = 0;
     each.forEach(c => { canvas.getContext('2d').drawImage(c, 0, top); top += c.height; });
@@ -17221,10 +17222,10 @@ function showHistoryDetail(rid, rounds) {
     document.getElementById('hd-sc-mode-row').classList.add('hidden');
     document.getElementById('hd-sc-groups').classList.add('hidden');
   } else {
-    const saved     = state.allGroupStates?.length ? state.allGroupStates : [state], two = isSinglesGroup(state);
+    const saved     = state.allGroupStates?.length ? state.allGroupStates : [state], two = isTwoMatches(state);
     const merged    = mergeGroupStates(saved, state);
     const allStates = two ? _groupsOf(state) : saved;   // two singles matches: a board and a card for each
-    const fmt       = two ? 'match' : merged.format;
+    const fmt       = two ? allStates[0].format : merged.format;
     const res       = _roundResult(merged, saved);
     document.getElementById('hd-result').innerHTML = `
       <div class="res-lbl"><small>${res.label}${res.how ? ` ${res.how}` : ''}</small><b>${_esc(res.name)}</b></div>
@@ -17532,7 +17533,7 @@ function showHistoryDetail(rid, rounds) {
     const titleStr2 = `${r.course_name ?? 'Golf'} · ${fmtLabel(r.game_format)}`;
     const groups    = state?.allGroupStates?.length ? state.allGroupStates : [state];
     // The page behind a link shows one group's board
-    const canLink   = !!state && !isSinglesGroup(state) && groups.length === 1 && !r.tournament_id && !state.tournamentId && !state._hubTournamentCode && !!boardModel(groups[0], _boardNames(groups[0]));
+    const canLink   = !!state && !isTwoMatches(state) && groups.length === 1 && !r.tournament_id && !state.tournamentId && !state._hubTournamentCode && !!boardModel(groups[0], _boardNames(groups[0]));
     hShareBtn.style.display = state ? '' : 'none';
     hShareBtn.onclick = async () => {
       const choice = await showShareOptions({ link: canLink });
@@ -18220,7 +18221,7 @@ function _wireExplore(list, courses) {
         await courseSave({
           name: course.name, location: course.location,
           town: course.town ?? null, country: course.country ?? null,
-          latitude: course.latitude, longitude: course.longitude,
+          latitude: course.latitude, longitude: course.longitude, logo: course.logo,
           tees: course.tees, isDefault: false,
           createdBy: currentUser?.id,
           sharedId: course.id, version: course.version ?? 1,
@@ -18394,7 +18395,7 @@ window.addEventListener('pagehide', () => {
 // UPDATES — js/update.js finds, fetches and applies a new build. This part
 // says when the app can be left, and puts the same page back afterwards.
 // ================================================================
-const APP_BUILD = '20270101a';
+const APP_BUILD = '20270101d';
 const RETURN_KEY = 'lb-update-return';
 let _booted = false;        // sign-in has finished, so there is a page to come back to
 let _holeTouched = false;   // something on the hole's scoring panel has been tapped

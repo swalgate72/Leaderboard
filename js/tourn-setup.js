@@ -5,13 +5,13 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20270101a';
-import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20270101a';
-import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20270101a';
-import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20270101a';
-import { teePicker, teeTag } from './tee-pill.js?v=20270101a';
-import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20270101a';
-import { shortNames } from '../scoring.js?v=20270101a';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20270101d';
+import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20270101d';
+import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20270101d';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20270101d';
+import { teePicker, teeTag } from './tee-pill.js?v=20270101d';
+import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20270101d';
+import { shortNames } from '../scoring.js?v=20270101d';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -26,7 +26,7 @@ export const firstNames = players => {
 // The name for a row of the standings: a pair or team in full, a player as short as is clear
 export const rowName = players => { const nm = firstNames(players); return r => (r.ids.length > 1 ? r.name : nm(r.ids[0])); };
 // A tee as it is saved with a round, so every phone scores from the same card
-export const snapCourse = (c, tee) => (c && tee ? { id: c.id, name: c.name, ...(c.sharedId ? { sharedId: c.sharedId } : {}), version: c.version ?? 1, ...(c.provisional ? { provisional: true } : {}),
+export const snapCourse = (c, tee) => (c && tee ? { id: c.id, name: c.name, ...(c.sharedId ? { sharedId: c.sharedId } : {}), version: c.version ?? 1, ...(c.provisional ? { provisional: true } : {}), ...(c.logo ? { logo: c.logo } : {}),
   tee: { name: tee.name, color: tee.color ?? null, par: tee.par.map(Number), si: tee.si.map(Number), yards: tee.yards?.some(y => y) ? tee.yards.map(y => Number(y) || 0) : [], courseRating: tee.courseRating ?? null, slopeRating: tee.slopeRating ?? null } } : null);
 export const courseProblem = r => { const { offset, count } = holesOf(r); return r.course ? cardProblem(r.course.tee, offset, count) : null; };
 

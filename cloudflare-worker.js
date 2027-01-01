@@ -79,6 +79,7 @@
 //   GET    /api/my-courses                  — provisional courses this player asked for (Bearer token)
 //   POST   /api/my-courses/:id/check        — { version }: looks right (Bearer token)
 //   POST   /api/my-courses/:id/report       — { version, tee?, hole?, note, photo? }: something's wrong (Bearer token)
+//   GET    /courses/logo/:version            — a club's logo, for a course whose `logo` is that version (public)
 //   GET    /courses/catalogue?rev=          — the whole library, or { unchanged: true } (public)
 //
 // Course Admin (schema in cloudflare/migrations/0006_admin_login.sql). Secret ADMIN_EMAIL: where the first account's
@@ -224,6 +225,9 @@ export default {
     if (method === 'GET' && path === '/courses/catalogue') {
       return handleCatalogue(env, url);
     }
+
+    // GET /courses/logo/:version — a club's logo
+    if (method === 'GET' && path.startsWith('/courses/logo/')) return courseLogo(env, path.slice(14));
 
     // GET /courses/:id — single approved course
     if (method === 'GET' && path.startsWith('/courses/') && path.split('/').length === 3) {
@@ -443,14 +447,32 @@ function coursePosition(input, problems) {
 }
 const POSITION = c => (c?.latitude != null && c?.longitude != null ? { latitude: c.latitude, longitude: c.longitude } : {});
 
+// A club's logo. The course holds its version, the first 12 characters of the picture's hash, and the picture is in KV
+// under course-logo:<version>, so an address never changes what it shows. Like the position, it isn't part of the card.
+const LOGO = c => (/^[0-9a-f]{12}$/.test(c?.logo ?? '') ? { logo: c.logo } : {});
+async function courseLogo(env, ver) {
+  return pictureAnswer(LOGO({ logo: ver }).logo && await env.COURSE_LIBRARY?.get('course-logo:' + ver));
+}
+// PUT /admin-api/courses/logo — { data }: keeps a picture and answers { logo } to save with a course
+async function handleAdminLogo(request, env) {
+  if (!env.COURSE_LIBRARY) return err('KV not configured', 503);
+  const { body, tooLarge } = await readJson(request, CLUB_ART + 2000);
+  if (tooLarge) return apiErr('payload_too_large', 'That picture is too big.', 413);
+  if (!clubPicture(body?.data)) return apiErr('invalid_picture', 'Use a PNG, JPG or WebP picture.', 422);
+  const logo = (await sha256Hex(body.data)).slice(0, 12);
+  await env.COURSE_LIBRARY.put('course-logo:' + logo, body.data);
+  return apiOk({ logo });
+}
+
 /** What an admin's change does to a course. Its position isn't part of the card, so moving only that is not a new version. */
 function mergeCourse(existing, updates) {
   const problems = [], sent = coursePosition(updates, problems);
+  if (updates?.logo != null && !LOGO(updates).logo) problems.push('logo must be one that was uploaded');
   if (problems.length) return { problems };
-  const { latitude, longitude, ...rest } = { ...existing, ...updates };
+  const { latitude, longitude, logo: _l, ...rest } = { ...existing, ...updates };
   const cleared = updates?.latitude === null && updates?.longitude === null;
   const card = c => JSON.stringify([c.name, c.location ?? null, c.town ?? null, c.country ?? null, (c.tees ?? []).map(({ color, ...t }) => t)]);   // a colour is not part of the card
-  return { course: { ...rest, ...(cleared ? {} : { ...POSITION(existing), ...sent }) }, sameCard: card(existing) === card(rest) };
+  return { course: { ...rest, ...(cleared ? {} : { ...POSITION(existing), ...sent }), ...LOGO(updates?.logo === undefined ? existing : updates) }, sameCard: card(existing) === card(rest) };
 }
 
 async function handleCourseSubmit(request, env) {
@@ -525,7 +547,7 @@ async function handleAdminApprove(id, request, env) {
   const { editOf, ...course } = { ...pending, ...overrides };
   const ts = new Date().toISOString();
   const approved = old
-    ? { ...old, name: course.name, location: course.location, town: course.town ?? old.town, country: course.country ?? old.country, ...POSITION(course), tees: course.tees, version: (old.version ?? 1) + 1, updatedAt: ts }
+    ? { ...old, name: course.name, location: course.location, town: course.town ?? old.town, country: course.country ?? old.country, ...POSITION(course), ...LOGO(course), tees: course.tees, version: (old.version ?? 1) + 1, updatedAt: ts }
     : { ...course, id, status: 'approved', approvedAt: ts };
   await env.COURSE_LIBRARY.put('course:approved:' + approved.id, JSON.stringify(approved));
   await env.COURSE_LIBRARY.delete('course:pending:' + id);
@@ -547,8 +569,8 @@ async function handleAdminEdit(id, request, env) {
 
   const { course, sameCard, problems } = mergeCourse(existing, updates);
   if (problems) return apiErr('invalid_course', problems.join('. '), 422, { problems });
-  const looks = c => JSON.stringify([POSITION(c), (c.tees ?? []).map(t => t.color ?? null)]);
-  const moved = sameCard && looks(existing) !== looks(course);   // a new position or tee colour is not a corrected card
+  const looks = c => JSON.stringify([POSITION(c), LOGO(c), (c.tees ?? []).map(t => t.color ?? null)]);
+  const moved = sameCard && looks(existing) !== looks(course);   // a new position, logo or tee colour is not a corrected card
   const updated = {
     ...course,
     id,                                   // id is immutable
@@ -1306,7 +1328,7 @@ function t2players(list) {
 // ── Ryder Cup ─────────────────────────────────────────────────────
 // t.cup = { teams: { blue, red }, out: [ids withdrawn], hashes: { blue, red } }. A match is a group whose
 // players are Blue's first, then Red's. js/cup.js has the same sums for the app.
-const T2_CUP_GAMES = { singles: 1, betterball: 2, foursomes: 2, greensomes: 2, scramble: 2, shamble: 2 };
+const T2_CUP_GAMES = { singles: 1, betterball: 2, foursomes: 2, greensomes: 2, scramble: 2, shamble: 2, stableford: 1, stablefordpairs: 2 };
 const T2_TEAMS = ['blue', 'red'];
 
 function t2cup(c) {
@@ -1379,7 +1401,7 @@ function t2rounds(list) {
     out.push({
       n: i + 1, status: r.status === 'closed' ? 'closed' : 'open',
       holes: ['front9', 'back9'].includes(r.holes) ? r.holes : 18, date: /^\d{4}-\d\d-\d\d$/.test(r.date ?? '') ? r.date : null,
-      course: c && tee ? { id: t2text(c.id, 80), name: t2text(c.name, 80), ...(c.sharedId ? { sharedId: t2text(c.sharedId, 40) } : {}), ...(c.version ? { version: parseInt(c.version, 10) || 1 } : {}), ...(c.provisional ? { provisional: true } : {}),
+      course: c && tee ? { id: t2text(c.id, 80), name: t2text(c.name, 80), ...(c.sharedId ? { sharedId: t2text(c.sharedId, 40) } : {}), ...(c.version ? { version: parseInt(c.version, 10) || 1 } : {}), ...(c.provisional ? { provisional: true } : {}), ...LOGO(c),
         tee: { name: t2text(tee.name, 40), ...(teeColour(tee.color) ? { color: teeColour(tee.color) } : {}), par: nums(tee.par), si: nums(tee.si), ...(Array.isArray(tee.yards) ? { yards: nums(tee.yards) } : {}), courseRating: Number(tee.courseRating) || null, slopeRating: Number(tee.slopeRating) || null } } : null,
       groups: groups.map(g => ({ id: g.id, time: /^\d\d:\d\d$/.test(g.time ?? '') ? g.time : '', players: g.players,
         ...(['blue', 'red', 'half'].includes(g.award?.to) ? { award: { to: g.award.to, note: t2text(g.award.note, 80) } } : {}) })),
@@ -1390,6 +1412,7 @@ function t2rounds(list) {
   return out;
 }
 
+const SEE = ['org', 'captain', 'scorer'];
 function t2settings(s) {
   if (!s || typeof s !== 'object' || !/^[a-z0-9]{2,20}$/.test(s.game ?? '')) return null;
   const holes = a => (Array.isArray(a) ? [...new Set(a.map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 18))] : []);
@@ -1402,6 +1425,8 @@ function t2settings(s) {
     drives: num(s.drives, 1, 9), drives3: num(s.drives3, 1, 9),
     change: pick(s.change, ['off', 'hand', 'auto'], 'off'), ties: pick(s.ties, ['countback', 'share'], 'countback'), lock: pick(s.lock, ['closed', 'finished'], 'closed'), dual: s.dual === true,
     ld: holes(s.ld), ntp: holes(s.ntp),
+    // A Club Match or Ryder Cup: who sees scores before a round is closed (left out = everyone), and who gets the result by email
+    ...(SEE.includes(s.see) ? { see: s.see } : {}), ...(s.mailCaps === false ? { mailCaps: false } : {}), ...(s.mailAsst === true ? { mailAsst: true } : {}),
   };
 }
 
@@ -1436,13 +1461,35 @@ const t2frozen = (t, r) => r.status === 'closed' && (t.settings.lock === 'closed
 const t2freeze = (env, code, t, next) => Promise.all(next.rounds.filter(r => t2frozen(next, r) && !(t.rounds[r.n - 1] && t2frozen(t, t.rounds[r.n - 1])))
   .map(async r => t2put(env, `${code}:closed:${r.n}`, await t2cards(env, code, next, r.n))));
 
+/**
+ * Scores this person may not see yet: those of rounds that are not closed, when the organiser has kept them to
+ * organisers ('org'), captains ('captain') or scorers ('scorer') as well. A scorer is someone who has been chosen for,
+ * or is scoring, a match in an open round. Everyone sees a round once it is closed.
+ */
+async function t2hidden(env, code, t, who) {
+  const { see } = t.settings, open = t.rounds.filter(r => r.status !== 'closed');
+  if (!see || !squads(t) || t.status === 'finished' || !open.length || who?.org || (see !== 'org' && who?.team)) return false;
+  if (see !== 'scorer' || !who?.id) return true;
+  const dual = await isDual(env, t);
+  for (const r of open) {
+    if (dual && Object.values(await dualLoad(env, code, r.n)).some(d => d.rows.some(x => x.person === who.id && (x.phone || x.named)))) return false;
+    if ((await Promise.all(r.groups.map(g => t2get(env, `${code}:claim:${r.n}:${g.id}`)))).some(c => c?.id === who.id)) return false;
+  }
+  return true;
+}
+const t2hide = () => t2fail('hidden', 'The organiser shows the scores once the round is closed', 403);
+const t2blank = (t, live) => {
+  const open = new Set(t.rounds.filter(r => r.status !== 'closed').map(r => r.n)), blank = x => Object.fromEntries(Object.entries(x).map(([n, v]) => [n, open.has(Number(n)) ? {} : v]));
+  return { ...live, hidden: true, scores: blank(live.scores), t: { ...live.t, rounds: live.t.rounds.map(r => (open.has(r.n) ? { ...r, groups: r.groups.map(({ award: _a, ...g }) => g) } : r)) } };
+};
+
 // Everything a phone needs to draw the tournament, in one answer
 // who: see cupWho(). Only a Ryder Cup whose captains recruit answers different people differently.
 async function t2live(env, code, t, who = null) {
   await env.GAMES.all?.(code);
   const { organiserHash: _o, organiserId: _i, picks, people, heads: _h, ...safe } = t;
   if (safe.cup) { const { hashes: _c, ...cup } = safe.cup; safe.cup = cup; }
-  const [saved, joined] = people ? [people.map(p => ({ id: p.id, name: p.name, hcp: p.hcp, adj: p.adj, from: p.first_round, ...(p.cdh ? { cdh: p.cdh } : {}), ...(p.asst ? { asst: true } : {}), ...(p.changes ? { changes: JSON.parse(p.changes) } : {}) })), Object.fromEntries(people.filter(p => p.joined_at).map(p => [p.id, {}]))]
+  const [saved, joined] = people ? [people.map(p => ({ id: p.id, name: p.name, hcp: p.hcp, adj: p.adj, from: p.first_round, ...(p.cdh ? { cdh: p.cdh } : {}), ...(p.asst ? { asst: true } : {}), ...(p.mail ? { mail: true } : {}), ...(p.changes ? { changes: JSON.parse(p.changes) } : {}) })), Object.fromEntries(people.filter(p => p.joined_at).map(p => [p.id, {}]))]
     : await Promise.all([t2get(env, code + ':players'), t2get(env, code + ':joined')]);
   const players = saved ?? [], known = new Set(players.map(p => p.id)), scores = {}, claims = {}, seats = {}, dual = await isDual(env, t);
   const added = Object.entries(joined ?? {}).filter(([id, j]) => j.name && !known.has(id)).map(([id, j]) => ({ id, name: j.name, hcp: j.hcp, adj: j.hcp, from: j.from ?? 1, added: true }));
@@ -1463,8 +1510,8 @@ async function t2live(env, code, t, who = null) {
       if (on.length) claims[r.n][id] = { name: on.map(x => x.name).join(' and '), at: Math.max(...on.map(x => x.updated_at)) };
     });
   }));
-  const live = { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(dual ? { seats } : {}), ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now(), ...(env.live?.rev != null ? { rev: env.live.rev } : {}) };
-  return people ? { ...cupHide(live, who), view: { org: !!who?.org, team: who?.team ?? null, id: who?.id ?? null, sees: who?.sees ?? null, ...(who?.asst ? { asst: true } : {}) }, messages: await cupMessages(env, code, who), ...(t.cup.club ? { log: await clubNews(env, code, who, t) } : {}) } : live;
+  const all = { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(dual ? { seats } : {}), ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now(), ...(env.live?.rev != null ? { rev: env.live.rev } : {}) }, hidden = await t2hidden(env, code, t, who), live = hidden ? t2blank(t, all) : all;
+  return people ? { ...cupHide(live, who), view: { org: !!who?.org, team: who?.team ?? null, id: who?.id ?? null, sees: who?.sees ?? null, ...(who?.asst ? { asst: true } : {}) }, messages: await cupMessages(env, code, who), ...(t.cup.club ? { log: await clubNews(env, code, who, t), ...await clubMore(env, code), ...(hidden ? { notes: [] } : {}), ...await mailView(env, code, who) } : {}) } : live;
 }
 
 // Deleted by an organiser: nobody can open, join or score it until an organiser restores it
@@ -1532,8 +1579,11 @@ const CLUB_TABLES = [
   `CREATE TABLE IF NOT EXISTS club_people (code TEXT NOT NULL, id TEXT NOT NULL, cdh TEXT, asst INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (code, id))`,
   `CREATE TABLE IF NOT EXISTS club_log (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, team TEXT, kind TEXT NOT NULL, by_name TEXT NOT NULL, lines TEXT NOT NULL, open INTEGER NOT NULL DEFAULT 0, people TEXT NOT NULL DEFAULT '[]', at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_club_log_code ON club_log (code, id)`,
+  `CREATE TABLE IF NOT EXISTS club_guest (code TEXT NOT NULL, id TEXT NOT NULL, mail TEXT NOT NULL, PRIMARY KEY (code, id))`,
+  `CREATE INDEX IF NOT EXISTS idx_club_guest_mail ON club_guest (mail)`,
+  `CREATE TABLE IF NOT EXISTS club_mail (code TEXT NOT NULL, who TEXT NOT NULL, email TEXT, ok INTEGER NOT NULL DEFAULT 0, pin TEXT, pin_at INTEGER, tries INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, PRIMARY KEY (code, who))`,
 ];
-const CLUB_ALL = ['club_people', 'club_log'];
+const CLUB_ALL = ['club_people', 'club_log', 'club_guest', 'club_mail'];
 const CUP_MESSAGES = 60;       // from one captain in one tournament
 const CUP_TEXT = 500;
 let cupMade = false;
@@ -1550,8 +1600,10 @@ const cupRun = (env, sql, ...args) => env.DB.prepare(sql).bind(...args);
 // The tournament as the rest of this file expects it, with its teams and captains filled in
 async function cupFill(env, code, t) {
   if (!squads(t)) return t;
-  const [people, heads, more] = await Promise.all([
-    cupAll(env, 'SELECT * FROM cup_people WHERE code = ? ORDER BY added_at, rowid', code), cupAll(env, 'SELECT * FROM cup_teams WHERE code = ?', code), t.cup.club ? cupAll(env, 'SELECT * FROM club_people WHERE code = ?', code) : []]);
+  if (t.cup.club) await cupReady(env);
+  const [people, heads, more, guests] = await Promise.all([
+    cupAll(env, 'SELECT * FROM cup_people WHERE code = ? ORDER BY added_at, rowid', code), cupAll(env, 'SELECT * FROM cup_teams WHERE code = ?', code), t.cup.club ? cupAll(env, 'SELECT * FROM club_people WHERE code = ?', code) : [], t.cup.club ? cupAll(env, 'SELECT id, mail FROM club_guest WHERE code = ?', code) : []]);
+  guests.forEach(m => { const p = people.find(x => x.id === m.id); if (p) p.mail = m.mail; });
   more.forEach(m => { const p = people.find(x => x.id === m.id); if (p) Object.assign(p, { cdh: m.cdh, asst: m.asst }); });
   const teams = Object.fromEntries(T2_TEAMS.map(k => {
     const h = heads.find(x => x.team === k);
@@ -1597,7 +1649,7 @@ function cupHide(live, who) {
   if (who?.id) open.add(who.id);
   const ok = id => open.has(id), teams = Object.fromEntries(T2_TEAMS.map(k => { const x = t.cup.teams[k]; return [k, { ...x, players: x.players.filter(ok), captain: x.captain && { name: x.captain.name, id: ok(x.captain.id) ? x.captain.id : null } }]; }));
   const seats = live.seats && Object.fromEntries(Object.entries(live.seats).map(([n, r]) => [n, Object.fromEntries(Object.entries(r).map(([g, x]) => [g, Object.fromEntries(Object.entries(x).map(([s, p]) => [s, { ...p, id: ok(p.id) ? p.id : null }]))]))]));
-  return { ...live, ...(seats ? { seats } : {}), t: { ...t, cup: { ...t.cup, teams, out: t.cup.out.filter(ok) } }, players: live.players.filter(p => ok(p.id)).map(({ cdh, asst, ...p }) => { const own = who?.sees && t.cup.teams[who.sees].players.includes(p.id); return { ...p, ...(cdh && own && who.team ? { cdh } : {}), ...(asst && own ? { asst } : {}) }; }), joined: live.joined.filter(ok) };
+  return { ...live, ...(seats ? { seats } : {}), t: { ...t, cup: { ...t.cup, teams, out: t.cup.out.filter(ok) } }, players: live.players.filter(p => ok(p.id)).map(({ cdh, asst, mail, ...p }) => { const own = who?.sees && t.cup.teams[who.sees].players.includes(p.id); return { ...p, ...(cdh && own && who.team ? { cdh } : {}), ...(mail && own && who.team ? { mail } : {}), ...(asst && own ? { asst } : {}) }; }), joined: live.joined.filter(ok) };
 }
 
 // The Leaderboard account behind a request, or null. Nothing here needs one, but only an account can be sent notices.
@@ -1673,19 +1725,26 @@ async function cupChange(request, env, ctx, code, t, body, players) {
 // Someone who has played stays on the board, but is not picked again
 const cupTakeOut = (env, code, id, played, club = false) => (played ? [cupRun(env, 'UPDATE cup_people SET is_out = 1 WHERE code = ? AND id = ?', code, id)] : [
   cupRun(env, 'DELETE FROM cup_people WHERE code = ? AND id = ?', code, id), cupRun(env, `DELETE FROM cup_keys WHERE code = ? AND role = 'player' AND who = ?`, code, id),
-  cupRun(env, 'UPDATE cup_teams SET captain_person = NULL WHERE code = ? AND captain_person = ?', code, id), ...(club ? [cupRun(env, 'DELETE FROM club_people WHERE code = ? AND id = ?', code, id)] : [])]);
+  cupRun(env, 'UPDATE cup_teams SET captain_person = NULL WHERE code = ? AND captain_person = ?', code, id), ...(club ? [cupRun(env, 'DELETE FROM club_people WHERE code = ? AND id = ?', code, id), cupRun(env, 'DELETE FROM club_guest WHERE code = ? AND id = ?', code, id), cupRun(env, 'DELETE FROM club_mail WHERE code = ? AND who = ?', code, id)] : [])]);
 
 /**
  * Someone joins, from the tournament's code (team null) or a team's invite. Safe to repeat.
  * They are matched to a place already waiting for them by account, then by name. A name is only enough when nobody has
  * that place yet, or when they came by the team's own invite, so nobody gets to see the other team by typing a name.
+ * In a Club Match a captain can add someone who is not in Leaderboard yet. They are also matched by an email address
+ * they have confirmed, by their CDH number, or by tapping their name on the team's own invite (claim).
  */
-async function cupJoin(env, code, t, { id, name, hcp }, me, team) {
+async function cupJoin(env, code, t, { id, name, hcp, cdh, claim }, me, team) {
   if (t.status === 'finished') return t2fail('finished', 'This tournament has finished', 409);
   name = t2text(name || me?.display_name, 40);
   if (!T2_ID.test(id ?? '') || !name) return t2fail('invalid', 'Enter your name');
   const now = Date.now(), mine = me && t.people.find(p => p.player_id === me.id), same = t.people.find(p => t2same(p.name) === t2same(name)), locked = t2fail('locked', 'Recruiting is closed for this tournament. Ask the organiser.', 409);
   let p = mine;
+  if (!p && t.cup.club) {
+    const free = t.people.filter(q => !q.player_id && !q.joined_at && !q.is_out && (!team || !q.team || q.team === team)), mails = free.some(q => q.mail) ? await guestMails(env, me) : [], no = clubCdh(cdh);
+    p = free.find(q => q.mail && mails.includes(q.mail)) ?? free.find(q => !q.asst && ((no && q.cdh === no) || (team && q.team === team && claim && q.id === claim)));
+    if (!p && no) return t2fail('no_cdh', 'Nobody waiting to be claimed has that CDH number. Check it, or leave it out.', 404);
+  }
   if (!p && same) {
     if (same.player_id && same.player_id !== me?.id) return t2fail('name_taken', `There is already a ${name} in this tournament. If that is you, ask your captain or the organiser to take you out, then try again.`, 409);
     if (team ? same.team && same.team !== team : same.joined_at) return t2fail('name_taken', team ? `There is already a ${name} in this tournament. Ask the organiser.` : `${name} has already joined. If that is you, ask your captain for your team’s invite.`, 409);
@@ -1706,6 +1765,8 @@ async function cupJoin(env, code, t, { id, name, hcp }, me, team) {
   return { id, team };
 }
 
+// The email addresses this account has confirmed, as the HMACs they are kept as
+const guestMails = async (env, me) => (me ? (await cupAll(env, 'SELECT email_hash AS h FROM recovery_emails WHERE player_id = ? AND verified_at IS NOT NULL', me.id).catch(() => [])).map(r => r.h) : []);
 const cupInviteOf = async (env, invite) => (env.DB ? cupRun(env, 'SELECT * FROM cup_invites WHERE invite = ?', invite).first().catch(() => null) : null);
 async function cupMakeInvite(env, code, team, role) {
   const old = await cupRun(env, 'SELECT invite FROM cup_invites WHERE code = ? AND team = ? AND role = ? AND used_at IS NULL ORDER BY made_at DESC', code, team, role).first();
@@ -1728,7 +1789,7 @@ async function handleCupInvite(request, env, ctx, inv, method, what) {
   if (saved.deletedAt) return t2gone(saved);
   const t = await t2reveal(env, inv.code, saved), k = inv.team, x = t.cup.teams[k], me = await cupAccount(request, env, ctx);
   const spent = inv.role === 'captain' && !!inv.used_at && inv.used_by !== me?.id;
-  if (!what && method === 'GET') return json({ invite: { code: inv.code, role: inv.role, team: k, teamName: x.name, captain: x.captain?.name ?? '', name: t.name, organiser: t.organiser, ...(t.cup.club ? { club: true, colour: x.colour ?? null, crest: x.crest ?? null } : {}), spent, locked: inv.role === 'player' && !!t.cup.locked, finished: t.status === 'finished' } });
+  if (!what && method === 'GET') return json({ invite: { code: inv.code, role: inv.role, team: k, teamName: x.name, captain: x.captain?.name ?? '', name: t.name, organiser: t.organiser, ...(t.cup.club ? { club: true, colour: x.colour ?? null, crest: x.crest ?? null, ...(inv.role === 'player' ? { waiting: t.people.filter(p => p.team === k && !p.joined_at && !p.player_id && !p.asst && !p.is_out).map(p => ({ id: p.id, name: p.name })) } : {}) } : {}), spent, locked: inv.role === 'player' && !!t.cup.locked, finished: t.status === 'finished' } });
   if (what !== 'accept' || method !== 'POST') return err('Not found', 404);
   if (!await rateLimit(env, 'cup_accept:' + await clientKey(request), 60, 3600)) return t2fail('busy', 'Too many tries. Wait a few minutes and try again.', 429);
   const body = await t2body(request, 2000);
@@ -1766,6 +1827,9 @@ async function cupMine(request, env, ctx) {
   const me = await cupAccount(request, env, ctx);
   if (!me) return t2fail('no_account', 'No account', 401);
   try {
+    // Places a captain made for them by email address, before they had an account
+    const mails = await guestMails(env, me);
+    for (const g of mails.length ? await cupAll(env, `SELECT g.code, g.id FROM club_guest g JOIN cup_people p ON p.code = g.code AND p.id = g.id WHERE g.mail IN (${mails.map(() => '?').join(',')}) AND p.player_id IS NULL AND p.joined_at IS NULL AND p.is_out = 0 AND NOT EXISTS (SELECT 1 FROM cup_people q WHERE q.code = g.code AND q.player_id = ?) LIMIT 20`, ...mails, me.id).catch(() => []) : []) await cupRun(env, 'UPDATE cup_people SET player_id = ? WHERE code = ? AND id = ? AND player_id IS NULL', me.id, g.code, g.id).run();
     const [caps, plays] = await Promise.all([
       cupAll(env, 'SELECT code, team, named_at AS at FROM cup_teams WHERE captain_player_id = ? ORDER BY named_at DESC LIMIT 20', me.id),
       cupAll(env, 'SELECT code, team, added_at AS at FROM cup_people WHERE player_id = ? AND team IS NOT NULL ORDER BY added_at DESC LIMIT 20', me.id)]);
@@ -1864,6 +1928,7 @@ const CLUB_ART = 120 * 1024;   // as base64, about 90 KB of picture
 const clubIndex = h => (h < 0 ? `+${Math.abs(h)}` : String(h));
 const clubCdh = v => { const d = String(v ?? '').replace(/[\s-]/g, ''); return /^\d{6,12}$/.test(d) ? d : null; };
 const clubSet = (env, code, id, cdh) => cupRun(env, 'INSERT INTO club_people (code, id, cdh) VALUES (?1, ?2, ?3) ON CONFLICT (code, id) DO UPDATE SET cdh = excluded.cdh', code, id, cdh);
+const guestSet = (env, code, id, mail) => cupRun(env, 'INSERT INTO club_guest (code, id, mail) VALUES (?1, ?2, ?3) ON CONFLICT (code, id) DO UPDATE SET mail = excluded.mail', code, id, mail);
 const clubLog = (env, code, { team = null, kind, by, lines, open = false, people = [] }) => cupRun(env, 'INSERT INTO club_log (code, team, kind, by_name, lines, open, people, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', code, team, kind, by, JSON.stringify(lines.slice(0, T2_MAX_PEOPLE)), open ? 1 : 0, JSON.stringify(people), Date.now());
 // The team this player is an assistant captain of, or null
 const clubAssists = async (env, code, t, id) => (t?.cup?.club ? (await cupRun(env, 'SELECT p.team FROM club_people c JOIN cup_people p ON p.code = c.code AND p.id = c.id WHERE c.code = ? AND c.id = ? AND c.asst = 1', code, id).first())?.team ?? null : null);
@@ -1873,6 +1938,12 @@ async function clubNews(env, code, who, t) {
   // An organiser can be captain of the other club, so a swap in picks that are still secret is only named once they are out
   const secret = x => x.kind === 'swap' && !x.open && x.team !== who?.team && !t.rounds.find(r => r.n === Number(/^Round (\d+)/.exec(x.lines.slice(2))?.[1]))?.groups.length;
   return rows.reverse().map(x => ({ id: x.id, team: x.team, kind: x.kind, by: x.by_name, lines: secret(x) ? ['A swap in picks that are still secret'] : JSON.parse(x.lines), at: x.at, ...(x.open ? { open: true, ...((who?.id && JSON.parse(x.people).includes(who.id)) || (who?.team && who.team !== x.team) ? { tell: true } : {}) } : {}) }));
+}
+// The key moments captains have added, and the league this match is in
+async function clubMore(env, code) {
+  if (!await leagueReady(env)) return {};
+  const [notes, row] = await Promise.all([leagueNotes(env, code), cupRun(env, 'SELECT l.code, l.body FROM league_games g JOIN leagues l ON l.code = g.league WHERE g.code = ? AND l.deleted_at IS NULL', code).first()]);
+  return { notes, ...(row ? { league: { code: row.code, name: JSON.parse(row.body).name } } : {}) };
 }
 // A scoring phone must have the players who are in the match now: one may have been swapped since it started
 const cupLineUp = (t, g, card) => !t.cup?.club || !Array.isArray(card.players) || (card.players.length === g.players.length && card.players.every(p => g.players.includes(p?.id)));
@@ -1889,8 +1960,12 @@ async function clubActor(request, env, code, t, body) {
 }
 
 async function clubArt(env, code, slot, ver) {
-  if (![...T2_TEAMS, 'sponsor'].includes(slot) || !/^[0-9a-f]{12}$/.test(ver ?? '')) return err('Not found', 404);
-  const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(await env.GAMES.get(`t2art:${code}:${slot}:${ver}`) ?? '');
+  if (![...T2_TEAMS, 'sponsor'].includes(slot) && !/^c[a-z0-9]{1,8}$/.test(slot) || !/^[0-9a-f]{12}$/.test(ver ?? '')) return err('Not found', 404);
+  return pictureAnswer(await env.GAMES.get(`t2art:${code}:${slot}:${ver}`) ?? await leagueArt(env, code, slot, ver));
+}
+/** A picture kept as a data URL, as itself. */
+function pictureAnswer(data) {
+  const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(data || '');
   if (!m) return err('Not found', 404);
   return new Response(Uint8Array.from(atob(m[2]), c => c.charCodeAt(0)), { headers: { ...CORS, 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" } });
 }
@@ -1907,10 +1982,25 @@ const clubBegun = async (env, code, n, groups) => {
 };
 
 async function handleClub(request, env, code, t, method, what, a, b) {
-  if (!['art', 'roster', 'swap', 'assist'].includes(what) || b != null) return null;
-  const body = await t2body(request, what === 'art' ? CLUB_ART + 2000 : 60000), me = body && await clubActor(request, env, code, t, body);
+  if (!['art', 'roster', 'swap', 'assist', 'note', 'mail', 'result'].includes(what) || b != null) return null;
+  const body = await t2body(request, what === 'art' ? CLUB_ART + 2000 : what === 'result' ? MAIL_FILE * 2 + 4000 : 60000), me = body && await clubActor(request, env, code, t, body);
   if (!body) return t2fail('invalid', what === 'art' ? 'That picture is too big' : 'That could not be read');
   if (!me) return t2fail('not_captain', 'Only the organiser or this team’s captain can do that', 401);
+  // A key moment, from a captain or the organiser. It can still be added once the match is over.
+  if (what === 'note') {
+    if (!await leagueReady(env)) return t2fail('not_configured', 'Key moments are not ready on the server yet', 503);
+    if (a && method === 'DELETE') await cupRun(env, 'DELETE FROM club_notes WHERE code = ?1 AND id = ?2 AND (?3 OR team = ?4)', code, Number(a) || 0, me.org ? 1 : 0, me.team ?? '').run();
+    else if (!a && method === 'POST') {
+      const text = t2text(body.text, 80), player = t.people.find(p => p.id === body.player && p.team === me.team);
+      if (!me.team) return t2fail('invalid', 'Which team?');
+      if (!text) return t2fail('invalid', 'Say what happened');
+      if ((await cupRun(env, 'SELECT COUNT(*) AS n FROM club_notes WHERE code = ? AND team = ?', code, me.team).first()).n >= LEAGUE_NOTES) return t2fail('too_many', `A club can add ${LEAGUE_NOTES} key moments to a match`, 409);
+      await cupRun(env, 'INSERT INTO club_notes (code, team, body, player, by_name, at) VALUES (?, ?, ?, ?, ?, ?)', code, me.team, text, player?.name ?? null, me.name, Date.now()).run();
+    } else return err('Not found', 404);
+    return json({ live: await t2live(env, code, t, await cupWho(request, env, code, t)) });
+  }
+  if (what === 'mail' && a == null) return mailAddress(request, env, code, t, method, body, me);
+  if (what === 'result' && a == null && method === 'POST') return mailResult(env, code, t, body, me);
   if (t.status === 'finished') return t2fail('finished', 'This match has finished', 409);
   const live = async (next = t2bare(t), more = {}) => json({ ...more, live: await t2live(env, code, await t2reveal(env, code, next), await cupWho(request, env, code, t)) });
   const save = async next => { const x = { ...t2bare(t), ...next, updatedAt: Date.now() }; await t2put(env, code, x); return x; };
@@ -1935,7 +2025,7 @@ async function handleClub(request, env, code, t, method, what, a, b) {
     const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, T2_MAX_PEOPLE), todo = [], lines = [], refused = [], done = new Set(), put = [];
     let count = t.people.length, moved = false;
     for (const x of rows) {
-      const name = t2text(x?.name, 40), cdh = clubCdh(x?.cdh), ok = x?.hcp != null && x.hcp !== '' && Number.isFinite(Number(x.hcp)), hcp = t2hcp(x?.hcp);
+      const name = t2text(x?.name, 40), cdh = clubCdh(x?.cdh), mail = env.EMAIL_HASH_KEY && cleanEmail(x?.email), ok = x?.hcp != null && x.hcp !== '' && Number.isFinite(Number(x.hcp)), hcp = t2hcp(x?.hcp);
       const p = (own.has(x?.id) && byId.get(x.id)) || (cdh && t.people.find(q => q.cdh === cdh)) || t.people.find(q => t2same(q.name) === t2same(name));
       if (!p && (!name || !ok || put.some(q => t2same(q.name) === t2same(name) || (cdh && q.cdh === cdh)))) continue;
       if (p && p.team && p.team !== team) { refused.push(p.name); continue; }
@@ -1943,13 +2033,14 @@ async function handleClub(request, env, code, t, method, what, a, b) {
         if (done.has(p.id)) continue;
         done.add(p.id);
         if (!p.team) todo.push(cupRun(env, 'UPDATE cup_people SET team = ? WHERE code = ? AND id = ?', team, code, p.id));
+        if (mail && !p.player_id) { const h = await emailHash(env, mail); if (h !== p.mail) { todo.push(guestSet(env, code, p.id, h)); lines.push(`${p.name}: email ${p.mail ? 'changed' : 'added'}`); } }
         if (ok && (p.hcp !== hcp || p.adj !== hcp)) { moved = true; todo.push(cupRun(env, 'UPDATE cup_people SET hcp = ?, adj = ? WHERE code = ? AND id = ?', hcp, hcp, code, p.id)); lines.push(`${p.name}: ${clubIndex(p.adj)} to ${clubIndex(hcp)}`); }
         if (cdh && cdh !== p.cdh) { if (t.people.some(q => q.id !== p.id && q.cdh === cdh)) { refused.push(p.name); continue; } todo.push(clubSet(env, code, p.id, cdh)); lines.push(`${p.name}: CDH number ${p.cdh ? 'changed' : 'added'}`); }
         continue;
       }
       if ((t.cup.locked && !me.org) || !T2_ID.test(x?.id ?? '') || byId.has(x.id)) { refused.push(name); continue; }
       if (count++ >= T2_MAX_PEOPLE) return t2fail('full', `A match can have ${T2_MAX_PEOPLE} players at most`, 409);
-      put.push({ name, cdh }); todo.push(cupInsert(env, code, { id: x.id, team, name, hcp, from: now?.n ?? 1 })); if (cdh) todo.push(clubSet(env, code, x.id, cdh));
+      put.push({ name, cdh }); todo.push(cupInsert(env, code, { id: x.id, team, name, hcp, from: now?.n ?? 1 })); if (cdh) todo.push(clubSet(env, code, x.id, cdh)); if (mail) todo.push(guestSet(env, code, x.id, await emailHash(env, mail)));
       lines.push(`${name} in, ${clubIndex(hcp)}`);
     }
     if (moved && now && await clubBegun(env, code, now.n, now.groups)) return t2fail('started', `Round ${now.n} is being played, so handicaps can’t change until it is closed`, 409);
@@ -1997,13 +2088,233 @@ async function handleClub(request, env, code, t, method, what, a, b) {
   return live(next);
 }
 
+// ── The result by email ───────────────────────────────────────────
+// club_mail holds where to send it: who = 'org', a team's captain by its colour, or an assistant captain by their id.
+// Each person enters their own address and proves it with a code, so nobody can have files sent to a stranger. It is
+// kept as it is typed, because it has to be written to, shown only as a hint, and deleted with the match or after 180 days.
+// The phone makes the two files (js/club-file.js), because all the sums are in the app. who = '~sent' says they have gone.
+const MAIL_FILE = 2000000;   // each, as base64
+const MAIL_PIN = 30 * 60 * 1000, MAIL_DAY = 60, MAIL_KEEP = 180 * 864e5;
+const mailHmac = async (env, text) => { const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.EMAIL_HASH_KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text))), x => x.toString(16).padStart(2, '0')).join(''); };
+const mailSlot = me => (me.org ? 'org' : me.asst ? me.id : me.team);
+const mailRows = (env, code) => cupAll(env, 'SELECT * FROM club_mail WHERE code = ?', code).catch(() => []);
+// An organiser sees who has given an address, and everyone else only their own
+async function mailView(env, code, who) {
+  if (!who?.org && !who?.team) return {};
+  const rows = await mailRows(env, code), x = r => ({ who: r.who, hint: emailHint(r.email), ok: !!r.ok }), slot = who.asst ? who.id : who.team;
+  return { mail: { on: emailConfigured(env), sent: rows.find(r => r.who === '~sent')?.at ?? null, list: rows.filter(r => r.email && (who.org || r.who === slot)).map(x) } };
+}
+async function mailAddress(request, env, code, t, method, body, me) {
+  const who = mailSlot(me), done = async (more = {}) => json({ ...more, live: await t2live(env, code, t, await cupWho(request, env, code, t)) });
+  if (!who) return t2fail('invalid', 'Which team?');
+  if (method === 'DELETE') { await cupRun(env, 'DELETE FROM club_mail WHERE code = ? AND who = ?', code, who).run(); return done(); }
+  if (method !== 'POST') return err('Not found', 404);
+  if (!emailConfigured(env)) return t2fail('not_configured', 'Email is not set up on the server. You can still download the result.', 503);
+  const row = await cupRun(env, 'SELECT * FROM club_mail WHERE code = ? AND who = ?', code, who).first();
+  if (body.pin != null) {
+    const pin = normaliseCode(body.pin, 6);
+    if (!row?.pin || Date.now() - row.pin_at > MAIL_PIN) return t2fail('pin_old', 'That code has run out. Send a new one.', 410);
+    if (row.tries >= 6) return t2fail('busy', 'Too many tries. Send a new code.', 429);
+    await cupRun(env, 'UPDATE club_mail SET tries = tries + 1 WHERE code = ? AND who = ?', code, who).run();
+    if (!pin || await sha256Hex(`${code}:${who}:${pin}`) !== row.pin) return t2fail('pin_bad', 'That code is not right. Check the email and try again.', 400);
+    await cupRun(env, 'UPDATE club_mail SET ok = 1, pin = NULL, at = ? WHERE code = ? AND who = ?', Date.now(), code, who).run();
+    return done({ proof: await mailHmac(env, `lb-proof:${row.email}`) });   // so that this phone need not ask again for the next match
+  }
+  const email = cleanEmail(body.email);
+  if (!email) return t2fail('invalid', 'Enter an email address');
+  const known = typeof body.proof === 'string' && sameText(body.proof, await mailHmac(env, `lb-proof:${email}`));
+  const pin = known ? null : randomCode(6);
+  if (!known && (!await rateLimit(env, `club_mail:${await clientKey(request)}`, 10, 3600) || !await rateLimit(env, `club_mail_to:${await emailHash(env, email)}`, 5, 86400) || !await rateLimit(env, 'club_mail_day', MAIL_DAY, 86400))) return t2fail('busy', 'Too many codes have been sent. Try again later.', 429);
+  await cupRun(env, 'INSERT INTO club_mail (code, who, email, ok, pin, pin_at, tries, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?6) ON CONFLICT (code, who) DO UPDATE SET email = excluded.email, ok = excluded.ok, pin = excluded.pin, pin_at = excluded.pin_at, tries = 0, at = excluded.at', code, who, email, known ? 1 : 0, pin && await sha256Hex(`${code}:${who}:${pin}`), Date.now()).run();
+  if (known) return done({ ok: true });
+  const sent = await sendEmail(env, { to: email, subject: `${groupCode(pin, 3)} is your Leaderboard code`, text: `Your code is ${groupCode(pin, 3)}\n\nEnter it in Leaderboard to get the result of a Club Match by email. It works for 30 minutes.\n\nIf you did not ask for this, ignore it and nothing will be sent to you.\n\nLeaderboard` });
+  return sent.ok ? done({ asked: true }) : t2fail('email_failed', 'The code could not be emailed. Check the address, or try again in a few minutes.', 503);
+}
+// { pdf, xlsx, auto }. An organiser sends it to everyone it is for, a captain only to themselves.
+async function mailResult(env, code, t, body, me) {
+  if (!emailConfigured(env)) return t2fail('not_configured', 'Email is not set up on the server. You can still download the result.', 503);
+  if (t.status !== 'finished' && !t.rounds.some(r => r.status === 'closed')) return t2fail('not_over', 'The result can be sent once a round is closed', 409);
+  const is = (v, start) => typeof v === 'string' && v.length <= MAIL_FILE && v.startsWith(start) && /^[A-Za-z0-9+/]+={0,2}$/.test(v);
+  if (!is(body.pdf, 'JVBERi0') || !is(body.xlsx, 'UEsDB')) return t2fail('invalid', 'Those files could not be read');
+  const rows = await mailRows(env, code), helpers = new Set(t.settings.mailAsst ? t.people.filter(p => p.asst).map(p => p.id) : []);
+  const to = [...new Set(rows.filter(r => r.ok && r.email && (!me.org ? r.who === mailSlot(me) : r.who === 'org' || (T2_TEAMS.includes(r.who) ? t.settings.mailCaps !== false : helpers.has(r.who)))).map(r => r.email))];
+  if (body.auto && (!me.org || rows.some(r => r.who === '~sent'))) return json({ sent: 0, already: true });
+  if (!to.length) return json({ sent: 0 });
+  if (!await rateLimit(env, `club_result:${code}`, 10, 86400)) return t2fail('busy', 'This result has been sent many times today. Try again tomorrow.', 429);
+  const name = t.name.replace(/[^\p{L}\p{N} '&()-]/gu, ' ').replace(/\s+/g, ' ').trim() || 'Club Match', teams = T2_TEAMS.map(k => t.cup.teams[k].name);
+  let sent = 0;
+  for (const email of to) {
+    if (!await rateLimit(env, 'club_result_day', MAIL_DAY, 86400)) break;
+    const got = await sendEmail(env, { to: email, subject: `Result: ${t.name}`, text: `${teams[0]} v ${teams[1]}\n\nThe result is attached as a PDF and as a spreadsheet: every match, the points, each hole and the handicaps used.\n\nSee it in Leaderboard: ${APP_ORIGIN}/t/${code}\n\nYou asked for this on your captain’s or organiser’s page in the app, where you can also stop it.\n\nLeaderboard`,
+      attachments: [{ filename: `${name}.pdf`, content: body.pdf }, { filename: `${name}.xlsx`, content: body.xlsx }] });
+    if (got.ok) sent++;
+  }
+  if (sent && me.org) await cupRun(env, `INSERT INTO club_mail (code, who, at) VALUES (?1, '~sent', ?2) ON CONFLICT (code, who) DO UPDATE SET at = excluded.at`, code, Date.now()).run();
+  return sent ? json({ sent, missed: to.length - sent }) : t2fail('email_failed', 'The email could not be sent. Try again in a few minutes, or download the files.', 503);
+}
+
+// ── Leagues ───────────────────────────────────────────────────────
+// A season of Club Matches between several clubs. All in D1, so it has no second copy in KV:
+//   leagues        one row each: body = { name, clubs, fixtures, points, games, min, sponsor, status }, rev goes up by one with each save
+//   league_games   which Club Match belongs to which fixture, so a match can say what league it is in
+//   league_kept    a finished match as it was last seen, so the table still adds up once the match itself has expired
+//   league_art     the clubs' crests and the sponsor's logo
+//   club_notes     key moments a captain has added to a Club Match. Used whether or not it is in a league
+// The table and the stats are added up in the app (js/league.js). This only says which matches have changed since, and
+// hands them over as anyone may see them: never picks that are still secret, messages or CDH numbers.
+const LEAGUE_TABLES = [
+  `CREATE TABLE IF NOT EXISTS leagues (code TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, body TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1, made_at INTEGER NOT NULL, at INTEGER NOT NULL, deleted_at INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS league_games (league TEXT NOT NULL, fixture TEXT NOT NULL, code TEXT NOT NULL, PRIMARY KEY (league, fixture))`,
+  `CREATE INDEX IF NOT EXISTS idx_league_games_code ON league_games (code)`,
+  `CREATE TABLE IF NOT EXISTS league_kept (code TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS league_art (code TEXT NOT NULL, slot TEXT NOT NULL, ver TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (code, slot))`,
+  `CREATE TABLE IF NOT EXISTS club_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, team TEXT NOT NULL, body TEXT NOT NULL, player TEXT, by_name TEXT NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_club_notes_code ON club_notes (code, id)`,
+];
+const LEAGUE_CLUBS = 16, LEAGUE_FIXTURES = 240, LEAGUE_NOTES = 20, LEAGUE_KEEP = 800 * 864e5;
+let leagueMade = false;
+async function leagueReady(env) {
+  if (!env.DB) return false;
+  if (!leagueMade) try { await env.DB.batch(LEAGUE_TABLES.map(s => env.DB.prepare(s))); leagueMade = true; } catch (e) { console.error('league tables', e); }
+  return leagueMade;
+}
+const leagueOf = async (env, code) => (env.DB ? cupRun(env, 'SELECT * FROM leagues WHERE code = ?', code).first().catch(() => null) : null);
+
+// What a phone sent, with only what belongs in it, or a sentence that says what is wrong
+function leagueBody(b) {
+  const num = (v, max) => Math.min(max, Math.max(0, Math.round((Number(v) || 0) * 2) / 2)), name = t2text(b.name, 60), clubs = [], fixtures = [], ids = new Set(), names = new Set();
+  if (!name) return 'Give the league a name';
+  for (const c of (Array.isArray(b.clubs) ? b.clubs : []).slice(0, LEAGUE_CLUBS + 1)) {
+    const n = t2text(c?.name, 24), id = String(c?.id ?? '');
+    if (!n || !/^c[a-z0-9]{1,8}$/.test(id) || ids.has(id) || names.has(t2same(n))) return 'Every club needs its own name';
+    ids.add(id); names.add(t2same(n));
+    clubs.push({ id, name: n, short: t2text(c.short, 4).toUpperCase() || n.slice(0, 3).toUpperCase(), colour: /^#[0-9a-f]{6}$/i.test(c.colour ?? '') ? c.colour.toLowerCase() : '#1b4fa3' });
+  }
+  if (clubs.length < 2 || clubs.length > LEAGUE_CLUBS) return `A league has 2 to ${LEAGUE_CLUBS} clubs`;
+  const games = v => { const g = (Array.isArray(v) ? v : []).filter(x => T2_CUP_GAMES[x]).slice(0, 4); return g.length ? g : ['betterball']; }, used = new Set(), codes = new Set();
+  for (const f of (Array.isArray(b.fixtures) ? b.fixtures : []).slice(0, LEAGUE_FIXTURES + 1)) {
+    const id = String(f?.id ?? ''), code = /^[A-Z0-9]{6}$/.test(f?.code ?? '') ? f.code : null, r = f?.result;
+    if (!/^f[a-z0-9]{1,8}$/.test(id) || used.has(id) || !ids.has(f.home) || !ids.has(f.away) || f.home === f.away) return 'A fixture is between two different clubs in the league';
+    if (code && codes.has(code)) return 'That Club Match is already another fixture';
+    used.add(id); if (code) codes.add(code);
+    fixtures.push({ id, home: f.home, away: f.away, date: /^\d{4}-\d\d-\d\d$/.test(f.date ?? '') ? f.date : null, course: f.course?.name ? { id: t2text(f.course.id, 60), name: t2text(f.course.name, 80) } : null, games: games(f.games), code, result: r && !code ? { home: num(r.home, 99), away: num(r.away, 99) } : null });
+  }
+  if (fixtures.length > LEAGUE_FIXTURES) return `A league has up to ${LEAGUE_FIXTURES} fixtures`;
+  const p = b.points ?? {};
+  return { name, clubs, fixtures, points: { win: num(p.win ?? 2, 20), draw: num(p.draw ?? 1, 20), loss: num(p.loss, 20), match: !!p.match }, games: games(b.games), min: Math.min(T2_MAX_PEOPLE / 2, Math.max(1, Math.round(Number(b.min)) || 12)), sponsor: { name: t2text(b.sponsor?.name, 40) }, status: b.status === 'finished' ? 'finished' : 'open' };
+}
+
+// The league, and for each match in it the number of its last change. A phone fetches the ones whose number is new to it.
+async function leagueLive(env, row) {
+  const body = JSON.parse(row.body), codes = [...new Set(body.fixtures.map(f => f.code).filter(Boolean))], [art, ...parts] = await Promise.all([
+    cupAll(env, 'SELECT slot, ver FROM league_art WHERE code = ?', row.code),
+    ...Array.from({ length: Math.ceil(codes.length / 80) }, (_, i) => codes.slice(i * 80, (i + 1) * 80)).map(some => cupAll(env, `SELECT code, MAX(id) AS id FROM t2_changes WHERE code IN (${some.map(() => '?').join(',')}) GROUP BY code`, ...some))]);
+  const ver = Object.fromEntries(art.map(a => [a.slot, a.ver])), mark = Object.fromEntries(parts.flat().map(r => [r.code, r.id]));
+  body.clubs.forEach(c => { if (ver[c.id]) c.crest = ver[c.id]; });
+  if (ver.sponsor) body.sponsor.art = ver.sponsor;
+  return { league: { ...body, code: row.code, rev: row.rev, createdAt: row.made_at, updatedAt: row.at }, marks: Object.fromEntries(body.fixtures.filter(f => f.code).map(f => [f.id, mark[f.code] ?? 0])) };
+}
+
+const leagueNotes = async (env, code) => (await leagueReady(env) ? cupAll(env, 'SELECT id, team, body AS text, player, by_name AS by, at FROM club_notes WHERE code = ? ORDER BY id', code) : []);
+// Adds every hole's own scores to the cards in an answer. Only to the ones that are there, so nothing kept back is added.
+async function clubHoles(env, code, t, live) {
+  const cards = Object.fromEntries(await Promise.all(t.rounds.map(async r => [r.n, await t2cards(env, code, t, r.n, true)])));
+  Object.entries(live.scores).forEach(([n, groups]) => Object.entries(groups).forEach(([g, c]) => { const s = cards[n]?.[g]?.state; if (s) c.state = { start: s.start, log: s.log.map(e => ({ g: e.g, ...(e.p ? { p: e.p } : {}), ...(e.pp ? { pp: e.pp } : {}) })) }; }));
+  return live.scores;
+}
+// A Club Match as anyone may see it, with the holes of every card, which is where the moments come from
+async function leagueMatch(env, code) {
+  const mark = await env.GAMES.all?.(code) ?? 0, saved = await t2get(env, code);
+  if (saved && !saved.deletedAt && saved.cup?.club) {
+    const t = await t2reveal(env, code, saved), live = await t2live(env, code, t, null), in_ = new Set(t.rounds.flatMap(r => r.groups.flatMap(g => g.players)));
+    await clubHoles(env, code, t, live);
+    const { name, status, starts, settings, rounds, cup } = live.t, out = { live: { t: { name, status, starts, settings, rounds, cup: { club: true, min: cup.min, out: [], teams: Object.fromEntries(T2_TEAMS.map(k => [k, { name: cup.teams[k].name, players: cup.teams[k].players.filter(id => in_.has(id)) }])) } }, players: live.players.filter(p => in_.has(p.id)).map(({ id, name, hcp, adj }) => ({ id, name, hcp, adj })), scores: live.scores }, notes: await leagueNotes(env, code) };
+    if (status === 'finished') await cupRun(env, 'INSERT INTO league_kept (code, body, at) VALUES (?1, ?2, ?3) ON CONFLICT (code) DO UPDATE SET body = excluded.body, at = excluded.at', code, JSON.stringify(out), Date.now()).run().catch(e => console.error('league kept', e && e.message));
+    return { mark, ...out };
+  }
+  const kept = await cupRun(env, 'SELECT body FROM league_kept WHERE code = ?', code).first();
+  return kept ? { mark, ...JSON.parse(kept.body), kept: true } : { mark, gone: true };
+}
+
+async function leagueArt(env, code, slot, ver) {
+  const row = await leagueReady(env) ? await cupRun(env, 'SELECT ver, data FROM league_art WHERE code = ? AND slot = ?', code, slot).first() : null;
+  return row?.ver === ver ? row.data : null;
+}
+async function leagueTidy(env) {
+  if (!await leagueReady(env)) return;
+  const due = await cupAll(env, 'SELECT code FROM leagues WHERE deleted_at < ?1 OR at < ?2 LIMIT 3', Date.now() - T2_DELETED * 1000, Date.now() - LEAGUE_KEEP);
+  for (const { code } of due) await env.DB.batch(['DELETE FROM league_kept WHERE code IN (SELECT code FROM league_games WHERE league = ?1) AND code NOT IN (SELECT code FROM league_games WHERE league <> ?1)', 'DELETE FROM league_games WHERE league = ?1', 'DELETE FROM league_art WHERE code = ?1', 'DELETE FROM leagues WHERE code = ?1'].map(s => cupRun(env, s, code)));
+}
+
+async function leagueMake(request, env, ctx) {
+  if (!await leagueReady(env) || !await cupReady(env) || !await liveReady(env)) return t2fail('not_configured', 'Leagues are not ready on the server yet', 503);
+  const body = await t2body(request, T2_MAX_BODY), lg = body && leagueBody(body);
+  if (!lg || typeof lg === 'string') return t2fail('invalid', lg || 'Some details are missing');
+  if (!/^[0-9a-f]{64}$/.test(body.organiserHash ?? '')) return t2fail('invalid', 'organiserHash required');
+  const bad = await leagueLinks(env, lg, []); if (bad) return bad;
+  const code = await t2newCode(env);
+  if (!code) return t2fail('busy', 'Could not make a code. Try again.', 503);
+  ctx?.waitUntil?.(leagueTidy(env).catch(e => console.error('league tidy', e)));
+  await env.DB.batch([cupRun(env, 'INSERT INTO leagues (code, secret_hash, body, made_at, at) VALUES (?1, ?2, ?3, ?4, ?4)', code, body.organiserHash, JSON.stringify(lg), Date.now()), ...leagueGames(env, code, lg)]);
+  return json({ code }, 201);
+}
+const leagueGames = (env, code, lg) => [cupRun(env, 'DELETE FROM league_games WHERE league = ?', code), ...lg.fixtures.filter(f => f.code).map(f => cupRun(env, 'INSERT INTO league_games (league, fixture, code) VALUES (?, ?, ?)', code, f.id, f.code))];
+// A match that is new to the league has to be a Club Match that is there
+async function leagueLinks(env, lg, had) {
+  for (const code of lg.fixtures.map(f => f.code).filter(c => c && !had.includes(c)).slice(0, 20)) {
+    const t = await t2get(env, code);
+    if (!t || t.deletedAt) return t2fail('no_match', `There is no Club Match with the code ${code}`, 404);
+    if (!t.cup?.club) return t2fail('no_match', `${code} is not a Club Match`, 400);
+  }
+  return null;
+}
+
+async function handleLeague(request, env, ctx, row, method, what, a) {
+  const { code } = row, org = await isOrganiser(request, { organiserHash: row.secret_hash }), no = () => t2fail('not_organiser', 'Only an organiser of this league can change it', 401);
+  await leagueReady(env);
+  if (what === 'restore' && a == null && method === 'POST') {
+    if (!org) return no();
+    await cupRun(env, 'UPDATE leagues SET deleted_at = NULL, at = ? WHERE code = ?', Date.now(), code).run();
+    return json(await leagueLive(env, row));
+  }
+  if (row.deleted_at) return t2fail('deleted', 'The organiser has deleted this league', 410, { at: row.deleted_at });
+  if (!what && method === 'GET') return json(await leagueLive(env, row));
+  if (what === 'organiser' && method === 'GET') return org ? json({ ok: true, league: true }) : t2fail('not_organiser', 'This link is not for an organiser of this league', 401);
+  // One fixture's Club Match, for the table and the stats
+  if (what === 'match' && a && method === 'GET') { const f = JSON.parse(row.body).fixtures.find(x => x.id === a); return f?.code ? json(await leagueMatch(env, f.code)) : t2fail('no_match', 'That fixture has no match yet', 404); }
+  if (!org) return method === 'GET' ? err('Not found', 404) : no();
+  if (!what && method === 'DELETE') { const at = Date.now(); await cupRun(env, 'UPDATE leagues SET deleted_at = ? WHERE code = ?', at, code).run(); return json({ ok: true, deletedAt: at }); }
+  if (!what && method === 'PUT') {
+    const body = await t2body(request, T2_MAX_BODY), lg = body && leagueBody(body);
+    if (!lg || typeof lg === 'string') return t2fail('invalid', lg || 'Those changes are not valid');
+    const bad = await leagueLinks(env, lg, JSON.parse(row.body).fixtures.map(f => f.code)); if (bad) return bad;
+    // Two organisers: whoever saves from an older copy is told, and starts again from the newer one
+    const got = await cupRun(env, 'UPDATE leagues SET body = ?, rev = rev + 1, at = ? WHERE code = ? AND rev = ?', JSON.stringify(lg), Date.now(), code, Number(body.rev) || 0).run();
+    const now = await leagueOf(env, code);
+    if (!got.meta.changes) return t2fail('changed', 'Another organiser has just changed this league. Check it and try again.', 409, await leagueLive(env, now));
+    await env.DB.batch(leagueGames(env, code, lg));
+    return json(await leagueLive(env, now));
+  }
+  if (what === 'art' && a && method === 'PUT') {
+    if (a !== 'sponsor' && !JSON.parse(row.body).clubs.some(c => c.id === a)) return err('Not found', 404);
+    const body = await t2body(request, CLUB_ART + 2000);
+    if (!body) return t2fail('invalid', 'That picture is too big');
+    if (body.data != null && !clubPicture(body.data)) return t2fail('invalid', 'Use a PNG, JPG or WebP picture');
+    if (body.data) await cupRun(env, 'INSERT INTO league_art (code, slot, ver, data) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (code, slot) DO UPDATE SET ver = excluded.ver, data = excluded.data', code, a, (await sha256Hex(body.data)).slice(0, 12), body.data).run();
+    else await cupRun(env, 'DELETE FROM league_art WHERE code = ? AND slot = ?', code, a).run();
+    return json(await leagueLive(env, row));
+  }
+  return err('Not found', 404);
+}
+
 // Each on its own: the tables for one of the two may never have been made
-const cupWipe = async (env, codes) => { if (env.DB && codes.length) await Promise.all(codes.map(c => liveWipe(env, c))); if (env.DB && codes.length) await Promise.all([CUP_ALL, CLUB_ALL, ['dual_cards', 'dual_fixes']].map(all => env.DB.batch(codes.flatMap(c => all.map(x => cupRun(env, `DELETE FROM ${x} WHERE code = ?`, c)))).catch(() => {}))); };
+const cupWipe = async (env, codes) => { if (env.DB && codes.length) await Promise.all(codes.map(c => liveWipe(env, c))); if (env.DB && codes.length) await Promise.all([CUP_ALL, CLUB_ALL, ['club_notes'], ['dual_cards', 'dual_fixes']].map(all => env.DB.batch(codes.flatMap(c => all.map(x => cupRun(env, `DELETE FROM ${x} WHERE code = ?`, c)))).catch(() => {}))); };
 // Tournaments that have run out of time in KV
 async function cupTidy(env) {
   const old = Date.now() - (T2_TTL + 7 * 86400) * 1000;
   if (env.DB) for (const [table, at] of [['cup_teams', 'touched_at'], ['dual_cards', 'updated_at']]) await cupWipe(env, (await cupAll(env, `SELECT code FROM ${table} GROUP BY code HAVING MAX(${at}) < ? LIMIT 5`, old).catch(() => [])).map(r => r.code));
   if (env.DB) await cupRun(env, 'DELETE FROM t2_now WHERE at < ?', old).run().catch(() => {});
+  if (env.DB) await cupRun(env, 'DELETE FROM club_mail WHERE at < ?', Date.now() - MAIL_KEEP).run().catch(() => {});
 }
 
 // ── Dual-scorer check ─────────────────────────────────────────────
@@ -2040,7 +2351,7 @@ function dualSideOf(t, g, id) {
 }
 // Singles go off two matches at a time, matches 1 and 2, then 3 and 4, and the four score as one group: one scorer a side
 // for both matches. The other match in the tee group, or null
-const dualMate = (t, r, g) => (t.cup && r.game === 'singles' ? r.groups[r.groups.findIndex(x => x.id === g.id) ^ 1] ?? null : null);
+const dualMate = (t, r, g) => (t.cup && T2_CUP_GAMES[r.game] === 1 ? r.groups[r.groups.findIndex(x => x.id === g.id) ^ 1] ?? null : null);
 function dualSideIn(t, r, g, id) {
   const mate = dualMate(t, r, g);
   return dualSideOf(t, g, id) ?? (mate ? dualSideOf(t, mate, id) : null);
@@ -2228,17 +2539,24 @@ const dualLeft = (env, code, n, gid, phone, wipe) => env.DB.batch([
 async function handleDual(request, env, code, t, r, g, method, what) {
   const n = r.n, shut = t.status === 'finished' ? 'This tournament has finished, so its scores can’t change' : t2frozen(t, r) ? `Round ${n} is closed, so its scores can’t change` : null;
   const load = async () => (await dualLoad(env, code, n, g.id))[g.id], live = async () => json(await t2live(env, code, t, squads(t) ? await cupWho(request, env, code, t) : null));
+  const closed = async () => !!t.settings.see && t2hidden(env, code, t, await cupWho(request, env, code, t));
+  if (what === 'card' && method === 'GET' && await closed()) return t2hide();
   if (what === 'card' && method === 'GET') { const card = dualCard(await load(), r, t); return card ? json(card) : t2fail('no_card', 'No scores yet', 404); }
   const body = await t2body(request, T2_MAX_CARD);
   if (!body) return t2fail('invalid', 'That could not be read');
 
   // A phone asking how things stand with the other scorer
-  if (what === 'check' && method === 'POST') return json(dualView(await load(), r, await sha256Hex(t2text(body.scorer, 80))));
+  if (what === 'check' && method === 'POST') {
+    const v = dualView(await load(), r, await sha256Hex(t2text(body.scorer, 80)));
+    return json(!v.side && await closed() ? { side: null, seats: v.seats, st: '', start: null, players: null, fix: {} } : v);
+  }
   if (what === 'claim' && method === 'POST') {
     if (!body.scorer) return t2fail('invalid', 'scorer required');
     if (shut) return t2fail('closed', shut, 409);
     const got = await dualClaim(request, env, code, t, r, g, body, await load());
-    return got instanceof Response ? got : json({ ok: true, dual: dualView(await load(), r, got.phone) });
+    if (got instanceof Response) return got;
+    const d = await load();
+    return json({ ok: true, dual: dualView(d, r, got.phone), ...(t.settings.see ? { card: dualCard(d, r, t) } : {}) });
   }
   // The round was cancelled on this phone. Only its own side goes.
   if (what === 'claim' && method === 'DELETE') {
@@ -2389,7 +2707,7 @@ async function liveNews(env, code, rev) {
   const to = rows[rows.length - 1].id, what = [...new Set(rows.map(r => r.what))], all = { rev: to, all: 1 };
   if (what.includes('*') || what.length > LIVE_CARDS) return all;
   const on = await t2env(env), t = await t2get(on, code), dual = t && await isDual(env, t), cards = {};
-  if (!t || t.deletedAt) return all;
+  if (!t || t.deletedAt || t.settings.see) return all;   // who may see what is settled when they fetch it
   for (const w of what) {
     const [n, id] = w.split(':'), r = t.rounds.find(x => x.n === Number(n));
     if (!r || t2frozen(t, r)) return all;
@@ -2425,7 +2743,7 @@ async function handleLive(request, env, ctx, code) {
 }
 
 // Every tournament request comes through here, so that nothing can change without the phones watching being told
-const LIVE_QUIET = ['check', 'captain', 'invite'];   // sent as a POST, but nobody else sees a difference
+const LIVE_QUIET = ['check', 'captain', 'invite', 'mail', 'result'];   // sent as a POST, but nobody else sees a difference
 async function handleT2(request, env, ctx, method, path) {
   if (!env.GAMES) return t2fail('not_configured', 'Tournaments are not set up on the server', 503);
   const [, , raw, what, a, b] = path.split('/');
@@ -2438,13 +2756,23 @@ async function handleT2(request, env, ctx, method, path) {
   return res;
 }
 
+// Six characters nothing else uses: tournaments, leagues, invites and shared rounds are all opened by one
+async function t2newCode(env) {
+  for (let i = 0; i < 6; i++) {
+    const c = makeCode(6), used = await Promise.all(['t2:', 'tourn:', 'game:'].map(k => env.GAMES.get(k + c)));
+    if (!used.some(Boolean) && !(await kvKeys(env, `t2del:${c}:`, 1)).length && !await cupInviteOf(env, c) && !await leagueOf(env, c)) return c;
+  }
+  return null;
+}
+
 async function routeT2(request, env, ctx, method, path) {
   const [, , rawCode, what, a, b, extra] = path.split('/');
   if (extra != null) return err('Not found', 404);
 
   // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once. fast: and saving a score does not wait for KV
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1 } : {}) } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
+  if (rawCode === 'league' && !what && method === 'POST') return leagueMake(request, env, ctx);
 
   if (!rawCode) {
     if (method !== 'POST') return err('Not found', 404);
@@ -2455,12 +2783,7 @@ async function routeT2(request, env, ctx, method, path) {
     if (!/^[0-9a-f]{64}$/.test(body.organiserHash ?? '')) return t2fail('invalid', 'organiserHash required');
     if (squads(f) && !await cupReady(env)) return t2fail('not_configured', 'The Ryder Cup is not ready on the server yet', 503);
     if (f.settings.dual && !await dualReady(env)) f.settings.dual = false;
-    let code = null;
-    for (let i = 0; i < 6 && !code; i++) {
-      const c = makeCode(6);
-      const used = await Promise.all(['t2:', 'tourn:', 'game:'].map(k => env.GAMES.get(k + c)));
-      if (!used.some(Boolean) && !(await kvKeys(env, `t2del:${c}:`, 1)).length && !await cupInviteOf(env, c)) code = c;
-    }
+    const code = await t2newCode(env);
     if (!code) return t2fail('busy', 'Could not make a code. Try again.', 503);
     await env.GAMES.fresh?.(code);
     t2tidySoon(env, ctx);
@@ -2486,7 +2809,8 @@ async function routeT2(request, env, ctx, method, path) {
   const saved = await t2get(env, code);
   if (saved && env.live) env.live.code = code;
   if (!saved) {
-    const inv = await cupInviteOf(env, code);
+    const inv = await cupInviteOf(env, code), league = inv ? null : await leagueOf(env, code);
+    if (league && b == null) return handleLeague(request, env, ctx, league, method, what, a);
     return inv && a == null ? handleCupInvite(request, env, ctx, inv, method, what) : t2fail('not_found', 'That code did not work', 404);
   }
 
@@ -2502,6 +2826,8 @@ async function routeT2(request, env, ctx, method, path) {
   if (what === 'news' && a == null && method === 'GET' && squads(saved)) { const who = await cupWho(request, env, code, saved); return json({ view: who, messages: await cupMessages(env, code, who), ...(saved.cup.club ? { log: await clubNews(env, code, who, saved) } : {}) }); }
   const t = await t2reveal(env, code, saved);
 
+  // The same with each hole's own scores, for the files
+  if (what === 'sheet' && a == null && method === 'GET' && t.cup?.club) return json({ scores: await clubHoles(env, code, t, await t2live(env, code, t, await cupWho(request, env, code, t))) });
   if (!what && method === 'GET') return json(await t2live(env, code, t, squads(t) ? await cupWho(request, env, code, t) : null));
   if (squads(t)) { const done = await handleCup(request, env, ctx, code, t, method, what, a, b); if (done) return done; }
 
@@ -2518,6 +2844,8 @@ async function routeT2(request, env, ctx, method, path) {
     if (squads(t) && body.view !== 'org') return t2fail('old_app', 'Close and reopen the app to update it, then try again.', 409);
     // An unlock is never undone by a change made from an older copy
     if (t.cup && f.rounds) f.rounds.forEach(r => T2_TEAMS.forEach(k => { r.turns[k] = Math.max(r.turns[k], t.rounds[r.n - 1]?.turns?.[k] ?? 0); }));
+    // A phone with an older app says nothing of these, so they stay as they are
+    if (f.settings) ['see', 'mailCaps', 'mailAsst'].forEach(k => { if (!(k in body.settings) && k in t.settings) f.settings[k] = t.settings[k]; });
     const next = { ...t2bare(t), ...f, updatedAt: Date.now() };
     // Before anything is frozen, so that cards are always read the way they were kept
     if (!!next.settings.dual !== !!t.settings.dual) { if (await dualReady(env)) { await dualSwitch(env, code, t, next.settings.dual); if (!next.settings.dual) next.dualOff = Date.now(); } else next.settings = { ...next.settings, dual: false }; }
@@ -2637,12 +2965,19 @@ async function routeT2(request, env, ctx, method, path) {
     }
     if (t.status === 'finished') return t2fail('closed', 'This tournament has finished', 409);
     if (t2frozen(t, round)) return t2fail('closed', `Round ${n} is closed`, 409);
+    // Whoever scores sees the card, so while scores are kept back it has to be someone with a reason to
+    if (t.settings.see && held?.hash !== key) {
+      const who = await cupWho(request, env, code, t), mate = dualMate(t, round, group);
+      if (!who.org && !who.team && !(who.id && [...group.players, ...(mate?.players ?? [])].includes(who.id))) return t2fail('not_scorer', 'Only a player in this match, a captain or the organiser can score it', 403);
+    }
     if (held && held.hash !== key && !body.force) return t2fail('taken', `${held.name || 'Someone'} is already scoring this group`, 409, { name: held.name });
     await t2put(env, claimKey, { hash: key, name: t2text(body.name, 40), ...(T2_ID.test(body.id ?? '') ? { id: body.id } : {}), at: Date.now() });
-    return json({ ok: true });
+    const { scorerHash: _h, ...card } = (t.settings.see && await t2get(env, cardKey)) || {};
+    return json({ ok: true, ...(t.settings.see ? { card: card.units ? card : null } : {}) });
   }
 
   if (what === 'card' && method === 'GET') {
+    if (t.settings.see && await t2hidden(env, code, t, await cupWho(request, env, code, t))) return t2hide();
     const card = await t2get(env, cardKey);
     if (!card) return t2fail('no_card', 'No scores yet', 404);
     const { scorerHash: _h, ...rest } = card;
@@ -4045,14 +4380,14 @@ function scrubEmails(text) {
  * error name and message with addresses removed. Logs the same, plus the
  * shape (never the value) of the key, and never the recipient or body.
  */
-async function sendEmail(env, { to, subject, text }) {
+async function sendEmail(env, { to, subject, text, attachments = null }) {
   const key = String(env.RESEND_API_KEY || '').trim().replace(/^["']|["']$/g, '');
   const from = String(env.EMAIL_FROM || '').trim().replace(/^["']|["']$/g, '');
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject, text }),
+      body: JSON.stringify({ from, to: [to], subject, text, ...(attachments ? { attachments } : {}) }),
     });
     if (res.ok) return { ok: true, status: res.status };
     let body = '';
@@ -4799,7 +5134,7 @@ function checkCourse(input) {
     };
   });
   if (problems.length) return { problems };
-  return { course: { name, location: text(input.location, 100) || null, town: text(input.town, 60) || null, country: text(input.country, 60) || null, ...position, tees } };
+  return { course: { name, location: text(input.location, 100) || null, town: text(input.town, 60) || null, country: text(input.country, 60) || null, ...position, ...LOGO(input), tees } };
 }
 
 const saveVersion = (env, id, version, by, card, notes = null) => env.DB.prepare(
@@ -4818,6 +5153,7 @@ async function creqSaveCourse(request, env, ctx, row, role) {
   const old = await courseOfRequest(env, row.id), ts = nowIso();
   // A corrected card without a position keeps the one we have. Only an admin can take it off, by clearing both boxes
   if (old && !('latitude' in course) && !(role === 'admin' && body.course.latitude === null)) Object.assign(course, POSITION(JSON.parse(old.card)));
+  if (old && body.course.logo === undefined) Object.assign(course, LOGO(JSON.parse(old.card)));
   const card = JSON.stringify(course);
   const id = old?.id ?? genCourseId(), version = (old?.version ?? 0) + 1;
   const source = body.sourceNotes === undefined ? old?.source_notes ?? null : creqText(body.sourceNotes, 1000) || null;
@@ -5326,6 +5662,7 @@ const ADMIN_ROUTES = [
   ['POST',   /^\/courses\/submit$/,                'both',  'Submitted a pending course', c => handleCourseSubmit(c.request, c.env),
     async (env, m, request) => { try { return String((await request.clone().json()).name ?? ''); } catch { return null; } }],
   ['POST',   /^\/courses\/positions$/,             'admin', 'Added course positions', c => handleAdminPositions(c.request, c.env)],
+  ['PUT',    /^\/courses\/logo$/,                  'both',  'Added a club logo', c => handleAdminLogo(c.request, c.env)],
   ['PUT',    /^\/courses\/pending\/([\w-]+)$/,     'both',  'Edited a pending course', c => handleAdminEditPending(c.m[0], c.request, c.env), nameInKv('pending')],
   ['POST',   /^\/courses\/approve\/([\w-]+)$/,     'admin', 'Approved a course', c => handleAdminApprove(c.m[0], c.request, c.env), nameInKv('pending')],
   ['DELETE', /^\/courses\/pending\/([\w-]+)$/,     'admin', 'Discarded a pending course', c => handleAdminDeletePending(c.m[0], c.env), nameInKv('pending')],
@@ -5427,7 +5764,7 @@ async function assistantEdit({ request, env, m }) {
   const { body } = await readJson(request, 64 * 1024);
   const { course, problems } = checkCourse(body);
   if (problems) return apiErr('invalid_course', 'The course card has mistakes.', 422, { problems });
-  return handleAdminEdit(m[0], new Request(request.url, { method: 'PUT', body: JSON.stringify(course) }), env);
+  return handleAdminEdit(m[0], new Request(request.url, { method: 'PUT', body: JSON.stringify({ ...course, ...(body.logo === null ? { logo: null } : {}) }) }), env);
 }
 
 // ── Settings ─────────────────────────────────────────────────────

@@ -13,6 +13,7 @@ const sameName = (a, b) => tidy(a).toLowerCase() === tidy(b).toLowerCase();
 const HEADS = {
   hcp: [/^(whs)?(handicap|hcp)?index(value)?$/, /^(current|latest|whs)(handicap|hcp)?index$/, /^hi$/, /^(exact|whs|current)(handicap|hcp)$/, /^exact$/, /^(handicap|hcp|hcap)$/],
   cdh: [/^cdh/, /cdh(id|no|number)?$/, /^whs(id|no|number)$/],
+  email: [/^(primary|home|member)?e?mail(address)?$/],
   name: [/^(full|player|member|golfer)?name$/, /^(player|member|golfer)$/],
   first: [/^(first|fore|given)names?$/, /^first$/],
   last: [/^(sur|last|family)name$/, /^last$/],
@@ -42,8 +43,10 @@ export function indexOf(v) {
 /** Ten digits as a rule. A spreadsheet can turn a long number into 1.01E+09, which has lost its last digits. */
 export const cdhOf = v => { const d = String(v ?? '').replace(/[\s-]/g, ''); return /^\d{6,12}$/.test(d) ? d : null; };
 
+export const emailOf = v => { const e = String(v ?? '').trim().toLowerCase(); return e.length <= 120 && /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]{2,}$/.test(e) ? e : null; };
+
 const find = (head, key) => { for (const re of HEADS[key]) { const i = head.findIndex(h => re.test(plain(h))); if (i >= 0) return i; } return -1; };
-const colsFrom = head => ({ hcp: find(head, 'hcp'), cdh: find(head, 'cdh'), name: find(head, 'name'), first: find(head, 'first'), last: find(head, 'last') });
+const colsFrom = head => ({ hcp: find(head, 'hcp'), cdh: find(head, 'cdh'), name: find(head, 'name'), first: find(head, 'first'), last: find(head, 'last'), email: find(head, 'email') });
 const enough = c => c.hcp >= 0 && (c.name >= 0 || c.last >= 0);
 
 // With no headings: a column of long numbers, one of handicaps and one of words
@@ -64,14 +67,15 @@ export function readList(text) {
 }
 export const canRead = ({ cols }) => enough(cols);
 
-/** The people in it: { line, name, cdh, hcp }, hcp null when it could not be read. */
+/** The people in it: { line, name, cdh, hcp, email? }, hcp null when it could not be read. */
 export function peopleIn({ rows, cols }) {
   const at = (r, i) => (i >= 0 ? r[i] ?? '' : '');
   return rows.map((r, line) => {
+    const email = emailOf(at(r, cols.email));
     let name = cols.name >= 0 ? at(r, cols.name) : `${at(r, cols.first)} ${at(r, cols.last)}`;
     const turned = /^([^,]+),\s*([^,]+)$/.exec(name);   // Smith, Ann
     if (turned) name = `${turned[2]} ${turned[1]}`;
-    return { line, name: tidy(name.replace(/[<>]/g, '')).slice(0, 40), cdh: cdhOf(at(r, cols.cdh)), hcp: indexOf(at(r, cols.hcp)) };
+    return { line, name: tidy(name.replace(/[<>]/g, '')).slice(0, 40), cdh: cdhOf(at(r, cols.cdh)), hcp: indexOf(at(r, cols.hcp)), ...(email ? { email } : {}) };
   }).filter(p => p.name && /[a-z]/i.test(p.name));
 }
 

@@ -4,9 +4,9 @@
 // Tested in tests/admin-rules.test.mjs. The pages are in admin-app.js.
 // ================================================================
 
-import { colourProblem } from './js/tee-pill.js?v=20270101a';
-import { currentRound, roundClosed, groupStates, standings, gameName, isLow } from './js/standings.js?v=20270101a';
-import { TEAMS, isCup, cupGame, cupScore, cupPoints, cupWinner, matchState, matchCount, half, sideIds, teamIds, picksIn } from './js/cup.js?v=20270101a';
+import { colourProblem } from './js/tee-pill.js?v=20270101d';
+import { currentRound, roundClosed, groupStates, standings, gameName, isLow } from './js/standings.js?v=20270101d';
+import { TEAMS, isCup, cupGame, cupScore, cupPoints, cupWinner, matchState, matchCount, half, sideIds, teamIds, picksIn } from './js/cup.js?v=20270101d';
 
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const REQ_OPEN = ['new', 'researching', 'provisional', 'awaiting-validation'];
@@ -38,6 +38,7 @@ export function cardChanges(old, card) {
   const out = [], say = (what, a, b) => { if (String(a ?? '') !== String(b ?? '')) out.push(`${what}: ${shown(a)} → ${shown(b)}`); };
   say('Name', old.name, card.name); say('Place', where(old), where(card));
   if (position(old) !== position(card)) out.push(`Position: ${position(old)} → ${position(card)}`);
+  if ((old.logo ?? null) !== (card.logo ?? null)) out.push(!card.logo ? 'Logo: taken off' : old.logo ? 'Logo: changed' : 'Logo: added');
   const kept = new Set();
   (card.tees ?? []).forEach((t, i) => {
     const o = oldTee(old, card, i);
@@ -209,7 +210,7 @@ export function needs(data, admin = true) {
 }
 
 // ── Saved-up actions ─────────────────────────────────────────────
-const cardKey = c => JSON.stringify([c?.name ?? null, c?.latitude ?? null, c?.longitude ?? null, (c?.tees ?? []).map(t => [t.name, t.color || null, t.courseRating ?? null, t.slopeRating ?? null, t.par, t.si, t.yards])]);
+const cardKey = c => JSON.stringify([c?.name ?? null, c?.latitude ?? null, c?.longitude ?? null, c?.logo ?? null, (c?.tees ?? []).map(t => [t.name, t.color || null, t.courseRating ?? null, t.slopeRating ?? null, t.par, t.si, t.yards])]);
 export const sameCard = (a, b) => cardKey(a) === cardKey(b);
 /**
  * An action made without signal, looked at again against what the server says now, before it is sent.

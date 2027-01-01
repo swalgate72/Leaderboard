@@ -4450,6 +4450,7 @@ button.su-row { cursor: pointer; }
 .tn-no.is-on { background: var(--ink); color: #fff; }
 .tn-num { font-size: 17px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .tn-hero { margin-bottom: 2px; padding: 15px 16px 16px; border-radius: 20px; background: var(--ink); color: #fff; }
+.tn-hero > .club-crest { float: right; width: 52px; height: 52px; margin: 0 0 8px 12px; }
 .tn-hero > small { font-size: 13px; font-weight: 700; color: #c8e8d5; }
 .tn-hero h2 { margin-top: 2px; font-size: 23px; font-weight: 900; letter-spacing: -.7px; line-height: 1.15; color: #fff; }
 .tn-hero p { margin-top: 6px; font-size: 14.5px; line-height: 1.4; color: #dcefe3; }
@@ -5149,6 +5150,13 @@ select.is-tee option { background: #fff; color: #000; }
 .cup-holes > button.is-red { background: var(--cup-red); }
 .cup-holes > button.is-half { background: #d5ddd7; }
 .cup-holes > .is-unsure { box-shadow: 0 0 0 3px #ffb347; }
+.sky-how { grid-column: 1 / -1; padding: 4px 10px; font-size: 12.5px; font-weight: 700; text-align: center; opacity: .85; }
+.sf-row { padding-left: 12px; border-left: 5px solid var(--cup-blue); }
+.su-note + .tn-hero { margin-top: 12px; }
+.sf-row.is-red { border-left-color: var(--cup-red); }
+.sf-row em { flex: none; display: grid; justify-items: end; font-style: normal; }
+.sf-row em b { font-size: 20px; }
+.sf-row em small { color: var(--text-muted); font-size: 12px; }
 .sky-prov { grid-column: 1 / -1; padding: 5px 10px; background: #ffe9cd; color: #6b3403; font-size: 12.5px; font-weight: 800; text-align: center; }
 .dual-table { width: 100%; margin: 12px 0; border-collapse: separate; border-spacing: 0 4px; font-size: 15px; }
 .dual-table th, .dual-table td { padding: 9px 10px; }
@@ -5215,6 +5223,58 @@ select.is-tee option { background: #fff; color: #000; }
 .club-swatches [aria-pressed="true"]::after { content: ''; position: absolute; top: 9px; left: calc(50% - 4px); width: 7px; height: 13px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(42deg); }
 .club-swatches button:disabled { cursor: default; opacity: .45; }
 .club-swatches button:disabled::after { content: ''; position: absolute; top: 18px; left: 6px; right: 6px; height: 3px; background: #fff; transform: rotate(-32deg); }
+.club-mine .tn-link { display: inline; width: auto; min-height: 0; margin: 0; padding: 6px 0; font-size: inherit; }
 .club-colour { margin-top: 8px; font-size: 13px; color: var(--text-muted); }
 .tn-tick.is-one i { border-radius: 50%; }
 .tn-tick:disabled { opacity: .6; cursor: default; }
+
+/* ── Leagues ─────────────────────────────────────────────────── */
+.lg-dot { flex: none; width: 20px; height: 20px; margin: 0 7px; border-radius: 50%; }
+.lg-table { padding: 0; overflow: hidden; }
+.lg-tr { display: grid; grid-template-columns: 24px minmax(0, 1fr) repeat(4, 21px) 34px 36px; align-items: center; gap: 2px; width: 100%; min-height: 52px; padding: 6px 12px 6px 8px; border: 0; border-top: 1px solid var(--border); background: #fff; color: var(--text); font: 600 14px/1.15 var(--font-ui); font-variant-numeric: tabular-nums; text-align: center; cursor: pointer; }
+.lg-tr.is-head { min-height: 34px; border-top: 0; color: var(--text-muted); font-size: 12.5px; font-weight: 700; cursor: default; }
+.lg-tr.is-head span:nth-child(2) { text-align: left; }
+.lg-tr > strong { font-size: 18px; font-weight: 900; }
+.lg-tr.is-first { background: var(--mint); }
+.lg-club { display: flex; align-items: center; gap: 7px; min-width: 0; text-align: left; }
+.lg-club b { min-width: 0; font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
+.lg-club .club-crest { width: 30px; height: 30px; padding: 1px; }
+.lg-club .lg-dot { width: 16px; height: 16px; margin: 0 7px; }
+.lg-sponsor { margin-top: 10px; border: 1px solid var(--border); border-radius: 15px; }
+.lg-side { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+.lg-side b { flex: 1; min-width: 0; font-size: 15.5px; font-weight: 600; }
+.lg-side strong { font-size: 17px; font-weight: 700; }
+.lg-side.is-won b, .lg-side.is-won strong { font-weight: 900; }
+.lg-side .club-crest { width: 26px; height: 26px; padding: 0; border-radius: 6px; }
+.lg-side .lg-dot { width: 14px; height: 14px; margin: 0 6px; }
+.lg-kind { color: var(--accent) !important; font-weight: 800; }
+.lg-moment:disabled { cursor: default; opacity: 1; }
+.lg-hero { display: block; width: 100%; margin-bottom: 11px; padding: 18px 14px; border: 0; border-radius: 20px; color: #fff; font-family: var(--font-ui); text-align: center; }
+button.lg-hero { cursor: pointer; }
+.lg-hero > b { display: block; font-size: 52px; font-weight: 900; line-height: 1; letter-spacing: -1.5px; }
+.lg-hero > span { display: block; margin-top: 5px; font-size: 15px; font-weight: 700; }
+.lg-form { display: flex; justify-content: center; gap: 6px; margin-top: 12px; }
+.lg-form i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: #fff; color: #10182a; font: 900 14px/1 var(--font-ui); }
+.lg-form .is-l { background: #ffffff38; color: #fff; }
+.lg-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 0 0 11px; }
+.lg-stats div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 12px 8px; border: 1px solid var(--border); border-radius: 15px; background: #fff; text-align: center; }
+.lg-stats dt { margin-top: 3px; font-size: 13px; color: var(--text-muted); }
+.lg-stats dd { margin: 0; font-size: 23px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.lg-stats dd small { display: block; font-size: 12.5px; font-weight: 600; }
+.lg-res { flex: none; font-size: 14px; font-style: normal; font-weight: 800; color: var(--text-muted); }
+.lg-res.is-w { color: var(--accent); }
+.lg-versus { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lg-versus > div { display: grid; align-content: center; min-width: 0; padding: 16px 10px; border-radius: 18px; color: #fff; text-align: center; }
+.lg-versus b { display: block; font-size: 17px; font-weight: 800; overflow-wrap: anywhere; }
+.lg-versus strong { display: block; margin-top: 4px; font-size: 46px; font-weight: 900; line-height: 1; }
+.lg-word { margin: 12px 0; font-size: 18px; font-weight: 900; text-align: center; }
+.lg-word small { display: block; margin-top: 3px; font-size: 13.5px; font-weight: 600; color: var(--text-muted); }
+.lg-matches { padding: 8px; }
+.lg-matches > div { display: grid; grid-template-columns: minmax(0, 1fr) 62px minmax(0, 1fr); align-items: center; padding: 3px 0; font-size: 14px; }
+.lg-matches span { padding: 9px 8px; border-radius: 10px; background: var(--tint); font-weight: 700; overflow-wrap: anywhere; }
+.lg-matches span:first-child { text-align: right; }
+.lg-matches span.is-won { color: #fff; }
+.lg-matches b { font-size: 14px; font-weight: 900; text-align: center; }
+.lg-step { min-width: 30px; font-size: 20px; font-weight: 900; text-align: center; }
+#screen-tourn .lg-plan input { flex: none; width: 140px; min-height: 44px; padding: 0 8px; border: 1px solid var(--border); border-radius: 12px; background: #fff; color: var(--text); font: 600 14px/1 var(--font-ui); }
+.club-new .su-second { flex: 1 1 100%; }

@@ -11,18 +11,19 @@
 // lives in a cookie that no script on the page can read. What each kind of session may do is decided there (ADMIN_ROUTES).
 // ================================================================
 
-import * as Tee from './js/tee-pill.js?v=20270101a';
-import { courseList } from './js/course-list.js?v=20270101a';
-import { agoText } from './js/live.js?v=20270101a';
-import { browserKind } from './js/install.js?v=20270101a';
-import { createUpdater } from './js/update.js?v=20270101a';
-import * as store from './admin-store.js?v=20270101a';
+import * as Tee from './js/tee-pill.js?v=20270101d';
+import { courseList } from './js/course-list.js?v=20270101d';
+import { agoText } from './js/live.js?v=20270101d';
+import { browserKind } from './js/install.js?v=20270101d';
+import { createUpdater } from './js/update.js?v=20270101d';
+import { shrinkPicture } from './js/club-picture.js?v=20270101d';
+import * as store from './admin-store.js?v=20270101d';
 import {
   needs, plural, isOpenRequest, hasCard, teeProblems, holeCount, totalYards, oldTee, cardChanges, cardProblems, mergeCourses,
   tournState, byState, board, scoreLine, readyRound, adminMayApprove, flagText, recheck, seenCourse,
-} from './admin-rules.js?v=20270101a';
+} from './admin-rules.js?v=20270101d';
 
-const ADMIN_BUILD = '20270101a';
+const ADMIN_BUILD = '20270101d';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = v => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -515,6 +516,20 @@ function teeHtml(t, i, card) {
   return `<details class="tee" data-tee="${i}" style="--edge:${teeEdge(t)}"${open ? ' open' : ''}><summary>${dot(t)}<span><b>${esc(t.name || 'Tee')}</b><small>${esc(teeLine(t))}</small>${problem ? `<small class="warn">${esc(problem[0].toUpperCase() + problem.slice(1))}</small>` : ''}${detail.old && !editing && !old ? '<small class="warn">New tee</small>' : ''}</span></summary>
     <div class="tee-in">${fields}<div class="nines">${nine(t, old, 0, 9, i)}${holes === 18 ? nine(t, old, 9, 18, i) : ''}</div></div></details>`;
 }
+// A club's logo is sent as soon as it is chosen, and belongs to the course once the card is saved
+const LOGOS = 'https://leaderboardsync.sw-77d.workers.dev/courses/logo/', fresh = new Map();
+const logoImg = c => `<img class="logo" src="${esc(fresh.get(c.logo) ?? LOGOS + c.logo)}" alt="Logo of ${esc(c.name)}">`;
+const logoEdit = c => `<div class="card logo-card">${c.logo ? logoImg(c) : ''}<div><b>Club logo</b><p class="small">Goes on every new competition here. Captains can change it for one match.</p>
+  <div class="acts"><label class="btn-second logo-pick">${c.logo ? 'Change logo' : 'Add a logo'}<input type="file" id="logo-file" accept="image/*"></label>${c.logo ? btn('logo-off', 'Take off') : ''}</div></div></div>`;
+async function pickLogo(e) {
+  const file = e.target.files?.[0]; if (!file) return;
+  let data;
+  try {
+    data = await shrinkPicture(file); toast('Sending the logo…');
+    const { logo } = await api('/courses/logo', 'PUT', { data });
+    fresh.set(logo, data); if (editing) redrawEdit(() => { editing.logo = logo; }); toast('Save the course to keep it');
+  } catch (x) { e.target.value = ''; if (SESSION) tell('The logo was not added', x.noAnswer ? 'Adding a logo needs signal. Try again when there is some.' : x.code === 'not_found' || x.status === 404 ? 'The server needs its new version first. Paste the latest Worker in Cloudflare, then try again.' : x.message); }
+}
 function renderCourse() {
   const { card: saved, old, state, request: r } = detail, card = editing ?? saved, where = [card.location, card.town, card.country].filter(Boolean).join(', '), has = card.latitude != null && card.longitude != null;
   const held = waitingFor(r?.id ?? card.id), changes = editing ? [] : cardChanges(old, card), key = r?.id ?? card.id;
@@ -522,14 +537,16 @@ function renderCourse() {
   const position = editing ? `<div class="card" style="margin-top:10px;"><div class="fields" style="margin-bottom:0;"><label class="field">Latitude<input type="text" id="pos-lat" autocomplete="off" placeholder="51.3712" value="${esc(card.latitude ?? '')}"></label><label class="field">Longitude<input type="text" id="pos-lng" autocomplete="off" placeholder="-0.8183" value="${esc(card.longitude ?? '')}"></label></div><p class="small">The clubhouse, for sorting by nearest. You can paste both into the first box as copied from a map.</p></div>` : '';
   $('course').innerHTML = `
     ${editing ? '' : `<div class="card">${topRow(card.name ?? 'Course', esc([where, `version ${card.version ?? 1}`, fmtDate(card.updatedAt ?? card.approvedAt ?? card.submittedAt)].filter(Boolean).join(' · ')), tag)}
+      ${card.logo ? logoImg(card) : '<p class="small">No club logo yet. Edit the course to add one.</p>'}
       <p class="small">Position: ${has ? `${esc(card.latitude)}, ${esc(card.longitude)}. <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${card.latitude},${card.longitude}`)}" target="_blank" rel="noopener noreferrer">See it on the map</a>` : 'not set, so it is listed last under Nearest'}</p>
       ${r ? `<p>${checkText(r.course)}.</p>${r.course.sourceNotes ? `<p class="small">Sources: ${esc(r.course.sourceNotes)}</p>` : ''}${r.course.reports.map(x => reportHtml(r, x)).join('')}` : ''}
       ${state === 'approved' ? '' : `<p>${state === 'request' ? 'Only the people who asked for it can see it.' : 'Nobody can see it until it is approved.'}${isAssistant() ? ' You can correct it. Only an admin can approve it.' : ''}</p>`}
       ${held && !held.stuck ? `<p class="warn">Waiting for signal: ${esc(held.label)}</p>` : ''}
       <div class="acts">${state !== 'approved' && isAdmin() && !held ? btn('approve-open', 'Approve', '', 'btn-main') : ''}${held && !/^save/.test(held.kind) ? '' : btn('edit', state === 'approved' ? 'Edit this course' : 'Correct it')}</div></div>
     ${old ? `<div class="label"><span>${state === 'request' ? `Changed since version ${esc(detail.from)}` : 'Different from the approved course'}</span><span>${changes.length || ''}</span></div><div class="card is-amber"><ul class="changes">${changes.slice(0, 40).map(x => `<li>${esc(x)}</li>`).join('') || '<li>Nothing</li>'}${changes.length > 40 ? `<li>And ${changes.length - 40} more, shown in amber below</li>` : ''}</ul></div>` : ''}`}
-    ${position}<div id="tees">${(card.tees ?? []).map((t, i) => teeHtml(t, i, card)).join('')}</div>
+    ${position}${editing ? logoEdit(card) : ''}<div id="tees">${(card.tees ?? []).map((t, i) => teeHtml(t, i, card)).join('')}</div>
     ${editing ? `${btn('add-tee', 'Add a tee', '', 'btn-quiet wide')}<div class="save-bar">${btn('cancel-edit', 'Cancel')}${btn('save', 'Save changes', '', 'btn-main')}</div>` : isAdmin() && !r ? `<div class="acts">${btn('delete-course', state === 'pending' ? 'Discard this submission' : 'Delete course', '', 'btn-danger')}</div>` : ''}`;
+  $('logo-file')?.addEventListener('change', pickLogo);
   const lat = $('pos-lat');
   lat?.addEventListener('input', () => { const m = lat.value.match(/^\s*\(?(-?[\d.]+)\s*,\s*(-?[\d.]+)\)?\s*$/); if (m) { lat.value = m[1]; $('pos-lng').value = m[2]; } });
   renderHead();
@@ -548,7 +565,7 @@ function readEdit() {
   card.latitude = num($('pos-lat')); card.longitude = num($('pos-lng'));
   return { card, bad };
 }
-const plain = c => JSON.stringify([c.latitude ?? null, c.longitude ?? null, c.tees]);
+const plain = c => JSON.stringify([c.latitude ?? null, c.longitude ?? null, c.logo ?? null, c.tees]);
 const dirty = () => { const { card } = readEdit(); return plain(card) !== editing_was; };
 let editing_was = '';
 const openTees = () => new Set([...$('course').querySelectorAll('details[open]')].map(d => Number(d.dataset.tee)));
@@ -573,8 +590,8 @@ async function saveEdit(b) {
   if (now && detail.card.at !== now.at && seenCourse(now).stamp !== seenCourse(detail.card).stamp && !await ask({ title: 'Somebody else has changed this card', text: 'It was changed while you were editing. Saving puts your card in place of theirs.', buttons: [{ label: 'Save mine', danger: true }] })) return;
   b.disabled = true; b.textContent = 'Saving…';
   try {
-    const { name, location, town, country, latitude, longitude, tees } = card, { at: _a, ...body } = card;
-    const got = r ? await act({ kind: 'save-request', target: r.id, label: `Correct ${name}`, path: `/course-requests/${r.id}/course`, method: 'POST', body: { course: { name, location, town, country, latitude, longitude, tees } }, seen: seenRequest(r) })
+    const { name, location, town, country, latitude, longitude, logo = null, tees } = card, { at: _a, ...body } = card;
+    const got = r ? await act({ kind: 'save-request', target: r.id, label: `Correct ${name}`, path: `/course-requests/${r.id}/course`, method: 'POST', body: { course: { name, location, town, country, latitude, longitude, logo, tees } }, seen: seenRequest(r) })
       : await act({ kind: 'save-course', target: card.id, label: `Save ${name}`, path: `/courses/${detail.state === 'pending' ? 'pending/' : ''}${card.id}`, method: 'PUT', body, seen: seenCourse(now ?? detail.card) });
     editing = null; delete detail.open;
     if (got.waiting) { renderCourse(); return; }
@@ -643,6 +660,7 @@ const DO = {
   },
   edit: startEdit, 'cancel-edit': async () => { if (dirty() && !await ask({ title: 'Lose your changes?', buttons: [{ label: 'Lose them', danger: true }] })) return; editing = null; delete detail.open; renderCourse(); window.scrollTo(0, 0); },
   save: (_, b) => saveEdit(b), 'delete-course': deleteCourse,
+  'logo-off': () => redrawEdit(() => { editing.logo = null; }),
   colour: (k, b) => redrawEdit(() => { const t = editing.tees[b.dataset.t], two = splitColour(t)[1]; t.color = [k, k && two !== k ? two : ''].filter(Boolean).join('/'); }),
   'add-tee': () => redrawEdit(open => { const none = () => Array(holeCount(editing)).fill(null); open.clear(); open.add(editing.tees.length); editing.tees.push({ name: 'New Tee', color: '', par: none(), si: none(), yards: none(), courseRating: null, slopeRating: null }); }),
   'submit-page': () => openPage('submit'), 'submit-json': submitJson, 'clear-json': () => { $('course-json').value = ''; $('submit-msg').textContent = ''; },
