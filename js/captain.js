@@ -7,13 +7,13 @@
 // For a Ryder Cup with t.cup.min, where the captains recruit. The server only sends a captain their own team.
 // ================================================================
 
-import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101l';
-import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101l';
-import { currentRound } from './standings.js?v=20270101l';
-import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101l';
-import { pickFromTeam, mergeTeam, spread, mailTo } from './my-team.js?v=20270101l';
-import { teamsOf, keepTeams, nameOf, teamNamed, sameName, logoOf, MOST_TEAMS } from './team-store.js?v=20270101l';
-import { captBadge } from './ryder-setup.js?v=20270101l';
+import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101m';
+import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101m';
+import { currentRound } from './standings.js?v=20270101m';
+import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101m';
+import { pickFromTeam, mergeTeam, spread, mailTo } from './my-team.js?v=20270101m';
+import { teamsOf, keepTeams, nameOf, teamNamed, sameName, logoOf, MOST_TEAMS } from './team-store.js?v=20270101m';
+import { captBadge } from './ryder-setup.js?v=20270101m';
 
 export const isSquad = rec => !!(rec?.squads || rec?.live?.t.cup?.min);
 const TEXT = 500;
@@ -88,7 +88,7 @@ export function createCaptain(T) {
   function fromTeam(rec) {
     const x = team(rec, rec.cap.team), back = () => captain(fresh(rec)), out = rec.live.t.cup.out ?? [];
     show(rec, () => {});
-    pickFromTeam(ctx, { title: `Players for ${x.name}`, taken: () => rec.live.players.filter(p => x.players.includes(p.id) && !out.includes(p.id)).map(p => p.name), back, want: x.name, save: x.players.length > 1 ? () => saveSquad(rec) : null, done: async picked => {
+    pickFromTeam(ctx, { club: isClub(rec.live.t) && !rec.cap.asst, title: `Players for ${x.name}`, taken: () => rec.live.players.filter(p => x.players.includes(p.id) && !out.includes(p.id)).map(p => p.name), back, want: x.name, save: x.players.length > 1 ? () => saveSquad(rec) : null, done: async picked => {
       const ok = await run(null, '', async () => {
         const key = rec.cap.key, got = await api(`/${rec.code}/squad`, 'POST', { key, add: picked.map(({ name, hcp, cid }) => ({ id: newId(), name, hcp, ...(cid ? { cid } : {}) })) }, null, { rec, account: picked.some(p => p.cid) });
         take(rec, got.live);
@@ -96,10 +96,16 @@ export function createCaptain(T) {
         const more = isClub(rec.live.t) ? picked.filter(p => (p.cdh || p.email) && !got.refused.includes(p.name)) : [];
         let missed = false;
         if (more.length) await api(`/${rec.code}/roster`, 'POST', { key, how: 'hand', rows: more.map(p => ({ id: rec.live.players.find(q => sameName(q.name, p.name))?.id, name: p.name, ...(p.cdh ? { cdh: p.cdh } : {}), ...(p.email ? { email: p.email } : {}) })) }, rec.secret, { rec }).then(r => take(rec, r.live), e => { missed = true; console.warn('[team] CDH and email not added:', e.code); });
+        // Their saved team's assistants are assistants here too. Only the captain or the organiser can choose them.
+        let helpers = true;
+        if (isClub(rec.live.t) && !rec.cap.asst) for (const p of picked.filter(q => q.asst && !got.refused.includes(q.name))) {
+          const at = rec.live.players.find(q => sameName(q.name, p.name));
+          if (at && !at.asst && at.id !== team(rec, rec.cap.team).captain?.id) await api(`/${rec.code}/assist`, 'POST', { key, id: at.id, on: true }, rec.secret, { rec }).then(r => take(rec, r.live), e => { helpers = false; console.warn('[team] assistant not set:', e.code); });
+        }
         const n = picked.length - got.refused.length;
         if (n && picked.some(p => !p.cid)) teamInvite(rec, rec.cap.team, back); else back();
         if (got.refused.length) sheet({ title: `${list(got.refused)} can’t be added`, text: 'They are already in this tournament. Ask the organiser if that is wrong.', buttons: [{ label: 'OK', main: true }] });
-        else say(missed ? 'Added, but not their CDH numbers and emails' : `${plural(n, 'player')} added`);
+        else say(!helpers ? 'Added. Choose the assistant captains again in Captain tools' : missed ? 'Added, but not their CDH numbers and emails' : `${plural(n, 'player')} added`);
         return true;
       });
       if (!ok) back();

@@ -9,29 +9,29 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101l';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101l';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101l';
-import { teeTag } from './tee-pill.js?v=20270101l';
-import { isTwoMatches, matchParts } from '../scoring.js?v=20270101l';
-import { boardHtml, signed } from './board.js?v=20270101l';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101m';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101m';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101m';
+import { teeTag } from './tee-pill.js?v=20270101m';
+import { isTwoMatches, matchParts } from '../scoring.js?v=20270101m';
+import { boardHtml, signed } from './board.js?v=20270101m';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20270101l';
-import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, TEAMS, teeGroup, teeGroupNo } from './cup.js?v=20270101l';
-import { createCup } from './ryder.js?v=20270101l';
-import { isSquad } from './captain.js?v=20270101l';
-import { RYDER_RULES } from './ryder-setup.js?v=20270101l';
-import { teamPage, teamsPage } from './my-team.js?v=20270101l';
-import { teamsOf, nameOf } from './team-store.js?v=20270101l';
-import { dress, picture, courseLogoUrl } from './club.js?v=20270101l';
-import { clubNameOf, clubsFrom } from './course-sync.js?v=20270101l';
-import { createLeagues } from './league-pages.js?v=20270101l';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101l';
-import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101l';
-import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101l';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101l';
+} from './standings.js?v=20270101m';
+import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, TEAMS, teeGroup, teeGroupNo } from './cup.js?v=20270101m';
+import { createCup } from './ryder.js?v=20270101m';
+import { isSquad } from './captain.js?v=20270101m';
+import { RYDER_RULES } from './ryder-setup.js?v=20270101m';
+import { teamPage, teamsPage } from './my-team.js?v=20270101m';
+import { teamsOf, nameOf } from './team-store.js?v=20270101m';
+import { dress, picture, courseLogoUrl } from './club.js?v=20270101m';
+import { clubNameOf, clubsFrom } from './course-sync.js?v=20270101m';
+import { createLeagues } from './league-pages.js?v=20270101m';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101m';
+import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101m';
+import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101m';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101m';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
@@ -292,6 +292,9 @@ export function createTournaments(app) {
         if (league) await leagues.made(league, code, t, arts);
         await refresh(code).catch(() => {});
         if (Object.keys(arts).length) await cup.pictures(rec, arts).catch(() => sheet({ title: 'The pictures were not sent', text: 'The match is published without all of its crests. Add them in Organiser controls, under Clubs and sponsor.', buttons: [{ label: 'OK', main: true }] }));
+        // Assistants who came with a saved team
+        const helpers = isClub(t) ? TEAMS.flatMap(k => t.cup.teams[k].players.filter(id => id !== t.cup.teams[k].captain?.id && t.players.find(p => p.id === id)?.asst).map(id => ({ team: k, id, on: true }))) : [];
+        try { for (const x of helpers) take(rec, (await api(`/${code}/assist`, 'POST', x, secret, { rec })).live); } catch { sheet({ title: 'The assistant captains were not all set', text: 'The match is published. Choose them in Organiser controls, under Assistant captains.', buttons: [{ label: 'OK', main: true }] }); }
         setTimeout(noDual, 300);
         cup.captains(rec, { fresh: true });
         if (second) secondOrganiser(rec);
