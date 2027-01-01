@@ -31,7 +31,7 @@
 <header>
   <a href="/">‹ Back to Leaderboard</a>
   <h1>Privacy notice</h1>
-  <p>Plain English. Last updated 28 December 2026.</p>
+  <p>Plain English. Last updated 1 January 2027.</p>
 </header>
 <main>
 
@@ -52,6 +52,8 @@
   <tr><td>Recovery email, if you add one</td><td>To send you a one-time code to recover your profile, and to fill in the email box when you request a course, where you can change or clear it</td><td>The address stays on your phone and isn’t in your backup. Leaderboard cloud doesn’t keep it with your profile. It keeps a scrambled fingerprint of it, so it can recognise it when you type it again, and a masked hint like s•••@w•••.net</td></tr>
   <tr><td>Recovery codes, device keys and one-time codes</td><td>To prove it’s you on a new phone</td><td>Only as one-way hashes, which can’t be turned back into the code</td></tr>
   <tr><td>A round you share as a link: players’ names, scores, playing handicaps, course and date</td><td>So the person you send it to can see the result</td><td>Inside the link itself. We don’t store it. Anyone who has the link can open it, and it can’t be withdrawn once sent</td></tr>
+  <tr><td>Club Match result email, if an organiser or captain adds theirs</td><td>To email you the result of that match as a PDF and a spreadsheet</td><td>Leaderboard cloud, as you typed it, because we have to write to it. Nobody else sees the whole address. Deleted with the match, when you remove it, or after about 180 days</td></tr>
+  <tr><td>A guest player’s email or CDH number, if their captain adds it</td><td>So that the place their captain made becomes theirs when they join Leaderboard</td><td>Leaderboard cloud. The email is kept only as a scrambled fingerprint, never the address. Captains of that club and the organiser can see the CDH number. Both are deleted with the match</td></tr>
   <tr><td>Course requests: the course, place and tees, plus your name, a note and an email address if you leave them in</td><td>To find the course’s card, show it to you to check, and email you about it if you asked</td><td>Leaderboard cloud. We delete the email address once the course is approved or the request is turned down</td></tr>
   <tr><td>Course checks: that you checked a course’s card, and any problem you report, with your photo of the card if you add one</td><td>To validate or correct the course</td><td>Leaderboard cloud. We delete the photo once the course is corrected, approved or turned down</td></tr>
   <tr><td>Counters of recent attempts, linked to a scrambled form of your internet address</td><td>To slow down anyone guessing codes</td><td>Leaderboard cloud, for about an hour</td></tr>
@@ -72,7 +74,7 @@
 <h2>Who processes it for us</h2>
 <ul>
   <li><b>Cloudflare</b> stores Leaderboard cloud data in its EU jurisdiction and runs the service that answers the app. Cloudflare encrypts stored data.</li>
-  <li><b>Resend</b> sends recovery, confirmation and course request emails, from its EU (Ireland) region. It sees the address you asked us to email and the email itself, and nothing else.</li>
+  <li><b>Resend</b> sends recovery, confirmation, course request and Club Match result emails, from its EU (Ireland) region. It sees the address you asked us to email and the email itself, with any files attached to it, and nothing else.</li>
   <li>Tournaments and some older features (shared game codes, live scores and the older friend codes) are kept in Cloudflare’s global key-value storage, which isn’t limited to the EU. They hold names, handicaps and scores for those games.</li>
   <li><b>Vercel</b> hosts the app’s web pages. Recovery links keep their codes after a # so they aren’t sent to Vercel.</li>
 </ul>

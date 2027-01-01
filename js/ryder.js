@@ -8,21 +8,21 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20270101b';
-import { shortNames } from '../scoring.js?v=20270101b';
-import { teeTag } from './tee-pill.js?v=20270101b';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor, matchRun } from './standings.js?v=20270101b';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20270101c';
+import { shortNames } from '../scoring.js?v=20270101c';
+import { teeTag } from './tee-pill.js?v=20270101c';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor, matchRun } from './standings.js?v=20270101c';
 import {
   TEAMS, other, onPoints, pointsBoard, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, teamIds, teamOf, isClub, cupKind, styleOf, shortOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches, teeGroupAt, teeGroup, teeGroupNo,
-} from './cup.js?v=20270101b';
-import { dualOn, markHtml, markKey, slotOf, slotsOf } from './dual.js?v=20270101b';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20270101b';
-import { createLineup, fitted, membersOf } from './lineup.js?v=20270101b';
-import { createClub, picture } from './club.js?v=20270101b';
-import { resultPicture, sharePicture } from './club-picture.js?v=20270101b';
-import { createCaptain, isSquad } from './captain.js?v=20270101b';
-import { isHidden } from './tourn-history.js?v=20270101b';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, rulesOf } from './ryder-setup.js?v=20270101b';
+} from './cup.js?v=20270101c';
+import { dualOn, markHtml, markKey, slotOf, slotsOf } from './dual.js?v=20270101c';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20270101c';
+import { createLineup, fitted, membersOf } from './lineup.js?v=20270101c';
+import { createClub, picture } from './club.js?v=20270101c';
+import { resultPicture, sharePicture } from './club-picture.js?v=20270101c';
+import { createCaptain, isSquad } from './captain.js?v=20270101c';
+import { isHidden } from './tourn-history.js?v=20270101c';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, rulesOf } from './ryder-setup.js?v=20270101c';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg, dual } = T;
@@ -99,7 +99,7 @@ export function createCup(T) {
   function pointsTable(rec, r) {
     const rows = pointsBoard(rec.live, r), { count } = holesOf(r), names = firstNames(rec.live.players);
     if (!rows.some(x => x.thru)) return '';
-    return `${label('Stableford points', rec.live.t.settings.ties === 'share' ? '' : 'Ties on countback')}<div class="su-card">${rows.map(x => `<button type="button" class="su-row cup-points is-${x.team}" data-a="match" data-v="${x.match}">${badge(x.pos == null ? '–' : `${x.tied ? '=' : ''}${x.pos}`)}<span class="su-id"><b>${esc(x.ids.map(names).join(' & '))}</b><small>${esc(team(rec, x.team).name)}${x.why ? `. Ahead on ${x.why}` : ''}</small></span><em>${x.thru ? `<b>${x.pts}</b><small>${x.thru >= count ? 'F' : `thru ${x.thru}`}</small>` : ''}</em></button>`).join('')}</div>`;
+    return `${label('Stableford points', rec.live.t.settings.ties === 'share' ? '' : 'Ties on countback')}<div class="su-card">${rows.map(x => `<button type="button" class="su-row sf-row is-${x.team}" data-a="match" data-v="${x.match}">${badge(x.pos == null ? '–' : `${x.tied ? '=' : ''}${x.pos}`)}<span class="su-id"><b>${esc(x.ids.map(names).join(' & '))}</b><small>${esc(team(rec, x.team).name)}${x.why ? `. Ahead on ${x.why}` : ''}</small></span><em>${x.thru ? `<b>${x.pts}</b><small>${x.thru >= count ? 'F' : `thru ${x.thru}`}</small>` : ''}</em></button>`).join('')}</div>`;
   }
   // The session board. from: 'round' = opened while scoring, 'close' = from the approve page
   function session(rec, n = null, { from = null } = {}) {

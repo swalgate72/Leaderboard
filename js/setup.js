@@ -10,16 +10,16 @@ import {
   GAMES, TABS, MODE_LABELS, ALLOWANCES, RULES,
   gameById, gamesFor, isPairsGame, isScramble, isShamble, driveChoices,
   usualDrives, mostDrives, gameChoices, canBeGross, DAYTONA_CAP, RELIEF,
-} from './formats.js?v=20270101b';
-import { teePill, teeTag, teePicker, teeDots, teeBand } from './tee-pill.js?v=20270101b';
-import { createPairer, sectionOf, membersOf, unpaired, whyNot } from './pairs.js?v=20270101b';
-import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20270101b';
+} from './formats.js?v=20270101c';
+import { teePill, teeTag, teePicker, teeDots, teeBand } from './tee-pill.js?v=20270101c';
+import { createPairer, sectionOf, membersOf, unpaired, whyNot } from './pairs.js?v=20270101c';
+import { roundHandicaps, handicapState, strokesOnHole, spreadShots, indivStrokesOnHole, usesFullHandicap, wolfHoles, closingHoles, shortNames } from '../scoring.js?v=20270101c';
 
 import {
   esc, plural, list, initials, chevron, PAIR_NAMES, pairTone, stepBar, stepText, label, seg, footer, gate, avatar, personRow, answer, num, gameList, ticked, shotStrip,
   beforeDraw, redrawn, carry, teeOffCheer, dragOrder,
-} from './setup-ui.js?v=20270101b';
-import { townOf, milesText } from './course-list.js?v=20270101b';
+} from './setup-ui.js?v=20270101c';
+import { townOf, milesText } from './course-list.js?v=20270101c';
 
 export { esc, plural, list, initials, chevron };
 const WORDS = ['no', 'one', 'two', 'three', 'four'];

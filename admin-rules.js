@@ -4,9 +4,9 @@
 // Tested in tests/admin-rules.test.mjs. The pages are in admin-app.js.
 // ================================================================
 
-import { colourProblem } from './js/tee-pill.js?v=20270101b';
-import { currentRound, roundClosed, groupStates, standings, gameName, isLow } from './js/standings.js?v=20270101b';
-import { TEAMS, isCup, cupGame, cupScore, cupPoints, cupWinner, matchState, matchCount, half, sideIds, teamIds, picksIn } from './js/cup.js?v=20270101b';
+import { colourProblem } from './js/tee-pill.js?v=20270101c';
+import { currentRound, roundClosed, groupStates, standings, gameName, isLow } from './js/standings.js?v=20270101c';
+import { TEAMS, isCup, cupGame, cupScore, cupPoints, cupWinner, matchState, matchCount, half, sideIds, teamIds, picksIn } from './js/cup.js?v=20270101c';
 
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const REQ_OPEN = ['new', 'researching', 'provisional', 'awaiting-validation'];

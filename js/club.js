@@ -6,13 +6,13 @@
 // given what it needs as T by js/ryder.js. The server decides who may do what: see Club Match in cloudflare-worker.js.
 // ================================================================
 
-import { esc, plural, list, gate } from './setup-ui.js?v=20270101b';
-import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101b';
-import { currentRound, roundClosed } from './standings.js?v=20270101b';
-import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101b';
-import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101b';
-import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101b';
-import { shrinkPicture } from './club-picture.js?v=20270101b';
+import { esc, plural, list, gate } from './setup-ui.js?v=20270101c';
+import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101c';
+import { currentRound, roundClosed } from './standings.js?v=20270101c';
+import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101c';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101c';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101c';
+import { shrinkPicture } from './club-picture.js?v=20270101c';
 
 const $ = id => document.getElementById(id);
 const tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -299,7 +299,7 @@ export function createClub(T) {
   async function sendResult(rec) {
     if (!rec.mailDue || rec.live?.t.status !== 'finished' || !rec.live.mail?.on) return;
     rec.mailDue = false; await keep(rec);
-    try { const got = await sendTo(rec, 'org', true); if (got.sent) say(`Result emailed to ${addresses(got.sent)}`); } catch (e) { if (e.code === 'offline' || e.status >= 500 && e.code !== 'not_configured') { rec.mailDue = true; await keep(rec); } }
+    try { const got = await sendTo(rec, 'org', true); await T.refresh(rec.code).catch(() => {}); if (got.sent) say(`Result emailed to ${addresses(got.sent)}`); } catch (e) { if (e.code === 'offline' || e.status >= 500 && e.code !== 'not_configured') { rec.mailDue = true; await keep(rec); } }
   }
   function files(rec, as, back) {
     const st = { email: proof()?.email ?? '', pin: '', step: null, files: null, busy: false }, slot = () => (as === 'org' ? 'org' : rec.cap?.asst ? rec.me : rec.cap?.team);
@@ -319,7 +319,7 @@ export function createClub(T) {
           ${mail ? `${label('By email')}${mineHtml}` : ''}
           ${as === 'org' && mail?.on ? `${label('Who else gets it')}<div class="su-card">${tick('caps', s.mailCaps !== false, 'Both captains', 'Once they have added their email')}${tick('helpers', s.mailAsst === true, 'Assistant captains', 'Once they have added their email')}${others.map(x => `<div class="su-row"><span class="su-id"><b>${esc(nameOf(x.who))}</b><small>${esc(x.hint)}</small></span>${tag(x.ok ? 'Ready' : 'Not confirmed', x.ok ? undefined : 'amber')}</div>`).join('')}</div>${others.length ? '' : '<p class="su-lead su-gap">No captain has added an email yet. It is under Result files on their captain’s page.</p>'}` : ''}
           ${mail?.sent ? `<p class="su-lead su-gap">Last sent ${dayTime(mail.sent)}.</p>` : ''}`,
-        foot: mail?.on && mail.list.some(x => x.ok) ? footer(mail.sent || as !== 'org' ? 'Email the result again' : 'Email the result now', { why: over ? '' : 'Ready once a round is closed', note: as === 'org' ? '' : 'Only to your own address' }) : '',
+        foot: mail?.on && mail.list.some(x => x.ok) ? footer(as !== 'org' ? 'Email me the result now' : mail.sent ? 'Email the result again' : 'Email the result now', { why: over ? '' : 'Ready once a round is closed', note: as === 'org' ? '' : 'Only to your own address' }) : '',
         on: {
           ...Object.fromEntries(['pdf', 'xlsx'].map(k => [k, async (_, b) => { const was = b.textContent; b.disabled = true; b.textContent = 'Making it…'; try { const f = await ready(); if (await giveFile(f[k], f.name, k) === 'saved') say('Saved to this device'); } catch (e) { const el = $('cf-err'); if (el) el.textContent = e.message || 'The file could not be made. Try again.'; } if (b.isConnected) { b.disabled = false; b.textContent = was; } }])),
           add: (_, b) => run(b, 'Checking…', async () => { const p = proof(), got = await post(rec, as, 'mail', { email: st.email, ...(p?.email === st.email.trim().toLowerCase() ? { proof: p.proof } : {}) }); take(rec, got.live); st.step = got.asked ? 'pin' : null; draw(); if (got.ok) say('Saved'); }),
