@@ -7,13 +7,13 @@
 // For a Ryder Cup with t.cup.min, where the captains recruit. The server only sends a captain their own team.
 // ================================================================
 
-import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101g';
-import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101g';
-import { currentRound } from './standings.js?v=20270101g';
-import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101g';
-import { pickFromTeam, mergeTeam, spread, mailTo } from './my-team.js?v=20270101g';
-import { teamsOf, keepTeams, nameOf, teamNamed, sameName, logoOf, MOST_TEAMS } from './team-store.js?v=20270101g';
-import { captBadge } from './ryder-setup.js?v=20270101g';
+import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101h';
+import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101h';
+import { currentRound } from './standings.js?v=20270101h';
+import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101h';
+import { pickFromTeam, mergeTeam, spread, mailTo } from './my-team.js?v=20270101h';
+import { teamsOf, keepTeams, nameOf, teamNamed, sameName, logoOf, MOST_TEAMS } from './team-store.js?v=20270101h';
+import { captBadge } from './ryder-setup.js?v=20270101h';
 
 export const isSquad = rec => !!(rec?.squads || rec?.live?.t.cup?.min);
 const TEXT = 500;
@@ -237,8 +237,9 @@ export function createCaptain(T) {
     }); };
     draw();
   }
-  const teamInvite = (rec, k, back) => { const x = team(rec, k); return invitePage(rec, { k, role: 'player', title: `Join ${x.name}`, meta: rec.live.t.name, back, lead: 'Players scan this, or type the code. The same invite works for the whole team.', words: code => `You’re wanted for ${x.name} in ${rec.live.t.name}. Tap the link to join my team on Leaderboard, or enter code ${code} in the app.` }); };
-  const captainInvite = (rec, k, back) => { const x = team(rec, k), who = x.captain?.name ?? 'the captain', first = who.split(' ')[0]; return invitePage(rec, { k, role: 'captain', title: `Invite ${first}`, meta: `Captain of ${x.name}`, back, lead: `For ${esc(first)} only. It works once, and makes whoever opens it captain.`, words: code => `${x.captain ? `${first}, you’re` : 'You’re'} captain of ${x.name} in ${rec.live.t.name}! Tap the link to get Leaderboard, set up your player and ${isClub(rec.live.t) ? 'add your players. They don’t need the app: you can type them in or use a handicap list' : 'pick your team'}. Or enter code ${code} in the app.` }); };
+  const WHO = 'Only the captains and scorers need the app. We need a scorer for each group that goes out.';
+  const teamInvite = (rec, k, back) => { const x = team(rec, k); return invitePage(rec, { k, role: 'player', title: `Join ${x.name}`, meta: rec.live.t.name, back, lead: `Players scan this, or type the code. The same invite works for the whole team.${isClub(rec.live.t) ? ` ${WHO}` : ''}`, words: code => `You’re wanted for ${x.name} in ${rec.live.t.name}. Tap the link to join my team on Leaderboard, or enter code ${code} in the app.` }); };
+  const captainInvite = (rec, k, back) => { const x = team(rec, k), who = x.captain?.name ?? 'the captain', first = who.split(' ')[0]; return invitePage(rec, { k, role: 'captain', title: `Invite ${first}`, meta: `Captain of ${x.name}`, back, lead: `For ${esc(first)} only. It works once, and makes whoever opens it captain.`, words: code => `${x.captain ? `${first}, you’re` : 'You’re'} captain of ${x.name} in ${rec.live.t.name}! Tap the link to get Leaderboard, or enter code ${code} in the app. Then set up your player and ${isClub(rec.live.t) ? `add your players, by typing them in or from a handicap list. ${WHO}` : 'pick your team.'}` }); };
 
   return { captain, liveCap, paintMessage, paintButton, banners, inbox, unread, teamInvite, captainInvite, TEAMS };
 }

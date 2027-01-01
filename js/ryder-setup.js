@@ -4,16 +4,16 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101g';
-import { openRules } from './setup.js?v=20270101g';
-import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101g';
-import { holesOf } from './standings.js?v=20270101g';
-import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101g';
-import { pickFromTeam, teamButtons } from './my-team.js?v=20270101g';
-import { teamsOf, teamNamed, keepLogo, sameName } from './team-store.js?v=20270101g';
-import { clubsPart, clubsWhy, setClub, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270101g';
-import { clubCourse } from './course-sync.js?v=20270101g';
-import { snapCourse, label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101g';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101h';
+import { openRules } from './setup.js?v=20270101h';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101h';
+import { holesOf } from './standings.js?v=20270101h';
+import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101h';
+import { pickFromTeam, teamButtons } from './my-team.js?v=20270101h';
+import { teamsOf, teamNamed, keepLogo, sameName } from './team-store.js?v=20270101h';
+import { clubsPart, clubsWhy, setClub, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270101h';
+import { clubCourse } from './course-sync.js?v=20270101h';
+import { snapCourse, label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101h';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -32,7 +32,7 @@ export const CLUB_RULES = { id: 'club', title: 'Club Match', rules: {
   lead: 'Two clubs, one point for every match.',
   chips: ['Two clubs', 'Match Play or Stableford', 'Captains pick'],
   aim: 'Win more points than the other club. Every match is worth 1 point, and a halved match gives each side ½.',
-  how: ['Each club has a captain, who can play or not. A captain can tick assistants, who can do the same things.', 'Captains bring in their own players: from the club’s handicap list, from friends, or with an invite link.', 'Before each round, both captains choose their pairings in order of play without seeing the other club’s.', 'When both are in, everyone sees the matches at the same moment.', 'If someone can’t play, their captain can swap in another player until the match tees off. Both clubs are told.', 'Each club has one scorer in a match, and both enter every hole. With the dual-scorer check off, one phone scores each match.'],
+  how: ['Each club has a captain, who can play or not. A captain can tick assistants, who can do the same things.', 'Captains bring in their own players: from the club’s handicap list, from friends, or with an invite link.', 'Before each round, both captains choose their pairings in order of play without seeing the other club’s.', 'When both are in, everyone sees the matches at the same moment.', 'If someone can’t play, their captain can swap in another player until the match tees off. Both clubs are told.', 'Each club has one scorer in a match, and both enter every hole. With the dual-scorer check off, one phone scores each match.', 'Only captains and scorers need the app, with a scorer for each group that goes out.'],
   scoring: ['The side that wins more holes wins the match and 1 point.', 'A match level after the last hole gives each side ½.', 'A match ends as soon as one side is further ahead than the holes left. 3&2 means three up with two to play.', 'In Stableford every hole is played, and the side with more points wins the match. In pairs, the better points on each hole count.', 'Level on Stableford points, the last 9, 6, 3 and 1 holes settle it, unless the organiser chose half each.', 'The target is half the points on offer plus ½. If the clubs finish level, the match is drawn.'],
   handicaps: 'The lowest handicap in each match plays off zero and the others get the difference, at the allowance the organiser chose. Pairs playing one ball use a pair handicap. In Stableford everyone plays off their own handicap.',
   example: 'Twelve players a side play six Better Ball matches. That is 6 points, so 3½ wins.',
@@ -187,15 +187,15 @@ export const sizeCard = n => `<div class="su-card"><div class="su-row cap-size">
 export const SEE = [['org', 'Organisers'], ['captain', 'Captains and assistants'], ['scorer', 'Scorers'], ['player', 'Everyone', 'Players, and anyone with the link or code']];
 export const seeText = s => ({ org: 'Organisers only', captain: 'Organisers and captains', scorer: 'Organisers, captains and scorers' })[s.see] ?? 'Everyone';
 const seePart = s => { const at = SEE.findIndex(x => x[0] === (s.see ?? 'player')); return `${label('Who sees the scores during a round')}<div class="su-card">${SEE.map(([k, name, more], i) => `<button type="button" class="su-row tn-tick" role="checkbox" aria-checked="${i <= at}" data-a="see" data-v="${k}"${i ? '' : ' disabled'}><i></i><span class="su-id"><b>${name}</b><small>${more ?? (i ? '' : 'Always')}</small></span></button>`).join('')}</div><p class="su-lead su-gap">${at === 3 ? 'The live board is open to everyone.' : 'Nobody else sees a score until the round is closed, whichever link they use. Then everyone does.'}</p>`; };
-// games: the formats being played, for the choices only some of them have
-export function cupOptions(ctx, s, redraw, { begun = false, games = [], see = true } = {}) {
+// club: a Club Match, where handicaps stay as they are between rounds. games: the formats being played, for the choices only some of them have
+export function cupOptions(ctx, s, redraw, { begun = false, games = [], see = true, club = false } = {}) {
   const points = games.some(onPoints), holes = !games.length || games.some(g => !onPoints(g));
   const set = (k, f = x => x) => v => { s[k] = f(v); ctx.saved?.(); redraw(); };
   return {
     html: `${begun ? '' : `${label('Handicap allowance')}${seg('pct', [...ALLOWANCES.map(p => [p, `${p}%`]), [0, 'Scratch']], s.pct)}
       <p class="su-lead su-gap">${!s.pct ? 'Nobody gets any shots.' : [holes ? 'The lowest handicap in each match plays off zero. The others get the difference.' : '', points ? 'In Stableford everyone gets their own shots.' : ''].filter(Boolean).join(' ')}</p>
-      ${s.pct ? `${label('Handicaps from')}${seg('basis', [['course', 'Course handicap'], ['index', 'Index']], s.basis)}
-      ${label('Change handicaps between rounds')}${seg('change', [['off', 'Off'], ['hand', 'By hand']], s.change)}` : ''}`}
+      ${s.pct ? `${label('Handicaps from')}${seg('basis', [['course', 'Course handicap'], ['index', 'Index']], s.basis)}${club ? '' : `
+      ${label('Change handicaps between rounds')}${seg('change', [['off', 'Off'], ['hand', 'By hand']], s.change)}`}` : ''}`}
       ${points && !begun ? `${label('Level on Stableford points')}${seg('ties', [['countback', 'Countback'], ['share', 'Half each']], s.ties ?? 'countback')}<p class="su-lead su-gap">${s.ties === 'share' ? 'A match level on points gives each side ½.' : 'The better last 9, 6, 3 or 1 holes win it. Half each if they are all the same.'}</p>` : ''}
       ${see ? seePart(s) : ''}
       ${label(DUAL_TITLE, 'Suggested: On')}${seg('dual', [['on', 'On'], ['off', 'Off']], s.dual ? 'on' : 'off')}<p class="su-lead su-gap">${s.dual ? DUAL_TEXT : 'Each match is scored on one phone.'}</p>`,
@@ -247,6 +247,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
   const isClub = !!d.cup.club, NEW = isClub ? 'New Club Match' : 'New Ryder Cup', PUBLISH = isClub ? 'Publish Club Match' : 'Publish Ryder Cup';
   // A setup from before captains recruited: the pages are in a different order now
   if (!d.cup.min) { d.cup.min = Math.max(2, Math.min(...TEAMS.map(k => d.cup.teams[k].players.length)) || MIN_TEAM); d.step = 1; }
+  if (isClub) d.settings.change = 'off';
   d.id ??= newId();
   const save = () => { try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch {} };
   ctx.keepDraft = save;
@@ -442,7 +443,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
     });
   }
   function options() {
-    const part = cupOptions(wctx, d.settings, draw, { games: d.rounds.map(r => r.game) });
+    const part = cupOptions(wctx, d.settings, draw, { games: d.rounds.map(r => r.game), club: isClub });
     page({ back: backTo(2), body: `${part.html}<div class="su-card su-gap"><div class="su-row"><span class="su-id"><b>Second organiser</b><small>They get the same controls</small></span><button type="button" class="su-pill" data-a="second">${d.second ? 'Yes' : 'Add'}</button></div></div>`, foot: footer(ahead('Next: captains')), segs: part.segs, on: { ...part.on, second: () => { d.second = !d.second; redraw(); }, next: () => onward(4) } });
   }
   function review() {
