@@ -4235,6 +4235,8 @@ button.su-row { cursor: pointer; }
 .su-vs { padding: 9px 0; text-align: center; font-size: 15px; font-weight: 700; color: var(--text-muted); }
 .su-vs + .su-card { margin-top: 0; }
 .su-two { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 11px; }
+.su-three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 9px; margin-top: 11px; }
+.su-three .su-pill { max-width: none; min-height: 50px; padding: 0 6px; }
 .su-two .su-pill { max-width: none; min-height: 50px; font-size: 15px; }
 
 /* Options and review */
@@ -4342,6 +4344,7 @@ button.su-row { cursor: pointer; }
 .su-wolf-first .su-pill { max-width: none; min-height: 50px; border-color: var(--wolf-line); color: var(--wolf-ink); font-size: 15px; }
 .su-amber { width: 100%; min-height: 50px; padding: 8px 12px; border: 0; border-radius: 15px; background: var(--wolf); color: var(--wolf-ink); font: 800 15px/1.1 var(--font-ui); cursor: pointer; }
 .su-wolf + .su-amber { margin-top: 11px; }
+.su-pill.su-wide.mt-all { margin: 0 0 11px; }
 .su-pill.su-wide { width: 100%; max-width: none; min-height: 50px; margin-top: 11px; font-size: 15px; }
 @media (max-height: 740px) {
   .wolf-note { margin-bottom: 7px; padding: 7px 12px; }

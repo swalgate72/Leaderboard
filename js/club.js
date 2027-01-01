@@ -6,14 +6,14 @@
 // given what it needs as T by js/ryder.js. The server decides who may do what: see Club Match in cloudflare-worker.js.
 // ================================================================
 
-import { esc, plural, list, gate } from './setup-ui.js?v=20270101d';
-import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101d';
-import { currentRound, roundClosed } from './standings.js?v=20270101d';
-import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101d';
-import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101d';
-import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101d';
-import { shrinkPicture, asData } from './club-picture.js?v=20270101d';
-import { clubCourse } from './course-sync.js?v=20270101d';
+import { esc, plural, list, gate } from './setup-ui.js?v=20270101e';
+import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101e';
+import { currentRound, roundClosed } from './standings.js?v=20270101e';
+import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101e';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101e';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101e';
+import { shrinkPicture, asData } from './club-picture.js?v=20270101e';
+import { clubCourse } from './course-sync.js?v=20270101e';
 
 const $ = id => document.getElementById(id);
 const tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -101,11 +101,11 @@ export function clubsPart({ x, url, saved, redraw, forget = null, renamed = () =
 // ── A handicap, CDH number and email by hand ─────────────────────
 const MAIL_WHY = 'Or their email. When they join Leaderboard with it, this place becomes theirs. Nobody can see it here.';
 // mail: they have not joined yet, so their email can be added for them to claim their place with
-export function editPerson(ctx, p, done, { mail = false } = {}) {
+export function editPerson(ctx, p, done, { mail = false, who = 'Only this club’s captains and the organiser see it.' } = {}) {
   const { app } = ctx;
   ctx.sheet({
     title: p.name, html: `<label class="su-field"><span>Handicap index</span><input id="cb-hcp" type="text" inputmode="decimal" autocomplete="off" value="${esc(app.fmtIndex(p.adj ?? p.hcp))}"></label>
-      <label class="su-field"><span>CDH number, optional</span><input id="cb-cdh" type="text" inputmode="numeric" maxlength="14" autocomplete="off" value="${esc(p.cdh ?? '')}"></label><p class="su-lead">Only this club’s captains and the organiser see it.</p>${mail ? `<label class="su-field"><span>Email, optional${p.mail ? '. One is saved' : ''}</span><input id="cb-mail" type="email" inputmode="email" maxlength="120" autocomplete="off"></label><p class="su-lead">${MAIL_WHY}</p>` : ''}<p class="su-why" data-why></p>`,
+      <label class="su-field"><span>CDH number, optional</span><input id="cb-cdh" type="text" inputmode="numeric" maxlength="14" autocomplete="off" value="${esc(p.cdh ?? '')}"></label><p class="su-lead">${who}</p>${mail ? `<label class="su-field"><span>Email, optional${p.mail ? '. One is saved' : ''}</span><input id="cb-mail" type="email" inputmode="email" maxlength="120" autocomplete="off"></label><p class="su-lead">${MAIL_WHY}</p>` : ''}<p class="su-why" data-why></p>`,
     wire: el => { const a = $('cb-hcp'), b = $('cb-cdh'), c = $('cb-mail'), why = () => gate(el, app.parseIndex(a.value) == null ? 'Enter an index up to 54, such as 12.4' : b.value.trim() && !cdhOf(b.value) ? 'A CDH number is 10 digits' : c?.value.trim() && !emailOf(c.value) ? 'Check the email address' : ''); [a, b, c].filter(Boolean).forEach(i => i.addEventListener('input', why)); why(); },
     buttons: [{ label: 'Save', main: true, stay: true, run: () => { const hcp = app.parseIndex($('cb-hcp').value), cdh = cdhOf($('cb-cdh').value), email = emailOf($('cb-mail')?.value); if (hcp == null) return; ctx.closeSheet(); done({ hcp, ...(cdh ? { cdh } : {}), ...(email ? { email } : {}) }); } }, { label: 'Cancel', quiet: true }],
   });
@@ -116,7 +116,7 @@ export function addGuest(ctx, taken, done) {
   ctx.sheet({
     title: 'Add a guest', text: 'For a player who is not in Leaderboard yet. They can take their place later.',
     html: `${field('cg-name', 'Name', 'type="text" maxlength="40" autocapitalize="words"')}${field('cg-hcp', 'Handicap index', 'type="text" inputmode="decimal"')}${field('cg-cdh', 'CDH number, optional', 'type="text" inputmode="numeric" maxlength="14"')}${field('cg-mail', 'Email, optional', 'type="email" inputmode="email" maxlength="120"')}<p class="su-lead">${MAIL_WHY.replace('Or their email. When', 'When').replace('with it', 'with this email or CDH number')}</p><p class="su-why" data-why></p>`,
-    wire: el => { const v = id => $(id).value.trim(), why = () => gate(el, !v('cg-name') ? 'Enter their name' : have.has(tidy(v('cg-name')).toLowerCase()) ? 'Someone with this name is already in the match' : app.parseIndex(v('cg-hcp')) == null ? 'Enter an index up to 54, such as 12.4' : v('cg-cdh') && !cdhOf(v('cg-cdh')) ? 'A CDH number is 10 digits' : v('cg-mail') && !emailOf(v('cg-mail')) ? 'Check the email address' : ''); el.querySelectorAll('input').forEach(i => i.addEventListener('input', why)); why(); },
+    wire: el => { const v = id => $(id).value.trim(), why = () => gate(el, !v('cg-name') ? 'Enter their name' : have.has(tidy(v('cg-name')).toLowerCase()) ? 'Someone with this name is already in' : app.parseIndex(v('cg-hcp')) == null ? 'Enter an index up to 54, such as 12.4' : v('cg-cdh') && !cdhOf(v('cg-cdh')) ? 'A CDH number is 10 digits' : v('cg-mail') && !emailOf(v('cg-mail')) ? 'Check the email address' : ''); el.querySelectorAll('input').forEach(i => i.addEventListener('input', why)); why(); },
     buttons: [{ label: 'Add to the team', main: true, stay: true, run: () => { const cdh = cdhOf($('cg-cdh').value), email = emailOf($('cg-mail').value), row = { name: tidy($('cg-name').value), hcp: app.parseIndex($('cg-hcp').value), ...(cdh ? { cdh } : {}), ...(email ? { email } : {}) }; if (!row.name || row.hcp == null) return; ctx.closeSheet(); done(row); } }, { label: 'Cancel', quiet: true }],
   });
 }

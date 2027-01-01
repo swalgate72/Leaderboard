@@ -7,11 +7,12 @@
 // For a Ryder Cup with t.cup.min, where the captains recruit. The server only sends a captain their own team.
 // ================================================================
 
-import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101d';
-import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101d';
-import { currentRound } from './standings.js?v=20270101d';
-import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101d';
-import { captBadge } from './ryder-setup.js?v=20270101d';
+import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101e';
+import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101e';
+import { currentRound } from './standings.js?v=20270101e';
+import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101e';
+import { teamOf, pickFromTeam, mergeTeam, keepTeam, sameName, mailTo } from './my-team.js?v=20270101e';
+import { captBadge } from './ryder-setup.js?v=20270101e';
 
 export const isSquad = rec => !!(rec?.squads || rec?.live?.t.cup?.min);
 const TEXT = 500;
@@ -48,9 +49,10 @@ export function createCaptain(T) {
         <div class="su-card cap-count is-${k}"><p><b>${ids.length}</b> of minimum ${min} players recruited</p><div class="cap-bar" role="img" aria-label="${ids.length} of ${min}"><i style="width:${Math.min(100, Math.round(ids.length / min * 100))}%"></i></div>
           <small>${short ? `${plural(short, 'more player')} needed.` : `Squad of ${ids.length}. ${ids.length > playing && playing ? `${playing} play in round ${r?.n ?? t.rounds.length}, so ${ids.length - playing} ${ids.length - playing === 1 ? 'sits' : 'sit'} out.` : 'You can still add more.'}`}</small></div>
         ${t.cup.locked ? '<div class="su-note is-amber"><b>Recruiting is closed</b><span>The organiser has closed it. Ask them if you need another player.</span></div>'
-          : '<div class="su-two"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="invite">Invite link and QR</button></div>'}
-        ${isClub(t) && !t.cup.locked ? '<div class="su-two su-gap"><button type="button" class="su-pill" data-a="guest">Add a guest</button><button type="button" class="su-pill" data-a="hlist">Add from a list</button></div>' : ''}
+          : '<div class="su-two"><button type="button" class="su-pill is-dark" data-a="mine">Pick from my team</button><button type="button" class="su-pill" data-a="invite">Send the invites</button></div>'}
+        ${t.cup.locked ? '' : `<div class="${isClub(t) ? 'su-three' : 'su-two'} su-gap"><button type="button" class="su-pill" data-a="friends">Add friends</button>${isClub(t) ? '<button type="button" class="su-pill" data-a="guest">Add a guest</button><button type="button" class="su-pill" data-a="hlist">From a list</button>' : '<button type="button" class="su-pill" data-a="one1">Add a guest</button>'}</div>`}
         <div class="su-card su-gap">${ids.map(row).join('') || '<p class="su-lead cap-none">Nobody yet. Add friends, or send your team’s invite.</p>'}</div>
+        ${ids.length > 1 ? '<button type="button" class="tn-link" data-a="keepTeam">Save these players to my team</button>' : ''}
         ${rested.length ? `${label('Withdrawn')}<div class="su-card">${rested.map(row).join('')}</div>` : ''}
         ${asst || (me && !plays) ? '' : `<button type="button" class="tn-link" data-a="play">${plays ? 'I’m not playing, only captaining' : 'I’m playing too'}</button>`}
         ${isClub(t) ? `${label('Captain tools')}<div class="su-card">${T.club.tools(rec)}</div>` : ''}
@@ -62,6 +64,7 @@ export function createCaptain(T) {
         pick: () => T.pick(rec, k, 'captain'), board: () => T.session(rec, r.n), home: () => T.home(rec), write: () => write(rec),
         invite: () => teamInvite(rec, k, () => captain(T.all.get(rec.code) ?? rec)),
         guest: () => T.club.guest(rec, k, 'captain', () => captain(T.all.get(rec.code) ?? rec)),
+        mine: () => fromTeam(rec), keepTeam: () => saveSquad(rec), one1: () => addPage(ctx, { guest: true, title: `Add to ${x.name}`, taken: () => rec.live.players.filter(p => x.players.includes(p.id)).map(p => p.name), back: () => captain(rec), done: more => squad(rec, { add: more.map(p => ({ id: newId(), ...p })) }, n => (n ? `${plural(n, 'player')} added` : '')) }),
         friends: () => addPage(ctx, { title: `Add to ${x.name}`, taken: () => rec.live.players.filter(p => x.players.includes(p.id)).map(p => p.name), back: () => captain(rec), done: more => squad(rec, { add: more.map(p => ({ id: newId(), ...p })) }, n => (n ? `${plural(n, 'player')} added` : '')) }),
         one: id => person(rec, id),
         play: () => { const mine = app.me(); if (plays) squad(rec, { remove: [me] }, () => 'You are captain, and not playing'); else if (mine) squad(rec, { add: [{ id: newId(), name: mine.name, hcp: mine.hcp, me: true }] }, () => 'You are in the squad'); },
@@ -78,6 +81,34 @@ export function createCaptain(T) {
     const text = done((change.add?.length ?? 0) - refused.length);
     if (refused.length) sheet({ title: `${list(refused)} can’t be added`, text: 'They are already in this tournament. Ask the organiser if that is wrong.', buttons: [{ label: 'OK', main: true }] }); else if (text) say(text);
   });
+  // ── The captain's own team (js/my-team.js) ─────────────────────
+  const fresh = rec => T.all.get(rec.code) ?? rec;
+  function fromTeam(rec) {
+    const x = team(rec, rec.cap.team), back = () => captain(fresh(rec)), out = rec.live.t.cup.out ?? [];
+    show(rec, () => {});
+    pickFromTeam(ctx, { title: `Players for ${x.name}`, taken: () => rec.live.players.filter(p => x.players.includes(p.id) && !out.includes(p.id)).map(p => p.name), back, save: x.players.length > 1 ? () => saveSquad(rec) : null, done: async picked => {
+      const ok = await run(null, '', async () => {
+        const key = rec.cap.key, got = await api(`/${rec.code}/squad`, 'POST', { key, add: picked.map(({ name, hcp, cid }) => ({ id: newId(), name, hcp, ...(cid ? { cid } : {}) })) }, null, { rec, account: picked.some(p => p.cid) });
+        take(rec, got.live);
+        // What a Club Match can hold as well, so that they can claim their place with it
+        const more = isClub(rec.live.t) ? picked.filter(p => (p.cdh || p.email) && !got.refused.includes(p.name)) : [];
+        let missed = false;
+        if (more.length) await api(`/${rec.code}/roster`, 'POST', { key, how: 'hand', rows: more.map(p => ({ id: rec.live.players.find(q => sameName(q.name, p.name))?.id, name: p.name, ...(p.cdh ? { cdh: p.cdh } : {}), ...(p.email ? { email: p.email } : {}) })) }, rec.secret, { rec }).then(r => take(rec, r.live), e => { missed = true; console.warn('[team] CDH and email not added:', e.code); });
+        const n = picked.length - got.refused.length;
+        if (n && picked.some(p => !p.cid)) teamInvite(rec, rec.cap.team, back); else back();
+        if (got.refused.length) sheet({ title: `${list(got.refused)} can’t be added`, text: 'They are already in this tournament. Ask the organiser if that is wrong.', buttons: [{ label: 'OK', main: true }] });
+        else say(missed ? 'Added, but not their CDH numbers and emails' : `${plural(n, 'player')} added`);
+        return true;
+      });
+      if (!ok) back();
+    } });
+  }
+  async function saveSquad(rec) {
+    const mineNow = await teamOf(app), own = new Set(teamIds(rec.live.t, rec.cap.team)), me = app.me()?.name;
+    const n = mergeTeam(mineNow, rec.live.players.filter(p => own.has(p.id) && !sameName(p.name, me)).map(p => ({ name: p.name, hcp: p.adj ?? p.hcp, cdh: p.cdh, cid: app.friends().find(f => sameName(f.name, p.name))?.cloudPlayerId })));
+    if (!mineNow.name && isClub(rec.live.t)) mineNow.name = team(rec, rec.cap.team).name;
+    try { await keepTeam(app, mineNow); say(n ? `${plural(n, 'player')} saved to my team` : 'They are all in my team already'); } catch { say('That could not be saved on this phone. Try again'); }
+  }
   function person(rec, id) {
     const p = rec.live.players.find(q => q.id === id), t = rec.live.t, out = t.cup.out.includes(id), k = rec.cap.team, picked = pickRound(rec.live), locked = picked && T.sent(rec, picked, k)?.ids.includes(id);
     sheet({ title: p.name, text: out ? 'Withdrawn, so not in your picks.' : rec.live.joined.includes(id) ? 'They have opened the tournament, so they get your messages.' : 'They have not opened the tournament yet. Send them your team’s invite so they get your messages.' + (isClub(t) ? ' Their place, handicap and matches stay as they are.' : ''), buttons: [
@@ -172,20 +203,31 @@ export function createCaptain(T) {
   // ================================================================
   // INVITES
   // ================================================================
+  // Who has not opened the match yet, so the same invite can go to each by name. Sent marks stay on this phone.
+  function waiting(rec, k, mineNow) {
+    const { t, players, joined } = rec.live, own = new Set(teamIds(t, k)), cap = t.cup.teams[k].captain?.id;
+    return players.filter(p => own.has(p.id) && p.id !== cap && p.id !== rec.me && !joined.includes(p.id)).map(p => { const s = mineNow.players.find(q => sameName(q.name, p.name)); return { id: p.id, name: p.name, email: s?.email, told: !!(s?.cid ?? app.friends().find(f => sameName(f.name, p.name))?.cloudPlayerId) }; });
+  }
   async function invitePage(rec, { k, role, title, meta, words, lead, back }) {
     let got;
+    const mineNow = role === 'player' ? await teamOf(app) : null;
     const ok = await run(null, '', async () => { got = await api(`/${rec.code}/invite/${k}`, 'POST', { role, ...(role === 'player' && rec.cap?.team === k ? { key: rec.cap.key } : {}) }, rec.secret, { rec }); return true; });
     if (!ok) return;
     const url = T.linkFor(got.invite), text = words(got.invite);
     show(rec, () => {});
-    page({
+    const sent = ids => { const now = fresh(rec); now.invited = { ...now.invited, ...Object.fromEntries(ids.map(id => [id, Date.now()])) }; keep(now); draw(); };
+    const draw = () => { const wait = mineNow ? waiting(fresh(rec), k, mineNow) : [], mail = wait.filter(p => p.email), at = fresh(rec).invited ?? {}; page({
       key: `invite-${got.invite}`, title, meta, back,
-      body: `<div class="su-card tn-qr">${isClub(rec.live.t) ? T.club.crest(rec, k, 'is-big') : ''}<div id="tn-qr" aria-hidden="true"></div><b>${got.invite}</b><p>${lead}</p></div>
-        <button type="button" class="tn-dark" data-a="share">Send the invite</button><button type="button" class="su-second tn-wide" data-a="copy">Copy the message</button>
+      body: `${wait.length ? `${label('Not in the match on their phone yet', String(wait.length))}${mail.length ? `<button type="button" class="su-second tn-wide" data-a="mail">Email ${mail.length > 1 ? `the ${mail.length} with an address` : esc(mail[0].name)}</button>` : ''}<div class="su-card su-gap">${wait.map(p => `<div class="su-row">${avatar(p.name)}<span class="su-id"><b>${esc(p.name)}</b><small>${at[p.id] ? `Sent ${dayTime(at[p.id])}` : p.told ? 'Told in their app' : 'Not sent yet'}</small></span><button type="button" class="su-pill${at[p.id] || p.told ? '' : ' is-dark'}" data-a="to" data-v="${p.id}" aria-label="Send the invite to ${esc(p.name)}">${at[p.id] ? 'Send again' : 'Send'}</button></div>`).join('')}</div>` : ''}${wait.length ? label('Or one invite for everyone') : ''}<div class="su-card tn-qr">${isClub(rec.live.t) ? T.club.crest(rec, k, 'is-big') : ''}<div id="tn-qr" aria-hidden="true"></div><b>${got.invite}</b><p>${lead}</p></div>
+        <button type="button" class="tn-dark" data-a="share">${mineNow ? 'Send to a group chat' : 'Send the invite'}</button><button type="button" class="su-second tn-wide" data-a="copy">Copy the message</button>
         ${label('What they get')}<div class="su-card cap-words">${esc(text)}<br>${esc(url)}</div>`,
-      on: { share: () => share({ title: rec.name, text, url }), copy: async (_, b) => { const all = `${text}\n${url}`; try { await navigator.clipboard.writeText(all); b.textContent = 'Copied'; } catch { app.showCopy('Copy this message', all); } } },
+      on: {
+        to: async id => { const p = wait.find(q => q.id === id); if (await share({ title: rec.name, text: `${p.name.split(' ')[0]}, ${text[0].toLowerCase()}${text.slice(1)}`, url })) sent([id]); },
+        mail: () => { location.href = mailTo(mail.map(p => p.email), `${rec.name}: ${title}`, `${text}\n\n${url}`); sent(mail.map(p => p.id)); },
+        share: () => share({ title: rec.name, text, url }), copy: async (_, b) => { const all = `${text}\n${url}`; try { await navigator.clipboard.writeText(all); b.textContent = 'Copied'; } catch { app.showCopy('Copy this message', all); } } },
       wire: async el => { const at = el.querySelector('#tn-qr'); try { at.innerHTML = await app.qr(url); } catch { at.textContent = 'QR unavailable. Send the link or code instead.'; } },
-    });
+    }); };
+    draw();
   }
   const teamInvite = (rec, k, back) => { const x = team(rec, k); return invitePage(rec, { k, role: 'player', title: `Join ${x.name}`, meta: rec.live.t.name, back, lead: 'Players scan this, or type the code. The same invite works for the whole team.', words: code => `You’re wanted for ${x.name} in ${rec.live.t.name}. Tap the link to join my team on Leaderboard, or enter code ${code} in the app.` }); };
   const captainInvite = (rec, k, back) => { const x = team(rec, k), who = x.captain?.name ?? 'the captain', first = who.split(' ')[0]; return invitePage(rec, { k, role: 'captain', title: `Invite ${first}`, meta: `Captain of ${x.name}`, back, lead: `For ${esc(first)} only. It works once, and makes whoever opens it captain.`, words: code => `${x.captain ? `${first}, you’re` : 'You’re'} captain of ${x.name} in ${rec.live.t.name}! Tap the link to get Leaderboard, set up your player and ${isClub(rec.live.t) ? 'add your players. They don’t need the app: you can type them in or use a handicap list' : 'pick your team'}. Or enter code ${code} in the app.` }); };
