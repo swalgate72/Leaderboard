@@ -10,12 +10,21 @@
 // cloudflare-worker.js has the same sums for need() and the reveal.
 // ================================================================
 
-import { gameById } from './formats.js?v=20261230k';
-import { matchRun, currentRound, roundClosed, holesOf, differing } from './standings.js?v=20261230k';
+import { gameById } from './formats.js?v=20270101a';
+import { matchRun, currentRound, roundClosed, holesOf, differing } from './standings.js?v=20270101a';
 
 export const TEAMS = ['blue', 'red'];
 export const other = team => (team === 'blue' ? 'red' : 'blue');
 export const isCup = t => !!t?.cup;
+// A Club Match is the same between two clubs: Blue is the home club, Red the away club, each with its own colour and crest
+export const isClub = t => !!t?.cup?.club;
+export const cupKind = t => (isClub(t) ? 'Club Match' : 'Ryder Cup');
+// White words have to be easy to read on every one of these
+export const COLOURS = [['Navy', '#1e3a6e'], ['Blue', '#1b4fa3'], ['Teal', '#0f6363'], ['Green', '#14612f'], ['Dark green', '#0d3d24'], ['Maroon', '#7a1f35'], ['Red', '#b3202c'], ['Orange', '#a84300'], ['Gold', '#7a5200'], ['Purple', '#5b2a86'], ['Pink', '#a8256f'], ['Black', '#1c1f24'], ['Grey', '#525c66']];
+const mixed = (hex, part) => `#${[1, 3, 5].map(i => Math.round(255 - (255 - parseInt(hex.slice(i, i + 2), 16)) * part).toString(16).padStart(2, '0')).join('')}`;
+/** What the styles need to show two clubs in their own colours. Empty for a Ryder Cup. */
+export const coloursOf = cup => (cup?.club ? Object.fromEntries(TEAMS.flatMap(k => (/^#[0-9a-f]{6}$/.test(cup.teams[k].colour ?? '') ? [[`--cup-${k}`, cup.teams[k].colour], [`--cup-${k}-tint`, mixed(cup.teams[k].colour, 0.11)]] : []))) : {});
+export const styleOf = cup => Object.entries(coloursOf(cup)).map(([k, v]) => `${k}:${v}`).join(';');
 
 // engine = the game in js/formats.js that scores it. After the shared drive, a Shamble match is Better Ball.
 export const CUP_GAMES = [

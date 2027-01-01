@@ -5,13 +5,13 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20261230k';
-import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20261230k';
-import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20261230k';
-import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20261230k';
-import { teePicker, teeTag } from './tee-pill.js?v=20261230k';
-import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20261230k';
-import { shortNames } from '../scoring.js?v=20261230k';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20270101a';
+import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20270101a';
+import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20270101a';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20270101a';
+import { teePicker, teeTag } from './tee-pill.js?v=20270101a';
+import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20270101a';
+import { shortNames } from '../scoring.js?v=20270101a';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -354,7 +354,8 @@ const STEP_TITLES = { 1: 'New tournament', 2: 'Choose a game', 3: 'Rounds and co
 // Why the details can't be left yet
 export const detailsWhy = d => (!d.name.trim() ? 'Give the tournament a name to continue' : d.starts && d.ends && d.ends < d.starts ? 'The end date is before the start date' : '');
 
-export function startWizard(ctx, { resume = false, seed = {} } = {}) {
+// kind: 'cup' or 'club' for a new one between two teams, which has pages of its own
+export function startWizard(ctx, { resume = false, seed = {}, kind = null } = {}) {
   const { app } = ctx;
   let d = resume ? readDraft() : null;
   if (d?.kind === 'cup') { ctx.startCup(d); return; }
@@ -369,6 +370,7 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
     if (me) { d.me = newId(); d.players.push({ id: d.me, name: me.name, hcp: me.hcp }); }
   }
   d.id ??= newId();   // names it in Tournaments, History
+  if (kind) { ctx.startCup(d, kind === 'club'); return; }
   // A draft from when every group had one size keeps the groups it has
   if (d.size) { d.moved ||= d.groups.length > 1; delete d.size; d.settings.size = MAX_ON_PHONE; }
   // A draft from before pairs were made by hand has them in the order of each group
@@ -393,15 +395,13 @@ export function startWizard(ctx, { resume = false, seed = {} } = {}) {
   function details() {
     const more = d.rounds.length > 4 || d.more;
     page({
-      back: ctx.hub,
-      body: `${label('What kind of tournament?')}${seg('kind', [['points', 'Leaderboard'], ['cup', 'Ryder Cup']], 'points')}
-        <label class="su-field"><span>Tournament name</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
+      back: ctx.choose,
+      body: `<label class="su-field"><span>Tournament name</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
         <label class="su-field"><span>Description, optional</span><input id="tw-desc" type="text" maxlength="300" autocomplete="off" placeholder="Anything players should know" value="${esc(d.desc)}"></label>
         <div class="su-two"><label class="su-field"><span>Starts, optional</span><input id="tw-starts" type="date" value="${esc(d.starts ?? '')}"></label><label class="su-field"><span>Ends, optional</span><input id="tw-ends" type="date" value="${esc(d.ends ?? '')}"></label></div>
         ${label('How many rounds?')}${seg('rounds', [[1, 1], [2, 2], [3, 3], [4, 4], ...(more ? [[5, 5], [6, 6], [7, 7], [8, 8]] : [['more', 'More']])], d.rounds.length)}`,
       foot: footer(ahead('Next: game'), { why: detailsWhy(d) }),
       segs: {
-        kind: v => { if (v === 'cup') ctx.startCup(d); },
         rounds: v => {
           if (v === 'more') { d.more = true; draw(); return; }
           while (d.rounds.length > v) d.rounds.pop();

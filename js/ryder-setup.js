@@ -4,12 +4,13 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20261230k';
-import { openRules } from './setup.js?v=20261230k';
-import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20261230k';
-import { holesOf } from './standings.js?v=20261230k';
-import { TEAMS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20261230k';
-import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20261230k';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101a';
+import { openRules } from './setup.js?v=20270101a';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101a';
+import { holesOf } from './standings.js?v=20270101a';
+import { TEAMS, COLOURS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101a';
+import { clubsPart, clubsWhy, listPage, editPerson, dress, picture } from './club.js?v=20270101a';
+import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101a';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -23,6 +24,19 @@ export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
   choices: ['Foursomes, Better Ball, Greensomes, Scramble, Shamble or Singles for each round', 'Handicap allowance, or scratch', 'Dual-scorer check, on or off at any time'],
   note: 'A team can have more players than play in a round. The captain chooses who sits out.',
 } };
+
+export const CLUB_RULES = { id: 'club', title: 'Club Match', rules: {
+  lead: 'Two clubs, one point for every match.',
+  chips: ['Two clubs', 'Match Play', 'Captains pick'],
+  aim: 'Win more points than the other club. Every match is worth 1 point, and a halved match gives each side ½.',
+  how: ['Each club has a captain, who can play or not. A captain can tick assistants, who can do the same things.', 'Captains bring in their own players: from the club’s handicap list, from friends, or with an invite link.', 'Before each round, both captains choose their pairings in order of play without seeing the other club’s.', 'When both are in, everyone sees the matches at the same moment.', 'If someone can’t play, their captain can swap in another player until the match tees off. Both clubs are told.', 'Each club has one scorer in a match, and both enter every hole. With the dual-scorer check off, one phone scores each match.'],
+  scoring: ['The side that wins more holes wins the match and 1 point.', 'A match level after the last hole gives each side ½.', 'A match ends as soon as one side is further ahead than the holes left. 3&2 means three up with two to play.', 'The target is half the points on offer plus ½. If the clubs finish level, the match is drawn.'],
+  handicaps: 'The lowest handicap in each match plays off zero and the others get the difference, at the allowance the organiser chose. Pairs playing one ball use a pair handicap.',
+  example: 'Twelve players a side play six Better Ball matches. That is 6 points, so 3½ wins.',
+  choices: ['Better Ball, Foursomes, Greensomes, Scramble, Shamble or Singles for each round', 'Club colours, crests and a sponsor', 'Handicap allowance, or scratch', 'Dual-scorer check, on or off at any time'],
+  note: 'Every swap, handicap change and assistant is kept in the record of changes.',
+} };
+export const rulesOf = t => (t?.cup?.club ? CLUB_RULES : RYDER_RULES);
 
 // ── Team names and scores, always Blue on the left ───────────────
 /** The captain's badge, beside their name wherever they are shown. */
@@ -111,7 +125,7 @@ export function pickCaptain(ctx, { cup, k, players = [], done }) {
 export function renameTeam(ctx, cup, k, done) {
   const x = cup.teams[k];
   ctx.sheet({
-    title: k === 'blue' ? 'Blue team' : 'Red team',
+    title: cup.club ? (k === 'blue' ? 'Home club' : 'Away club') : k === 'blue' ? 'Blue team' : 'Red team',
     html: `<label class="su-field"><span>Team name</span><input id="ct-name" type="text" maxlength="24" autocapitalize="words" autocomplete="off" value="${esc(x.name)}"></label>
       <label class="su-field"><span>Short name for the board, up to 4 letters</span><input id="ct-short" type="text" maxlength="4" autocapitalize="characters" autocomplete="off" value="${esc(x.short)}"></label><p class="su-why" data-why></p>`,
     wire: el => el.querySelector('#ct-name').addEventListener('input', e => gate(el, e.target.value.trim() ? '' : 'Type a name for the team')),
@@ -195,7 +209,7 @@ const STEPS = ['', 'details', 'rounds', 'handicaps', 'captains', 'players', 'rev
 const STEP_TITLES = ['', 'New Ryder Cup', 'Rounds and formats', 'Handicaps', 'Choose the captains', 'Players, optional', 'Ready to publish?'];
 const MIN_TEAM = 12, MOST = 72;   // the size it starts at, and the most the server takes
 
-export function startCupWizard(ctx, { draft }) {
+export function startCupWizard(ctx, { draft, club = false }) {
   const { app } = ctx, d = draft, st = { picked: null };
   if (d.kind !== 'cup') {
     const first = d.rounds[0], team = (name, short) => ({ name, short, players: [], captain: null, turn: 0 });
@@ -205,7 +219,13 @@ export function startCupWizard(ctx, { draft }) {
       rounds: ['foursomes', 'betterball', 'singles'].map((game, i) => ({ ...first, n: i + 1, game, turns: { blue: 0, red: 0 }, date: null, groups: [] })),
       own: [], open: 0, back: false,
     });
+    if (club) {
+      const side = colour => ({ ...team('', ''), colour: COLOURS.find(c => c[0] === colour)[1] });
+      Object.assign(d, { auto: d.name || '', cup: { ...d.cup, club: true, teams: { blue: side('Navy'), red: side('Maroon') }, sponsor: { name: '' } }, rounds: [{ ...d.rounds[0], game: 'betterball' }] });
+      d.settings.game = 'club';
+    }
   }
+  const isClub = !!d.cup.club, NEW = isClub ? 'New Club Match' : 'New Ryder Cup', PUBLISH = isClub ? 'Publish Club Match' : 'Publish Ryder Cup';
   // A setup from before captains recruited: the pages are in a different order now
   if (!d.cup.min) { d.cup.min = Math.max(2, Math.min(...TEAMS.map(k => d.cup.teams[k].players.length)) || MIN_TEAM); d.step = 1; }
   d.id ??= newId();
@@ -213,7 +233,7 @@ export function startCupWizard(ctx, { draft }) {
   ctx.keepDraft = save;
   const wctx = { ...ctx, saved: save };
   const redraw = () => { save(); draw(); }, go = step => { d.step = step; st.picked = null; redraw(); };
-  const page = p => ctx.page({ title: STEP_TITLES[d.step], meta: d.name.trim() || 'New Ryder Cup', step: d.step, stepName: STEPS[d.step], ...p, key: `cup${d.step}` });
+  const page = p => ctx.page({ title: d.step === 1 ? NEW : STEP_TITLES[d.step], meta: d.name.trim() || NEW, step: d.step, stepName: STEPS[d.step], ...p, key: `cup${d.step}` });
   // After an Edit from the review, the way forward leads straight back there
   const jump = v => { const [step, i] = String(v).split(':').map(Number); if (i >= 0) d.open = i; d.back = true; go(step); };
   const onward = step => { if (d.back) { d.back = false; go(6); } else go(step); };
@@ -221,11 +241,32 @@ export function startCupWizard(ctx, { draft }) {
   const asT = () => ({ status: 'open', cup: d.cup, rounds: d.rounds, settings: d.settings });
   let publishing = false;
 
-  function details() {
+  // Two clubs: names, colours and crests come first, and name the match
+  function clubs() {
+    const x = d.cup, auto = () => TEAMS.map(k => x.teams[k].name.trim()).filter(Boolean).join(' v ').slice(0, 60), why = () => clubsWhy(x) || detailsWhy(d);
+    const part = clubsPart({
+      x, url: slot => (slot === 'sponsor' ? x.sponsor : x.teams[slot]).art, saved: save, redraw, fail: app.toast, short: shortOf, ready: el => gate(el, why()),
+      renamed: el => { if (d.name === d.auto) { d.name = auto(); el.querySelector('#tw-name').value = d.name; } d.auto = auto(); },
+    });
     page({
-      back: ctx.hub,
-      body: `${label('What kind of tournament?')}${seg('kind', [['points', 'Leaderboard'], ['cup', 'Ryder Cup']], 'cup')}
-        <p class="su-lead su-gap">Two teams. Captains recruit their players and pick their pairings in secret, and every match is worth a point.</p>
+      back: ctx.choose,
+      body: `<p class="su-lead">Two clubs. Captains bring in their own players and pick in secret, and every match is worth a point.</p>${part.html}
+        <label class="su-field"><span>Name of the match</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
+        <label class="su-field"><span>Date, optional</span><input id="tw-starts" type="date" value="${esc(d.starts ?? '')}"></label>
+        <label class="su-field"><span>Description, optional</span><input id="tw-desc" type="text" maxlength="300" autocomplete="off" placeholder="Anything players should know" value="${esc(d.desc)}"></label>
+        ${label('Players for each club')}${sizeCard(d.cup.min)}${part.sponsor}
+        <button type="button" class="tn-link" data-a="rules">How a Club Match works</button>`,
+      foot: footer(ahead('Next: course and format'), { why: why() }),
+      on: { ...part.on, rules: () => openRules(CLUB_RULES), size: v => { d.cup.min = sizeStep(d.cup.min, Number(v)); redraw(); },
+        next: () => { if (why()) return; if (d.starts) d.rounds[0].date ??= d.starts; TEAMS.forEach(k => { const t = x.teams[k]; t.name = t.name.trim(); t.short ||= shortOf(t.name); }); onward(2); } },
+      wire: el => { part.wire(el); ['name', 'desc', 'starts'].forEach(k => el.querySelector(`#tw-${k}`).addEventListener('input', e => { d[k] = k === 'starts' ? e.target.value || null : e.target.value; if (k === 'starts') d.rounds[0].date = d[k]; save(); gate(el, why()); })); },
+    });
+  }
+  function details() {
+    if (isClub) { clubs(); return; }
+    page({
+      back: ctx.choose,
+      body: `<p class="su-lead">Two teams. Captains recruit their players and pick their pairings in secret, and every match is worth a point.</p>
         <label class="su-field"><span>Tournament name</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
         <label class="su-field"><span>Description, optional</span><input id="tw-desc" type="text" maxlength="300" autocomplete="off" placeholder="Anything players should know" value="${esc(d.desc)}"></label>
         <div class="su-two"><label class="su-field"><span>Starts, optional</span><input id="tw-starts" type="date" value="${esc(d.starts ?? '')}"></label><label class="su-field"><span>Ends, optional</span><input id="tw-ends" type="date" value="${esc(d.ends ?? '')}"></label></div>
@@ -233,7 +274,6 @@ export function startCupWizard(ctx, { draft }) {
         ${label('Minimum team size')}${sizeCard(d.cup.min)}
         <button type="button" class="tn-link" data-a="rules">How a Ryder Cup works</button>`,
       foot: footer(ahead('Next: rounds'), { why: detailsWhy(d) }),
-      segs: { kind: v => { if (v === 'points') { clearDraft(); ctx.startPlain({ id: d.id, name: d.name, desc: d.desc, starts: d.starts, ends: d.ends }); ctx.keepDraft(); } } },
       on: {
         rules: () => openRules(RYDER_RULES), team: k => renameTeam(ctx, d.cup, k, redraw), size: v => { d.cup.min = sizeStep(d.cup.min, Number(v)); redraw(); },
         next: () => {
@@ -272,20 +312,31 @@ export function startCupWizard(ctx, { draft }) {
       on: { choose, next: () => onward(5) },
     });
   }
+  // A club's list goes straight into its team
+  const fromList = k => listPage(ctx, { team: d.cup.teams[k].name, squad: d.players.filter(p => d.cup.teams[k].players.includes(p.id)), others: d.players.filter(p => d.cup.teams[k === 'blue' ? 'red' : 'blue'].players.includes(p.id)).map(p => p.name), back: redraw, done: rows => {
+    rows.forEach(r => {
+      const had = d.players.find(p => p.id === r.id || p.name.trim().toLowerCase() === r.name.trim().toLowerCase()), p = had ?? { id: newId(), name: r.name };
+      Object.assign(p, { hcp: r.hcp, ...(r.cdh ? { cdh: r.cdh } : {}) });
+      if (!had) d.players.push(p);
+      if (!TEAMS.some(q => d.cup.teams[q].players.includes(p.id))) d.cup.teams[k].players.push(p.id);
+    });
+    redraw(); app.toast(`${plural(rows.length, 'player')} saved`);
+  } });
   const addMore = guest => addPage(ctx, { guest, taken: () => d.players.map(p => p.name), back: draw, done: more => { more.forEach(p => d.players.push({ id: newId(), ...p })); redraw(); } });
   function players() {
     const part = teamsPart(ctx, st, redraw, { cup: d.cup, players: d.players, choose, bar: () => '<button type="button" class="su-pill" data-a="one">Handicap or take out</button>' });
-    const deal = d.players.length > 3 ? dealTeams(d.cup, d.players, () => { st.picked = null; redraw(); }, app.toast) : { html: '', on: {} };
+    const deal = d.players.length > 3 && !isClub ? dealTeams(d.cup, d.players, () => { st.picked = null; redraw(); }, app.toast) : { html: '', on: {} };
     page({
       back: backTo(4),
       body: `${st.picked ? '' : '<p class="su-lead">Your captains recruit their own players, so you can skip this. Or add anyone you already know is playing.</p>'}
-        <div class="su-two"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="guest">Add guest</button></div>
+        ${isClub ? `${label('From a handicap list')}<div class="su-two">${TEAMS.map(k => `<button type="button" class="su-pill is-dark" data-a="list" data-v="${k}">${esc(d.cup.teams[k].name)}</button>`).join('')}</div>${label('Or one at a time')}` : ''}
+        <div class="su-two"><button type="button" class="su-pill${isClub ? '' : ' is-dark'}" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="guest">Add guest</button></div>
         ${d.players.length ? `<div class="su-gap">${deal.html}${part.html}</div>` : ''}`,
       foot: footer(ahead('Next: review')),
       on: {
-        ...part.on, ...deal.on, friends: () => addMore(false), guest: () => addMore(true), next: () => { d.back = false; go(6); },
+        ...part.on, ...deal.on, list: fromList, friends: () => addMore(false), guest: () => addMore(true), next: () => { d.back = false; go(6); },
         one: () => { const id = st.picked, p = d.players.find(x => x.id === id); ctx.sheet({ title: p.name, buttons: [
-          { label: 'Change handicap', main: true, stay: true, run: () => { ctx.closeSheet(); ctx.askIndex(p.name, app.fmtIndex(p.hcp), h => { p.hcp = h; redraw(); }); } },
+          { label: isClub ? 'Handicap and CDH number' : 'Change handicap', main: true, stay: true, run: () => { ctx.closeSheet(); if (isClub) { editPerson(ctx, p, x => { Object.assign(p, x); redraw(); }); return; } ctx.askIndex(p.name, app.fmtIndex(p.hcp), h => { p.hcp = h; redraw(); }); } },
           { label: 'Take out', danger: true, run: () => { d.players = d.players.filter(x => x !== p); if (id === d.me) d.me = null; st.picked = null; TEAMS.forEach(k => { const x = d.cup.teams[k]; x.players = x.players.filter(i => i !== id); if (x.captain?.id === id) x.captain = null; }); redraw(); } }, { label: 'Cancel', quiet: true }] }); },
       },
     });
@@ -300,12 +351,12 @@ export function startCupWizard(ctx, { draft }) {
     page({
       back: backTo(5),
       body: `${d.desc ? `<p class="su-lead">${esc(d.desc)}</p>` : ''}
-        <div class="cup-names">${TEAMS.map(k => { const x = d.cup.teams[k]; return `<div class="is-${k}"><b>${esc(x.name)}</b><small>${plural(x.players.length, 'player')} so far<br>${x.captain ? `${captBadge()} ${esc(x.captain.name)}` : 'No captain yet'}</small></div>`; }).join('')}</div>
+        <div class="cup-names">${TEAMS.map(k => { const x = d.cup.teams[k]; return `<div class="is-${k}">${picture(x.art)}<b>${esc(x.name)}</b><small>${plural(x.players.length, 'player')} so far<br>${x.captain ? `${captBadge()} ${esc(x.captain.name)}` : 'No captain yet'}</small></div>`; }).join('')}</div>
         ${pointsCard(t)}
         ${label('Your choices')}<div class="su-card">
           ${answer('Name', esc(d.name), 1)}
           ${d.rounds.map((r, i) => answer(`Round ${i + 1}, ${cupGame(r.game).title}`, roundText(ctx.app, r), `2:${i}`)).join('')}
-          ${answer('Minimum team size', plural(d.cup.min, 'player'), 1)}
+          ${answer('Minimum team size', plural(d.cup.min, 'player'), 1)}${isClub ? answer('Sponsor', esc(d.cup.sponsor.name.trim()) || (d.cup.sponsor.art ? 'Logo only' : 'None'), 1) : ''}
           ${answer('Captains', TEAMS.map(k => `${esc(d.cup.teams[k].name)}: ${esc(d.cup.teams[k].captain?.name ?? 'not chosen')}`).join('<br>'), 4)}
           ${answer('Players so far', d.players.length ? TEAMS.map(k => `${esc(d.cup.teams[k].name)}, ${d.cup.teams[k].players.length}`).join('<br>') : 'The captains recruit them', 5)}
           ${answer('Handicaps', s.pct ? `${s.pct}% of ${s.basis === 'index' ? 'index' : 'course handicap'}, off the lowest in the match` : 'Scratch, no shots', 3)}
@@ -313,23 +364,27 @@ export function startCupWizard(ctx, { draft }) {
         ${loose.length ? `<div class="su-note is-amber"><b>${plural(loose.length, 'player')} without a team</b><span>${esc(list(loose.map(p => p.name)))}. You can put them in a team after you publish.</span></div>` : ''}
         ${noCap.length ? `<div class="su-note is-amber"><b>${esc(list(noCap.map(k => d.cup.teams[k].name)))} ${noCap.length > 1 ? 'have' : 'has'} no captain</b><span>You can choose one later. Until then you recruit and pick for them.</span></div>` : ''}
         ${loose.length ? '<button type="button" class="su-second tn-wide" data-a="teams">Change the teams</button>' : ''}<p class="su-err" id="tw-pub"></p>`,
-      foot: footer(publishing ? 'Publishing…' : 'Publish Ryder Cup', { why: no >= 0 ? `Round ${no + 1} needs at least ${cupGame(d.rounds[no].game).size} players in each team` : '', note: 'Your captains are told, or you send them their invite' }),
+      foot: footer(publishing ? 'Publishing…' : PUBLISH, { why: no >= 0 ? `Round ${no + 1} needs at least ${cupGame(d.rounds[no].game).size} players in each team` : '', note: 'Your captains are told, or you send them their invite' }),
       on: { edit: jump, teams: () => jump(5), next: publish },
     });
   }
   async function publish(_, btn) {
     if (publishing) return;
+    // The pictures follow once the match is there to hold them
+    const arts = isClub ? Object.fromEntries([...TEAMS.map(k => [k, d.cup.teams[k].art]), ['sponsor', d.cup.sponsor.art]].filter(x => x[1])) : {};
+    const bare = !isClub ? d.cup : { ...d.cup, sponsor: { name: d.cup.sponsor.name.trim() }, teams: Object.fromEntries(TEAMS.map(k => { const { art: _a, ...x } = d.cup.teams[k]; return [k, x]; })) };
     publishing = true; btn.disabled = true; btn.textContent = 'Publishing…';
     try {
-      await ctx.create({ name: d.name.trim(), desc: d.desc.trim(), starts: d.starts, ends: d.ends, settings: d.settings, rounds: d.rounds.map((r, i) => ({ ...r, n: i + 1, groups: [] })), players: d.players, cup: d.cup }, d.me, !!d.second);
+      await ctx.create({ name: d.name.trim(), desc: d.desc.trim(), starts: d.starts, ends: d.ends, settings: d.settings, rounds: d.rounds.map((r, i) => ({ ...r, n: i + 1, groups: [] })), players: d.players, cup: bare }, d.me, !!d.second, arts);
       clearDraft();
     } catch (e) {
       const el = document.getElementById('tw-pub');
       if (el) el.textContent = e.message;
-      if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Publish Ryder Cup'; }
+      if (btn.isConnected) { btn.disabled = false; btn.textContent = PUBLISH; }
     } finally { publishing = false; }
   }
   function draw() {
+    dress(d.cup);
     if (d.step > 2 && !d.rounds[0].course) d.step = 2;
     ({ 1: details, 2: rounds, 3: options, 4: captains, 5: players, 6: review }[d.step] ?? details)();
   }

@@ -5174,3 +5174,47 @@ select.is-tee option { background: #fff; color: #000; }
   .is-lit { animation: live-lit 1.8s ease-out var(--lit, 0ms) both; }
   @keyframes live-lit { 0%, 45% { outline-color: #ffd34d; } 100% { outline-color: transparent; } }
 }
+
+/* ================================================================
+   CLUB MATCH — js/club.js. Each club's own colour comes in through --cup-blue and --cup-red
+   ================================================================ */
+.club-crest { display: block; flex: none; width: 34px; height: 34px; padding: 3px; border-radius: 9px; background: #fff; object-fit: contain; }
+.club-crest[hidden] { display: none; }
+.club-crest.is-big { width: 74px; height: 74px; margin: 0 auto 10px; padding: 5px; border-radius: 16px; }
+.cap-hero > .club-crest.is-big { position: relative; margin: 0 0 11px; }
+.sky-team:has(.club-crest:not([hidden])) { align-content: center; gap: 4px; padding: 6px 3px; font-size: 14px; }
+.sky-sponsor { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 11px; background: #fff; color: #10182a; font-size: 13.5px; }
+.sky-sponsor .club-crest { width: auto; max-width: 110px; height: 32px; padding: 0; border-radius: 0; }
+.cup-names .club-crest { margin-bottom: 8px; }
+.cup-won .club-crest { display: inline-block; margin-right: 9px; vertical-align: -9px; }
+.club-board { margin-bottom: 11px; }
+.club-tools { margin-top: 11px; padding: 14px 15px; }
+.club-tools b { font-size: 17px; font-weight: 900; }
+.club-tools p { margin: 3px 0 12px; font-size: 14.5px; line-height: 1.4; color: var(--text-muted); }
+.club-tools .su-second { width: 100%; }
+.club-new { flex-wrap: wrap; cursor: default; }
+.club-new .su-next { flex: 1 1 100%; }
+.club-new .tn-tag { margin-left: 5px; vertical-align: 2px; }
+.club-edit { margin-top: 11px; padding: 0 14px 12px; overflow: hidden; }
+.club-edit > header { margin: 0 -14px 12px; padding: 9px 14px; color: #fff; font-size: 15px; font-weight: 800; }
+.club-edit.is-blue > header { background: var(--cup-blue); }
+.club-edit.is-red > header { background: var(--cup-red); }
+.club-edit > .club-who:first-child { padding-top: 13px; }
+.club-who { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: start; gap: 14px; }
+.club-who .su-field { margin-top: 0; }
+.club-who .su-field + .su-field { margin-top: 11px; }
+.club-up { position: relative; display: grid; place-items: center; align-content: center; gap: 6px; min-height: 92px; padding: 8px 4px; border: 2px dashed #a9c4b2; border-radius: 15px; background: var(--tint); font-size: 13px; font-weight: 800; color: #075c39; text-align: center; cursor: pointer; }
+.club-up .club-crest { width: 56px; height: 56px; }
+.club-up i { font-size: 28px; font-style: normal; line-height: 1; }
+.club-up input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.club-up:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.club-off { width: 100%; min-height: 40px; border: 0; background: none; color: var(--text-muted); font: 700 13px/1 var(--font-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.club-swatches { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; margin-top: 13px; }
+.club-swatches button { position: relative; height: 40px; border: 0; border-radius: 11px; cursor: pointer; }
+.club-swatches [aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
+.club-swatches [aria-pressed="true"]::after { content: ''; position: absolute; top: 9px; left: calc(50% - 4px); width: 7px; height: 13px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(42deg); }
+.club-swatches button:disabled { cursor: default; opacity: .45; }
+.club-swatches button:disabled::after { content: ''; position: absolute; top: 18px; left: 6px; right: 6px; height: 3px; background: #fff; transform: rotate(-32deg); }
+.club-colour { margin-top: 8px; font-size: 13px; color: var(--text-muted); }
+.tn-tick.is-one i { border-radius: 50%; }
+.tn-tick:disabled { opacity: .6; cursor: default; }

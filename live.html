@@ -275,8 +275,8 @@
     .sc-hole .h-num { color: var(--muted); font-size: 0.65rem; }
     .sc-hole .h-pts { font-weight: 700; }
 
-    /* ── Auto-refresh countdown ── */
-    #countdown { font-variant-numeric: tabular-nums; }
+    #live-text { font-variant-numeric: tabular-nums; }
+    @media (prefers-reduced-motion: reduce) { .status-bar .dot { animation: none; } }
 
     @media (min-width: 600px) {
       .lb-wrap { max-width: 680px; margin: 0 auto; }
@@ -298,7 +298,7 @@
 
 <div class="status-bar stale" id="status-bar" style="display:none">
   <span class="dot"></span>
-  Updated <span id="last-updated">–</span> · auto-refresh in <span id="countdown">60</span>s
+  <span id="live-text">Loading…</span>
 </div>
 
 <main id="main">
@@ -316,15 +316,13 @@
 // ── Config ────────────────────────────────────────────────────────────────────
 // SYNC_WORKER_URL is injected at deploy time; falls back to a placeholder
 const WORKER = (window.LEADERBOARD_WORKER_URL || 'https://leaderboardsync.sw-77d.workers.dev').replace(/\/$/, '');
-const REFRESH_SECS = 60;
+const ASK_EVERY = 15000;   // only while the live connection is not getting through
 
 // ── State ─────────────────────────────────────────────────────────────────────
 let currentCode   = null;
 let gameData      = null;
 let scoresData    = null;
 let activeRound   = null;
-let refreshTimer  = null;
-let countdownVal  = REFRESH_SECS;
 
 // ── Copy link ─────────────────────────────────────────────────────────────────
 function copyLink() {
@@ -351,15 +349,6 @@ function copyLink() {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function qs(sel, ctx = document) { return ctx.querySelector(sel); }
-
-function fmtRelTime(isoStr) {
-  if (!isoStr) return '–';
-  const diff = Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000);
-  if (diff < 5)   return 'just now';
-  if (diff < 60)  return `${diff}s ago`;
-  if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
-  return `${Math.floor(diff/3600)}h ago`;
-}
 
 function fmtScore(pts, fmt) {
   if (pts == null) return '<span class="score-pill" style="color:var(--muted)">–</span>';
@@ -905,20 +894,16 @@ function render() {
   const metaParts = [dateStr, game.organiser ? `Organised by ${game.organiser}` : ''].filter(Boolean);
   qs('#hdr-meta').textContent = metaParts.join(' · ');
 
-  // Status bar
-  const sb = qs('#status-bar');
-  sb.style.display = '';
-  const updAt = scores?.updatedAt;
-  qs('#last-updated').textContent = fmtRelTime(updAt);
-  sb.className = 'status-bar' + (updAt ? '' : ' stale');
-
+  qs('#status-bar').style.display = '';
+  paintLive();
 
   // Main content
-  const main = qs('#main');
+  const main = qs('#main'), open = [...main.querySelectorAll('[id].open')].map(el => el.id);   // scorecards someone is reading stay open
   const content = activeRound === 'total'
     ? renderTournamentTotal(game, scores)
     : renderLeaderboard(game, scores, activeRound);
   main.innerHTML = renderRoundTabs(rounds, activeRound, isTournament) + content;
+  open.forEach(id => document.getElementById(id)?.classList.add('open'));
 
   // Wire round tabs
   main.querySelectorAll('.round-tab').forEach(btn => {
@@ -937,36 +922,65 @@ async function load(code) {
 
   try {
     [gameData, scoresData] = await Promise.all([fetchGame(code), fetchScores(code)]);
+    heardAt = Date.now();
     render();
-    startCountdown();
+    follow();
   } catch (e) {
     showError('❌', 'Not found', e.message || 'Could not load this game. Check the code and try again.');
   }
 }
 
+// Everything again. One at a time: news that comes meanwhile asks once more when it is done.
+let asking = false, askAgain = false, heardAt = 0, askTimer = null;
 async function refresh() {
-  if (!currentCode) return;
-  clearInterval(refreshTimer);
+  if (!currentCode || !gameData) return;
+  if (asking) { askAgain = true; return; }
+  asking = true;
   try {
-    scoresData = await fetchScores(currentCode);
-    gameData   = await fetchGame(currentCode);
-    qs('#last-updated').textContent = fmtRelTime(scoresData?.updatedAt);
-  } catch {}
-  render();
-  startCountdown();
+    const was = JSON.stringify(scoresData?.rounds);
+    const scores = await fetchScores(currentCode);
+    if (scores) scoresData = scores;
+    if (gameData._isTournament) gameData = await fetchGame(currentCode);
+    heardAt = Date.now();
+    if (JSON.stringify(scoresData?.rounds) !== was || gameData._isTournament) render(); else paintLive();
+  } catch { if (!source) state = 'lost'; paintLive(); }
+  asking = false;
+  if (askAgain) { askAgain = false; refresh(); }
 }
 
-function startCountdown() {
-  clearInterval(refreshTimer);
-  countdownVal = REFRESH_SECS;
-  qs('#countdown').textContent = countdownVal;
-  refreshTimer = setInterval(() => {
-    countdownVal--;
-    const el = qs('#countdown');
-    if (el) el.textContent = countdownVal;
-    if (countdownVal <= 0) refresh();
-  }, 1000);
+// ── Staying up to date ────────────────────────────────────────────────────────
+// The server holds a connection open and says so within a second or two when a score comes in. Without it, or with an
+// older server, this page asks every 15 seconds. Nothing is asked while the page is out of sight.
+let source = null, quiet = null, state = 'ask', triedAt = 0;
+function paintLive() {
+  const el = qs('#live-text'), s = Math.max(0, Math.floor((Date.now() - heardAt) / 1000));
+  if (!el || !heardAt) return;
+  el.textContent = `${{ live: 'Live. ', lost: 'Reconnecting. ' }[state] ?? ''}Updated ${s < 5 ? 'just now' : s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`}`;
+  qs('#status-bar').className = 'status-bar' + (state === 'live' ? '' : ' stale');
 }
+function unfollow() { source?.close(); source = null; clearTimeout(quiet); clearInterval(askTimer); askTimer = null; }
+function askNow() {
+  if (askTimer) return;
+  askTimer = setInterval(() => { refresh(); if (!source && Date.now() - triedAt > 60000) connect(); }, ASK_EVERY);
+}
+function connect() {
+  const rev = scoresData?.rev;
+  if (rev == null || typeof EventSource === 'undefined') { askNow(); return; }
+  source?.close(); triedAt = Date.now();
+  const es = source = new EventSource(`${WORKER}/t/${currentCode}/live?rev=${rev}`);
+  const gone = () => { if (source !== es) return; es.close(); source = null; clearTimeout(quiet); state = 'ask'; paintLive(); askNow(); };
+  const heard = () => { clearTimeout(quiet); quiet = setTimeout(gone, 7000); };
+  const on = (name, fn) => es.addEventListener(name, e => { if (source === es) fn(e); });
+  heard();
+  on('hello', () => { heard(); clearInterval(askTimer); askTimer = null; state = 'live'; heardAt = Date.now(); paintLive(); });
+  on('tick', heard);
+  on('news', e => { heard(); try { const n = JSON.parse(e.data); if (scoresData) scoresData.rev = Math.max(scoresData.rev ?? 0, n.rev); } catch {} refresh(); });
+  on('again', () => { clearTimeout(quiet); connect(); });
+  es.onerror = gone;
+}
+function follow() { unfollow(); if (document.visibilityState === 'visible' && gameData) connect(); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh().then(follow); else unfollow(); });
+setInterval(() => { if (document.visibilityState === 'visible') paintLive(); }, 5000);
 
 // ── Bootstrap ─────────────────────────────────────────────────────────────────
 function init() {
@@ -1000,7 +1014,7 @@ function init() {
   }
 
   // Manual refresh button
-  qs('#btn-refresh')?.addEventListener('click', refresh);
+  qs('#btn-refresh')?.addEventListener('click', () => refresh().then(() => { if (!source) connect(); }));
 }
 
 document.addEventListener('DOMContentLoaded', init);

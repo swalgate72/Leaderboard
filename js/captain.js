@@ -1,17 +1,17 @@
 // ================================================================
 // LEADERBOARD — js/captain.js
-// A Ryder Cup captain's own page: their squad, recruiting, the next picks and messages to the team.
+// A Ryder Cup or Club Match captain's own page, and an assistant's: their squad, recruiting, the next picks and messages to the team.
 // Also the captain button on every screen, the notice of being made captain, a captain's message as players see it,
 // and the page an invite is sent from. js/tournament.js owns storage and the server, and passes in what is needed as T.
 //
 // For a Ryder Cup with t.cup.min, where the captains recruit. The server only sends a captain their own team.
 // ================================================================
 
-import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20261230k';
-import { TEAMS, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20261230k';
-import { currentRound } from './standings.js?v=20261230k';
-import { label, seg, addPage, newId } from './tourn-setup.js?v=20261230k';
-import { captBadge } from './ryder-setup.js?v=20261230k';
+import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101a';
+import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101a';
+import { currentRound } from './standings.js?v=20270101a';
+import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101a';
+import { captBadge } from './ryder-setup.js?v=20270101a';
 
 export const isSquad = rec => !!(rec?.squads || rec?.live?.t.cup?.min);
 const TEXT = 500;
@@ -35,14 +35,14 @@ export function createCaptain(T) {
     const { t, players, joined } = rec.live, k = rec.cap.team, x = team(rec, k), ids = teamIds(t, k), byId = new Map(players.map(p => [p.id, p])), min = t.cup.min, r = currentRound(t);
     const picking = pickRound(rec.live), here = picking && (picksIn(rec.live, picking.n)[k] || T.sent(rec, picking, k)), rested = (t.cup.out ?? []).filter(id => x.players.includes(id)), me = x.captain?.id ?? null, plays = me && ids.includes(me);
     const short = Math.max(0, min - ids.length), playing = r ? need(t, r) : 0, msgs = (rec.live.messages ?? []).filter(m => m.mine);
-    const row = id => { const p = byId.get(id); return `<button type="button" class="su-row" data-a="one" data-v="${id}">${avatar(p.name)}<span class="su-id"><b>${esc(p.name)}${id === me ? ` ${captBadge()}` : ''}</b><small>Handicap ${app.fmtIndex(p.adj ?? p.hcp)}</small></span>${joined.includes(id) ? tag('In the app') : ''}${chevron}</button>`; };
-    const more = playing - ids.length, solo = r?.game === 'singles';
+    const row = id => { const p = byId.get(id); return `<button type="button" class="su-row" data-a="one" data-v="${id}">${avatar(p.name)}<span class="su-id"><b>${esc(p.name)}${id === me ? ` ${captBadge()}` : ''}</b><small>${p.asst ? 'Assistant captain. ' : ''}Handicap ${app.fmtIndex(p.adj ?? p.hcp)}</small></span>${joined.includes(id) ? tag('In the app') : ''}${chevron}</button>`; };
+    const asst = !!rec.cap.asst, more = playing - ids.length, solo = r?.game === 'singles';
     const act = !r ? '' : !picking ? `<h2>Round ${r.n}, ${cupGame(r.game).title}</h2><p>The pairings are out.</p><button type="button" class="su-second tn-wide" data-a="board">Session board</button>`
       : here ? `<h2>Round ${r.n} is locked in</h2><p>Nobody can see your ${r.game === 'singles' ? 'order' : 'pairings'} until the other team is in too.</p><button type="button" class="su-second tn-wide" data-a="pick">See what I picked</button>`
         : more > 0 ? `<h2>Recruit ${plural(more, 'more player')}</h2><p>Round ${r.n} is ${cupGame(r.game).title}: ${matches(matchCount(t, r))}, ${plural(playing, 'player')} from each team.</p>${t.cup.locked ? '' : '<button type="button" class="su-next" data-a="invite">Invite players</button>'}<button type="button" class="su-second tn-wide" data-a="pick">Start picking</button>`
           : `<h2>Pick round ${r.n}, ${cupGame(r.game).title}</h2><p>${matches(matchCount(t, r))}, ${plural(playing, 'player')}. The other team can’t see it.</p><button type="button" class="su-next" data-a="pick">${solo ? 'Pick your order' : 'Pick your pairings'}</button>`;
     page({
-      key: `capt-${rec.code}`, title: `Captain of ${x.name}`, meta: T.seenText(rec) || t.name, back: T.leaveCaptain, nav: true,
+      key: `capt-${rec.code}`, title: asst ? `Assistant, ${x.name}` : `Captain of ${x.name}`, meta: T.seenText(rec) || t.name, back: T.leaveCaptain, nav: true,
       body: `<div class="cap-hero is-${k}">${STRIPES}${act}</div>
         ${label('Your team')}
         <div class="su-card cap-count is-${k}"><p><b>${ids.length}</b> of minimum ${min} players recruited</p><div class="cap-bar" role="img" aria-label="${ids.length} of ${min}"><i style="width:${Math.min(100, Math.round(ids.length / min * 100))}%"></i></div>
@@ -51,11 +51,13 @@ export function createCaptain(T) {
           : '<div class="su-two"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="invite">Invite link and QR</button></div>'}
         <div class="su-card su-gap">${ids.map(row).join('') || '<p class="su-lead cap-none">Nobody yet. Add friends, or send your team’s invite.</p>'}</div>
         ${rested.length ? `${label('Withdrawn')}<div class="su-card">${rested.map(row).join('')}</div>` : ''}
-        ${me && !plays ? '' : `<button type="button" class="tn-link" data-a="play">${plays ? 'I’m not playing, only captaining' : 'I’m playing too'}</button>`}
+        ${asst || (me && !plays) ? '' : `<button type="button" class="tn-link" data-a="play">${plays ? 'I’m not playing, only captaining' : 'I’m playing too'}</button>`}
+        ${isClub(t) ? `${label('Captain tools')}<div class="su-card">${T.club.tools(rec)}</div>` : ''}
         ${label('Messages to your team')}<button type="button" class="su-second tn-wide" data-a="write">Write a message</button>
         ${msgs.length ? `<div class="su-card su-gap">${[...msgs].reverse().map(m => `<div class="su-row cap-msg-row"><span class="su-id"><b>${esc(m.text)}</b><small>${dayTime(m.at)}. To ${m.to === 'field' ? `the ${m.n} playing round ${m.round}` : `the whole team, ${m.n}`}</small></span></div>`).join('')}</div>` : ''}
         <button type="button" class="su-second tn-wide" data-a="home">Go to the tournament</button>`,
       on: {
+        ...(isClub(t) ? T.club.toolsOn(rec, () => captain(T.all.get(rec.code) ?? rec)) : {}),
         pick: () => T.pick(rec, k, 'captain'), board: () => T.session(rec, r.n), home: () => T.home(rec), write: () => write(rec),
         invite: () => teamInvite(rec, k, () => captain(T.all.get(rec.code) ?? rec)),
         friends: () => addPage(ctx, { title: `Add to ${x.name}`, taken: () => rec.live.players.filter(p => x.players.includes(p.id)).map(p => p.name), back: () => captain(rec), done: more => squad(rec, { add: more.map(p => ({ id: newId(), ...p })) }, n => (n ? `${plural(n, 'player')} added` : '')) }),
@@ -79,6 +81,7 @@ export function createCaptain(T) {
     sheet({ title: p.name, text: out ? 'Withdrawn, so not in your picks.' : rec.live.joined.includes(id) ? 'They have opened the tournament, so they get your messages.' : 'They have not opened the tournament yet. Send them your team’s invite so they get your messages.', buttons: [
       ...(out ? [{ label: 'Bring back', main: true, run: () => squad(rec, { add: [{ id, name: p.name, hcp: p.hcp }] }, () => `${p.name} is back`) }] : []),
       ...(!out && !rec.live.joined.includes(id) && !t.cup.locked ? [{ label: 'Send the invite', main: true, run: () => teamInvite(rec, k, () => captain(rec)) }] : []),
+      ...(isClub(t) && !out ? [{ label: 'Handicap and CDH number', stay: true, run: () => { closeSheet(); T.club.edit(rec, k, 'captain', id, () => captain(T.all.get(rec.code) ?? rec)); } }] : []),
       ...(!out ? [{ label: 'Take out of the team', danger: true, run: () => (locked ? sheet({ title: `${p.name} is in your picks`, text: `Your picks for round ${picked.n} are locked in. Taking ${p.name} out opens them again, and you send them once more.`, buttons: [{ label: 'Take out', danger: true, run: () => squad(rec, { remove: [id] }, () => 'Taken out. Pick again') }, { label: 'Cancel', quiet: true }] }) : squad(rec, { remove: [id] }, () => `${p.name} is out of the team`)) }] : []),
       { label: 'Cancel', quiet: true }] });
   }
@@ -98,7 +101,7 @@ export function createCaptain(T) {
         try {
           const got = await api(`/${rec.code}/message`, 'POST', { key: rec.cap.key, to, text }, null, { rec });
           const now = T.all.get(rec.code) ?? rec;
-          now.live.messages = [...(now.live.messages ?? []).filter(m => !m.mine), ...got.messages]; delete now.msgDraft; await keep(now);
+          now.live.messages = [...(now.live.messages ?? []).filter(m => !m.mine), ...got.messages]; now.msgSeen = Math.max(now.msgSeen ?? 0, ...got.messages.map(m => m.id)); delete now.msgDraft; await keep(now);
           closeSheet(); captain(now); say(`Sent to ${plural(got.n, 'player')}`);
         } catch (e) { btn.disabled = false; btn.textContent = 'Send message'; $('setup-sheet').querySelector('[data-why]').textContent = e.message; }
       } }, { label: 'Cancel', quiet: true }],
@@ -112,21 +115,27 @@ export function createCaptain(T) {
   }
   // What players see: over whatever they are doing, until they press OK
   let note = null;
-  const unread = rec => (rec.live?.messages ?? []).filter(m => !m.mine && m.id > (rec.msgSeen ?? 0));
+  // An assistant gets the messages their captain sends to the team as well (me). Swaps come the same way in a Club Match.
+  const toMe = m => !m.mine || m.me;
+  const unread = rec => [...(rec.live?.messages ?? []).filter(m => toMe(m) && m.id > (rec.msgSeen ?? 0)), ...(T.club?.swaps(rec) ?? []).map(e => ({ swap: true, id: e.id, team: e.team, text: e.lines.join('\n') }))];
+  // A message from an assistant is signed by them
+  const SIGNED = /\n– (.+), assistant captain$/;
   function paintMessage() {
     const rec = [...T.all.values()].find(q => isSquad(q) && !q.removedAt && !q.deletedAt && !q.gone && unread(q).length);
     if (!rec) { note?.el.remove(); note = null; return; }
     const [m] = unread(rec), more = unread(rec).length - 1;
-    if (note?.code === rec.code && note.id === m.id && note.more === more) return;
+    if (note?.code === rec.code && note.id === m.id && note.swap === !!m.swap && note.more === more) return;
     note?.el.remove();
     const el = document.body.appendChild(Object.assign(document.createElement('div'), { className: `cap-note is-${m.team}` }));
-    note = { code: rec.code, id: m.id, more, el };
+    note = { code: rec.code, id: m.id, swap: !!m.swap, more, el };
+    const by = SIGNED.exec(m.text)?.[1];
+    el.style.cssText = styleOf(rec.live.t.cup);
     el.setAttribute('role', 'alert');
-    el.innerHTML = `<small>${STRIPES}${esc(team(rec, m.team).captain?.name ?? 'Your captain')}, captain of ${esc(team(rec, m.team).name)}</small><p>${esc(m.text)}</p><button type="button">${more ? `OK, next of ${more}` : 'OK'}</button>`;
-    el.querySelector('button').onclick = () => { const now = T.all.get(rec.code) ?? rec; now.msgSeen = m.id; keep(now); paintMessage(); };
+    el.innerHTML = `<small>${STRIPES}${m.swap ? `${esc(team(rec, m.team).name)} changed a player` : `${esc(by ?? team(rec, m.team).captain?.name ?? 'Your captain')}, ${by ? 'assistant ' : ''}captain of ${esc(team(rec, m.team).name)}`}</small><p>${esc(m.text.replace(SIGNED, ''))}</p><button type="button">${more ? `OK, next of ${more}` : 'OK'}</button>`;
+    el.querySelector('button').onclick = () => { const now = T.all.get(rec.code) ?? rec; now[m.swap ? 'logSeen' : 'msgSeen'] = m.id; keep(now); paintMessage(); };
   }
   /** The messages a player has had, on the tournament's page. */
-  const inbox = rec => { const got = (rec.live.messages ?? []).filter(m => !m.mine); return got.length ? `${label('From your captain')}<div class="su-card">${[...got].reverse().slice(0, 10).map(m => `<div class="su-row cap-msg-row"><span class="su-id"><b>${esc(m.text)}</b><small>${dayTime(m.at)}</small></span></div>`).join('')}</div>` : ''; };
+  const inbox = rec => { const got = (rec.live.messages ?? []).filter(toMe); return got.length ? `${label('From your captain')}<div class="su-card">${[...got].reverse().slice(0, 10).map(m => `<div class="su-row cap-msg-row"><span class="su-id"><b>${esc(m.text)}</b><small>${dayTime(m.at)}</small></span></div>`).join('')}</div>` : ''; };
 
   // ── The captain button, and being told ─────────────────────────
   const fab = document.body.appendChild(Object.assign(document.createElement('button'), { type: 'button', className: 'cap-fab', hidden: true }));
@@ -151,11 +160,12 @@ export function createCaptain(T) {
     if (busy) return;
     placeSoon();
     const html = `${STRIPES}<span>Captain</span>`;
+    fab.style.cssText = styleOf(rec.live.t.cup);
     fab.className = `cap-fab is-${all.length > 1 && all.some(q => q.cap.team !== k) ? 'both' : k}`; fab.setAttribute('aria-label', `Captain’s page, ${team(rec, k).name}`);
     if (fab.dataset.html !== html) { fab.dataset.html = html; fab.innerHTML = html; }
   }
   /** On Home and in Tournaments until the captain's page has been opened. */
-  const banners = () => mine().filter(r => r.capNew).map(rec => `<button type="button" class="cap-banner is-${rec.cap.team}" data-a="capt" data-v="${rec.code}">${STRIPES}<span><b>You’ve been made captain of ${esc(team(rec, rec.cap.team).name)}</b><small>in ${esc(rec.live.t.name)}. Tap to open your captain’s page</small></span>${chevron}</button>`).join('');
+  const banners = () => mine().filter(r => r.capNew).map(rec => `<button type="button" class="cap-banner is-${rec.cap.team}" data-a="capt" data-v="${rec.code}" style="${styleOf(rec.live.t.cup)}">${STRIPES}<span><b>You’ve been made ${rec.cap.asst ? 'assistant ' : ''}captain of ${esc(team(rec, rec.cap.team).name)}</b><small>in ${esc(rec.live.t.name)}. Tap to ${rec.cap.asst ? 'help run the team' : 'open your captain’s page'}</small></span>${chevron}</button>`).join('');
 
   // ================================================================
   // INVITES
@@ -168,7 +178,7 @@ export function createCaptain(T) {
     show(rec, () => {});
     page({
       key: `invite-${got.invite}`, title, meta, back,
-      body: `<div class="su-card tn-qr"><div id="tn-qr" aria-hidden="true"></div><b>${got.invite}</b><p>${lead}</p></div>
+      body: `<div class="su-card tn-qr">${isClub(rec.live.t) ? T.club.crest(rec, k, 'is-big') : ''}<div id="tn-qr" aria-hidden="true"></div><b>${got.invite}</b><p>${lead}</p></div>
         <button type="button" class="tn-dark" data-a="share">Send the invite</button><button type="button" class="su-second tn-wide" data-a="copy">Copy the message</button>
         ${label('What they get')}<div class="su-card cap-words">${esc(text)}<br>${esc(url)}</div>`,
       on: { share: () => share({ title: rec.name, text, url }), copy: async (_, b) => { const all = `${text}\n${url}`; try { await navigator.clipboard.writeText(all); b.textContent = 'Copied'; } catch { app.showCopy('Copy this message', all); } } },

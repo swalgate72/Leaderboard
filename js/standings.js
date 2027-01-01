@@ -10,8 +10,8 @@
 //   scores   { [round]: { [groupId]: card } }    card = what a scoring phone sends, see groupCard()
 // ================================================================
 
-import { GAMES, gameById, isPairsGame, isScramble, isShamble, MODE_LABELS } from './formats.js?v=20261230k';
-import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20261230k';
+import { GAMES, gameById, isPairsGame, isScramble, isShamble, MODE_LABELS } from './formats.js?v=20270101a';
+import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20270101a';
 
 const sum = a => a.reduce((n, v) => n + (v ?? 0), 0);
 export const MAX_ON_PHONE = 4;
@@ -27,7 +27,7 @@ export const isLow        = s => s.game === 'stroke' || s.mode === 'stroke';
 export const unitWord     = s => (isLow(s) ? 'to par' : 'pts');
 // Each player has a score of their own, so results can be used to change handicaps
 export const ownBall      = game => !!game && !isScramble(game) && !['foursomes', 'greensomes'].includes(game.format);
-export const gameName     = s => { if (s?.game === 'ryder') return 'Ryder Cup'; const g = gameById(s?.game); return g ? (g.modes ? `${g.title}, ${MODE_LABELS[s.mode]}` : g.title) : ''; };
+export const gameName     = s => { if (s?.game === 'ryder') return 'Ryder Cup'; if (s?.game === 'club') return 'Club Match'; const g = gameById(s?.game); return g ? (g.modes ? `${g.title}, ${MODE_LABELS[s.mode]}` : g.title) : ''; };
 
 // ── Holes and handicaps ──────────────────────────────────────────
 export const holesOf = r => ({ offset: r.holes === 'back9' ? 9 : 0, count: r.holes === 18 ? 18 : 9 });
