@@ -4,14 +4,15 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101e';
-import { openRules } from './setup.js?v=20270101e';
-import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101e';
-import { holesOf } from './standings.js?v=20270101e';
-import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101e';
-import { teamOf, pickFromTeam } from './my-team.js?v=20270101e';
-import { clubsPart, clubsWhy, fillLogos, keepLogo, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270101e';
-import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101e';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101f';
+import { openRules } from './setup.js?v=20270101f';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101f';
+import { holesOf } from './standings.js?v=20270101f';
+import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101f';
+import { pickFromTeam, teamButtons } from './my-team.js?v=20270101f';
+import { teamsOf, teamNamed, keepLogo } from './team-store.js?v=20270101f';
+import { clubsPart, clubsWhy, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270101f';
+import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101f';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -259,11 +260,13 @@ export function startCupWizard(ctx, { draft, club = false }) {
   let publishing = false;
 
   // The logos nobody has chosen. In a league the clubs bring their own, so a saved one waits until this person is captain
-  let filling = null;
+  let filling = null, myTeams = [];
   const fill = () => (filling = (async () => {
-    // A captain's own team gives the home club its name, once
+    // A captain's only team gives the home club its name, once. Where there are more, each is a button
+    const before = myTeams.length; if (!d.league) myTeams = (await teamsOf(app)).filter(t => t.name);
+    if (myTeams.length > 1 && myTeams.length !== before && d.step === 1 && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) draw();
     if (!d.named && !d.league) {
-      const name = (await teamOf(app)).name.trim(), x = d.cup.teams.blue; d.named = true;
+      const name = myTeams.length === 1 ? myTeams[0].name : '', x = d.cup.teams.blue; d.named = true;
       if (name && !x.name && !d.name) { Object.assign(x, { name, short: shortOf(name) }); d.name = d.auto = name; save(); if (d.step === 1 && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) draw(); }
     }
     const teams = d.cup.teams, mine = TEAMS.some(k => d.me && teams[k].captain?.id === d.me);
@@ -276,19 +279,25 @@ export function startCupWizard(ctx, { draft, club = false }) {
   function clubs() {
     const x = d.cup, auto = () => TEAMS.map(k => x.teams[k].name.trim()).filter(Boolean).join(' v ').slice(0, 60), why = () => clubsWhy(x) || detailsWhy(d);
     const part = clubsPart({
-      x, url: slot => (slot === 'sponsor' ? x.sponsor : x.teams[slot]).art, saved: save, redraw, fail: app.toast, short: shortOf, forget: () => keepLogo(app, null).then(() => { TEAMS.forEach(k => { if (x.teams[k].auto === 'mine') delete x.teams[k].auto; }); redraw(); app.toast('New matches will start without it'); }), ready: el => gate(el, why()),
+      x, url: slot => (slot === 'sponsor' ? x.sponsor : x.teams[slot]).art, saved: save, redraw, fail: app.toast, short: shortOf, forget: () => keepLogo(app, null, x.teams[ownTeam(x.teams, d.me)].name).then(() => { TEAMS.forEach(k => { if (x.teams[k].auto === 'mine') delete x.teams[k].auto; }); redraw(); app.toast('New matches will start without it'); }), ready: el => gate(el, why()),
       renamed: el => { if (d.name === d.auto) { d.name = auto(); el.querySelector('#tw-name').value = d.name; } d.auto = auto(); },
     });
+    // One of the captain's teams becomes the home club, with its logo
+    const useTeam = id => {
+      const { name } = myTeams.find(t => t.id === id), t = x.teams.blue, same = d.name === (d.auto ?? '') || !d.name;
+      Object.assign(t, { name, short: shortOf(name) }); ['art', 'auto', 'up'].forEach(k => delete t[k]);
+      d.auto = auto(); if (same) d.name = d.auto; redraw(); fill();
+    };
     page({
       back: d.league ? () => ctx.toLeague(d.league) : ctx.choose,
-      body: `<p class="su-lead">Two clubs. Captains bring in their own players and pick in secret, and every match is worth a point.</p>${part.html}
+      body: `<p class="su-lead">Two clubs. Captains bring in their own players and pick in secret, and every match is worth a point.</p>${myTeams.length > 1 ? `${label('Use one of my teams')}${teamButtons(myTeams, teamNamed(myTeams, x.teams.blue.name)?.id, 'useTeam')}` : ''}${part.html}
         <label class="su-field"><span>Name of the match</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
         <label class="su-field"><span>Date, optional</span><input id="tw-starts" type="date" value="${esc(d.starts ?? '')}"></label>
         <label class="su-field"><span>Description, optional</span><input id="tw-desc" type="text" maxlength="300" autocomplete="off" placeholder="Anything players should know" value="${esc(d.desc)}"></label>
         ${label('Players for each club')}${sizeCard(d.cup.min)}${part.sponsor}
         <button type="button" class="tn-link" data-a="rules">How a Club Match works</button>`,
       foot: footer(ahead('Next: course and format'), { why: why() }),
-      on: { ...part.on, rules: () => openRules(CLUB_RULES), size: v => { d.cup.min = sizeStep(d.cup.min, Number(v)); redraw(); },
+      on: { ...part.on, useTeam, rules: () => openRules(CLUB_RULES), size: v => { d.cup.min = sizeStep(d.cup.min, Number(v)); redraw(); },
         next: () => { if (why()) return; if (d.starts) d.rounds[0].date ??= d.starts; TEAMS.forEach(k => { const t = x.teams[k]; t.name = t.name.trim(); t.short ||= shortOf(t.name); }); onward(2); } },
       wire: el => { part.wire(el); ['name', 'desc', 'starts'].forEach(k => el.querySelector(`#tw-${k}`).addEventListener('input', e => { d[k] = k === 'starts' ? e.target.value || null : e.target.value; if (k === 'starts') d.rounds[0].date = d[k]; save(); gate(el, why()); })); },
     });
@@ -356,7 +365,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
   } });
   // The captain is setting this up, so their own team can go straight in
   const mySide = () => TEAMS.find(k => d.me && d.cup.teams[k].captain?.id === d.me);
-  const fromMine = () => { const k = mySide(); pickFromTeam(ctx, { title: `Players for ${d.cup.teams[k].name}`, taken: () => d.players.map(p => p.name), back: draw, done: more => { more.forEach(({ name, hcp, cid, cdh }) => { const id = newId(); d.players.push({ id, name, hcp, ...(cid ? { cid } : {}), ...(isClub && cdh ? { cdh } : {}) }); d.cup.teams[k].players.push(id); }); redraw(); app.toast(`${plural(more.length, 'player')} added`); } }); };
+  const fromMine = () => { const k = mySide(); pickFromTeam(ctx, { title: `Players for ${d.cup.teams[k].name}`, want: d.cup.teams[k].name, taken: () => d.players.map(p => p.name), back: draw, done: more => { more.forEach(({ name, hcp, cid, cdh }) => { const id = newId(); d.players.push({ id, name, hcp, ...(cid ? { cid } : {}), ...(isClub && cdh ? { cdh } : {}) }); d.cup.teams[k].players.push(id); }); redraw(); app.toast(`${plural(more.length, 'player')} added`); } }); };
   const addMore = guest => addPage(ctx, { guest, taken: () => d.players.map(p => p.name), back: draw, done: more => { more.forEach(p => d.players.push({ id: newId(), ...p })); redraw(); } });
   function players() {
     const part = teamsPart(ctx, st, redraw, { cup: d.cup, players: d.players, choose, bar: () => '<button type="button" class="su-pill" data-a="one">Handicap or take out</button>' });
@@ -364,7 +373,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
     page({
       back: backTo(4),
       body: `${st.picked ? '' : '<p class="su-lead">Your captains recruit their own players, so you can skip this. Or add anyone you already know is playing.</p>'}
-        ${mySide() ? `<button type="button" class="su-pill is-dark su-wide" data-a="mine">Pick from my team</button>` : ''}
+        ${mySide() ? `<button type="button" class="su-pill is-dark su-wide" data-a="mine">Pick from my teams</button>` : ''}
         ${isClub ? `${label('From a handicap list')}<div class="su-two">${TEAMS.map(k => `<button type="button" class="su-pill is-dark" data-a="list" data-v="${k}">${esc(d.cup.teams[k].name)}</button>`).join('')}</div>${label('Or one at a time')}` : ''}
         <div class="su-two"><button type="button" class="su-pill${isClub ? '' : ' is-dark'}" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="guest">Add guest</button></div>
         ${d.players.length ? `<div class="su-gap">${deal.html}${part.html}</div>` : ''}`,
@@ -417,7 +426,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
       await ctx.create({ name: d.name.trim(), desc: d.desc.trim(), starts: d.starts, ends: d.ends, settings: d.settings, rounds: d.rounds.map((r, i) => ({ ...r, n: i + 1, groups: [] })), players: d.players, cup: bare }, d.me, !!d.second, arts, d.league ?? null);
       clearDraft();
       const own = d.cup.teams[ownTeam(d.cup.teams, d.me)];
-      if (isClub && own.up && own.art) await keepLogo(app, own.art);
+      if (isClub && own.up && own.art) await keepLogo(app, own.art, own.name);
     } catch (e) {
       const el = document.getElementById('tw-pub');
       if (el) el.textContent = e.message;

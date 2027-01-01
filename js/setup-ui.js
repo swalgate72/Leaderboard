@@ -11,7 +11,7 @@
 //  - What changes is seen to change: num() for figures, data-flip for things that move.
 // ================================================================
 
-import { TABS } from './formats.js?v=20270101e';
+import { TABS } from './formats.js?v=20270101f';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
