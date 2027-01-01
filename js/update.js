@@ -173,11 +173,17 @@ export function createUpdater(given) {
   async function takeOver(again) {
     const reg = await registration();
     if (!reg) return true;
-    if (await isTarget(reg.waiting)) reg.waiting.postMessage('SKIP_WAITING');
-    for (let i = 0; i < 40 && !(reg.active?.state === 'activated' && await isTarget(reg.active)); i++) await wait(250);
+    // The new worker answers once it is in charge, or once the old build's files are gone (takeOver in sw2.js).
+    // Either way the reload brings the new build.
+    if (await isTarget(reg.waiting)) {
+      if (await ask(reg.waiting, { type: 'SKIP_WAITING' }, 15000) !== true) return false;
+      for (let i = 0; i < 20 && reg.active?.state === 'activating'; i++) await wait(250);
+      return true;
+    }
     if (!await isTarget(reg.active)) return false;
     // The last reload still showed the old build: fetch the app's files again, keeping the old copy until all are here
-    return again ? await ask(reg.active, { type: 'REFILL' }, 60000) === true : true;
+    if (again) await ask(reg.active, { type: 'REFILL' }, 60000);
+    return true;
   }
 
   function showCover() {

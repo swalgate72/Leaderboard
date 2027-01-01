@@ -8,14 +8,14 @@
 // played fixture as digest() left it, with the mark the server gave it, so only matches that have changed are fetched.
 // ================================================================
 
-import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270101m';
-import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270101m';
-import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270101m';
-import { picture, courseLogoUrl, clubButton } from './club.js?v=20270101m';
-import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270101m';
-import { clubCourse } from './course-sync.js?v=20270101m';
-import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270101m';
-import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, hasTable, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270101m';
+import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270101n';
+import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270101n';
+import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270101n';
+import { picture, courseLogoUrl, clubButton } from './club.js?v=20270101n';
+import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270101n';
+import { clubCourse } from './course-sync.js?v=20270101n';
+import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270101n';
+import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, hasTable, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270101n';
 
 const FORGOT = 'lb-league-forgot', DRAFT = 'lb-league-draft', MADE = 2;   // MADE goes up when digest() changes, so phones work the matches out again
 const $ = id => document.getElementById(id);
