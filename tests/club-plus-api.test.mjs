@@ -70,6 +70,34 @@ assert.equal((await go('DELETE', '/mail', { key: red }, as(red))).j.live.mail.li
 // The next match: this phone has shown that the address is theirs
 await make(); mail.length = 0; r = await go('POST', '/mail', { email: 'steve@example.com', proof }, org); assert.deepEqual([r.j.ok, mail.length], [true, 0]); r = await go('POST', '/mail', { email: 'else@example.com', proof }, org); assert.equal(r.j.asked, true);
 
+// ── Approving a round: the organiser, both captains and their assistants, and nobody else ──
+for (const dual of [false, true]) {
+  await make({ dual }, ['singles', 'singles']); [blue] = await captain('blue'); [red] = await captain('red');
+  await roster(blue, [{ id: pid('h1'), name: 'Hal One', hcp: 9 }, { id: pid('h2'), name: 'Hal Two', hcp: 9 }]); await roster(red, [{ id: pid('a1'), name: 'Ann One', hcp: 12 }, { id: pid('a2'), name: 'Ann Two', hcp: 12 }]);
+  const join = async (k, key, name) => (await call('POST', `/t/${await invite(k, key)}/accept`, { id: pid(name.replace(' ', '').toLowerCase()), name })).j.player, scorer = await join('blue', blue, 'Hal One'), help = await join('red', red, 'Ann Two');
+  await pick('blue', blue, ['h1', 'h2']); await pick('red', red, ['a1', 'a2']);
+  const approve = (key, round = 1, h = as(key)) => go('POST', '/approve', { key, round }, h), who2 = { players: [{ id: pid('h2'), hcp: 9 }, { id: pid('a2'), hcp: 12 }] }, put = (g, c) => go('PUT', `/card/1/${g}`, { scorer: 'ph' + g, name: 'Hal One', id: pid('h1'), card: g === 'g2' ? { ...c, ...who2 } : c }, as(scorer.key));
+  for (const g of ['g1', 'g2']) assert.equal((await go('POST', `/claim/1/${g}`, { scorer: 'ph' + g, name: 'Hal One', id: pid('h1') }, as(scorer.key))).status, 200);
+  const won = { ...card(Array(10).fill(1), Array(10).fill(0)), sent: true };   // 10&8
+  assert.equal((await put('g1', won)).status, 200);
+  for (const key of [scorer.key, help.key, undefined, 'x'.repeat(40)]) assert.equal((await approve(key)).status, 401, 'not a player, a scorer or a stranger');
+  await go('POST', '/assist', { key: red, id: pid('a2'), on: true }, as(red));
+  r = await approve(help.key); assert.deepEqual([r.status, r.j.code], [409, 'not_in'], 'not while a match is out'); assert.match(r.j.error ?? JSON.stringify(r.j), /Match 2 is not in/);
+  r = await put('g2', { ...card([1, 0, 1], [0, 1, 0]), sent: true }); assert.equal(r.status, 200, JSON.stringify(r.j)); assert.equal((await approve(help.key)).j.code, 'not_in', 'sent is not enough, it has to be over');
+  r = await put('g2', { ...card(Array(18).fill(0), Array(18).fill(0)), sent: true }); assert.equal(r.status, 200, JSON.stringify(r.j)); assert.equal((await approve(help.key, 2)).status, 409, 'the rounds go in order');
+  const t = (await go('GET', '', null, org)).j.t; await go('PUT', '', { view: 'org', settings: { ...t.settings, see: 'org' } }, org); assert.equal((await approve(help.key)).j.code, 'hidden'); await go('PUT', '', { view: 'org', settings: { ...t.settings, see: 'player' } }, org);
+  r = await approve(help.key); assert.equal(r.status, 200, JSON.stringify(r.j)); assert.deepEqual(r.j.live.t.rounds.map(x => x.status), ['closed', 'open']); assert.ok(r.j.live.t.status !== 'finished' && r.j.live.scores[1].g1 && r.j.live.view.asst);
+  assert.deepEqual([r.j.live.log.at(-1).kind, r.j.live.log.at(-1).by], ['close', 'Ann Two']); assert.equal((await approve(blue)).status, 200, 'twice is the same as once');
+  assert.notEqual((await put('g1', card([0], [0]))).status, 200, 'the scores are locked');
+  // The last round finishes the match, and the phone that approved it sends the files to everyone who asked
+  mail.length = 0; await address('steve@example.com', org); await address('help@example.com', as(help.key), { key: help.key });
+  for (const [k, key, ids] of [['blue', blue, ['h1', 'h2']], ['red', red, ['a1', 'a2']]]) await go('PUT', `/pick/2/${k}`, { key, ids: ids.map(pid), turn: 0 });
+  const t2 = (await go('GET', '', null, org)).j.t; await go('PUT', '', { view: 'org', rounds: t2.rounds.map(x => (x.n === 2 ? { ...x, groups: x.groups.map(g => ({ ...g, award: { to: 'half', note: 'Rain' } })) } : x)) }, org);
+  mail.length = 0; r = await approve(blue, 2); assert.equal(r.j.live.t.status, 'finished', JSON.stringify(r.j.code)); assert.equal((await go('POST', '/result', { ...files, auto: true, key: blue }, as(blue))).j.sent, 2);
+  assert.deepEqual(mail.map(m => m.to[0]).sort(), ['help@example.com', 'steve@example.com'], 'the organiser and an assistant who gave an address');
+  assert.equal((await go('POST', '/result', { ...files, auto: true }, org)).j.already, true, 'once, whoever’s phone it was');
+}
+
 // ── The other captain adds guests, and they claim their places ───
 await make(); [red] = await captain('red'); [blue] = await captain('blue');
 r = await roster(red, [{ id: pid('g1'), name: 'Guy Guest', hcp: 11 }, { id: pid('g2'), name: 'Cleo Card', hcp: 12, cdh: '1012345678' }, { id: pid('g3'), name: 'Mel Mail', hcp: 13, email: 'Mel@Example.com' }, { id: pid('g4'), name: 'Mia Later', hcp: 14, email: 'mia@example.com' }]);

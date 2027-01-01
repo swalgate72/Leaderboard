@@ -5,11 +5,11 @@
 // until they add it.
 // ================================================================
 
-import { esc, plural, avatar, chevron } from './setup-ui.js?v=20270101i';
-import { label, footer, newId, addPage } from './tourn-setup.js?v=20270101i';
-import { addGuest, editPerson, listPage, picture } from './club.js?v=20270101i';
-import { shrinkPicture } from './club-picture.js?v=20270101i';
-import { teamsOf, keepTeams, nameOf, teamNamed, logoOf, keepLogo, sameName, tidy, MOST_TEAMS } from './team-store.js?v=20270101i';
+import { esc, plural, avatar, chevron } from './setup-ui.js?v=20270101j';
+import { label, footer, newId, addPage } from './tourn-setup.js?v=20270101j';
+import { addGuest, editPerson, listPage, picture } from './club.js?v=20270101j';
+import { shrinkPicture } from './club-picture.js?v=20270101j';
+import { teamsOf, keepTeams, nameOf, teamNamed, logoOf, keepLogo, sameName, tidy, MOST_TEAMS } from './team-store.js?v=20270101j';
 
 const MOST = 200;
 const same = (p, x) => (x.id && p.id === x.id) || (x.cdh && p.cdh === x.cdh) || sameName(p.name, x.name);

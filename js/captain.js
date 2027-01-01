@@ -7,13 +7,13 @@
 // For a Ryder Cup with t.cup.min, where the captains recruit. The server only sends a captain their own team.
 // ================================================================
 
-import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101i';
-import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101i';
-import { currentRound } from './standings.js?v=20270101i';
-import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101i';
-import { pickFromTeam, mergeTeam, spread, mailTo } from './my-team.js?v=20270101i';
-import { teamsOf, keepTeams, nameOf, teamNamed, sameName, logoOf, MOST_TEAMS } from './team-store.js?v=20270101i';
-import { captBadge } from './ryder-setup.js?v=20270101i';
+import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101j';
+import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101j';
+import { currentRound } from './standings.js?v=20270101j';
+import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101j';
+import { pickFromTeam, mergeTeam, spread, mailTo } from './my-team.js?v=20270101j';
+import { teamsOf, keepTeams, nameOf, teamNamed, sameName, logoOf, MOST_TEAMS } from './team-store.js?v=20270101j';
+import { captBadge } from './ryder-setup.js?v=20270101j';
 
 export const isSquad = rec => !!(rec?.squads || rec?.live?.t.cup?.min);
 const TEXT = 500;
@@ -45,7 +45,7 @@ export function createCaptain(T) {
           : `<h2>Pick round ${r.n}, ${cupGame(r.game).title}</h2><p>${matches(matchCount(t, r))}, ${plural(playing, 'player')}. The other team can’t see it.</p><button type="button" class="su-next" data-a="pick">${solo ? 'Pick your order' : 'Pick your pairings'}</button>`;
     page({
       key: `capt-${rec.code}`, title: asst ? `Assistant, ${x.name}` : `Captain of ${x.name}`, meta: T.seenText(rec) || t.name, back: T.leaveCaptain, nav: true,
-      body: `<div class="cap-hero is-${k}">${STRIPES}${act}</div>
+      body: `${T.readyHtml(rec, r)}<div class="cap-hero is-${k}">${STRIPES}${act}</div>
         ${label('Your team')}
         <div class="su-card cap-count is-${k}"><p><b>${ids.length}</b> of minimum ${min} players recruited</p><div class="cap-bar" role="img" aria-label="${ids.length} of ${min}"><i style="width:${Math.min(100, Math.round(ids.length / min * 100))}%"></i></div>
           <small>${short ? `${plural(short, 'more player')} needed.` : `Squad of ${ids.length}. ${ids.length > playing && playing ? `${playing} play in round ${r?.n ?? t.rounds.length}, so ${ids.length - playing} ${ids.length - playing === 1 ? 'sits' : 'sit'} out.` : 'You can still add more.'}`}</small></div>
@@ -62,6 +62,7 @@ export function createCaptain(T) {
         <button type="button" class="su-second tn-wide" data-a="home">Go to the tournament</button>`,
       on: {
         ...(isClub(t) ? T.club.toolsOn(rec, () => captain(T.all.get(rec.code) ?? rec)) : {}),
+        approve: () => T.closePage(rec, () => captain(T.all.get(rec.code) ?? rec)),
         pick: () => T.pick(rec, k, 'captain'), board: () => T.session(rec, r.n), home: () => T.home(rec), write: () => write(rec),
         invite: () => teamInvite(rec, k, () => captain(T.all.get(rec.code) ?? rec)),
         guest: () => T.club.guest(rec, k, 'captain', () => captain(T.all.get(rec.code) ?? rec)),

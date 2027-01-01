@@ -1426,7 +1426,7 @@ function t2settings(s) {
     change: pick(s.change, ['off', 'hand', 'auto'], 'off'), ties: pick(s.ties, ['countback', 'share'], 'countback'), lock: pick(s.lock, ['closed', 'finished'], 'closed'), dual: s.dual === true,
     ld: holes(s.ld), ntp: holes(s.ntp),
     // A Club Match or Ryder Cup: who sees scores before a round is closed (left out = everyone), and who gets the result by email
-    ...(SEE.includes(s.see) ? { see: s.see } : {}), ...(s.mailCaps === false ? { mailCaps: false } : {}), ...(s.mailAsst === true ? { mailAsst: true } : {}),
+    ...(SEE.includes(s.see) ? { see: s.see } : {}), ...(s.mailCaps === false ? { mailCaps: false } : {}), ...(s.mailAsst === false ? { mailAsst: false } : {}),
   };
 }
 
@@ -1982,7 +1982,7 @@ const clubBegun = async (env, code, n, groups) => {
 };
 
 async function handleClub(request, env, code, t, method, what, a, b) {
-  if (!['art', 'roster', 'swap', 'assist', 'note', 'mail', 'result'].includes(what) || b != null) return null;
+  if (!['art', 'roster', 'swap', 'assist', 'note', 'mail', 'result', 'approve'].includes(what) || b != null) return null;
   const body = await t2body(request, what === 'art' ? CLUB_ART + 2000 : what === 'result' ? MAIL_FILE * 2 + 4000 : 60000), me = body && await clubActor(request, env, code, t, body);
   if (!body) return t2fail('invalid', what === 'art' ? 'That picture is too big' : 'That could not be read');
   if (!me) return t2fail('not_captain', 'Only the organiser or this team’s captain can do that', 401);
@@ -2001,6 +2001,7 @@ async function handleClub(request, env, code, t, method, what, a, b) {
   }
   if (what === 'mail' && a == null) return mailAddress(request, env, code, t, method, body, me);
   if (what === 'result' && a == null && method === 'POST') return mailResult(env, code, t, body, me);
+  if (what === 'approve' && a == null && method === 'POST') return clubApprove(request, env, code, t, body, me);
   if (t.status === 'finished') return t2fail('finished', 'This match has finished', 409);
   const live = async (next = t2bare(t), more = {}) => json({ ...more, live: await t2live(env, code, await t2reveal(env, code, next), await cupWho(request, env, code, t)) });
   const save = async next => { const x = { ...t2bare(t), ...next, updatedAt: Date.now() }; await t2put(env, code, x); return x; };
@@ -2088,6 +2089,31 @@ async function handleClub(request, env, code, t, method, what, a, b) {
   return live(next);
 }
 
+// ── Approving a round ─────────────────────────────────────────────
+// The organiser, either captain or an assistant captain closes the round being played, once every match is in. Closing one
+// with a match unfinished is a decision about points, so that stays with the organiser (PUT /t/CODE).
+function clubMatchIn(r, g, card) {
+  if (g.award) return true;
+  if (!card?.sent || Object.keys(card.dual?.x ?? {}).length) return false;
+  const count = dualCount(r), v = (card.units?.find(u => u.key === 'blue')?.v ?? []).filter(x => x != null);
+  return (card.thru ?? 0) >= count || (!/^stableford/.test(r.game) && Math.abs(v.reduce((n, x) => n + Math.sign(x), 0)) > count - v.length);
+}
+async function clubApprove(request, env, code, t, body, me) {
+  const r = t.rounds.find(x => x.n === parseInt(body.round, 10)), who = await cupWho(request, env, code, t), live = async next => json({ live: await t2live(env, code, await t2reveal(env, code, next), who) });
+  if (!r) return t2fail('invalid', 'That round could not be found');
+  if (r.status === 'closed') return live(t2bare(t));   // someone else was first, or the answer was lost: it is done either way
+  if (t.status === 'finished') return t2fail('finished', 'This match has finished', 409);
+  if (t.rounds.find(x => x.status !== 'closed') !== r) return t2fail('invalid', 'An earlier round is still open', 409);
+  if (!me.org && t.settings.see === 'org') return t2fail('hidden', 'The organiser is keeping the scores private until the round is closed, so only they can approve it', 403);
+  const groups = r.groups.filter(g => g.players.length), cards = await t2cards(env, code, t, r.n), out = groups.filter(g => !clubMatchIn(r, g, cards[g.id]));
+  if (!groups.length || out.length) return t2fail('not_in', out.length ? `Match ${out.map(g => g.id.slice(1)).join(', ')} ${out.length > 1 ? 'are' : 'is'} not in yet. Once every match is in you can approve the round.` : 'The matches are not out yet', 409);
+  const next = { ...t2bare(t), rounds: t.rounds.map(x => (x === r ? { ...x, status: 'closed', closedAt: Date.now() } : x)), ...(t.rounds.some(x => x !== r && x.status !== 'closed') ? {} : { status: 'finished' }), updatedAt: Date.now() };
+  await t2freeze(env, code, t, next);
+  await t2put(env, code, next);
+  await clubLog(env, code, { team: me.team, kind: 'close', by: me.name, lines: [`Round ${r.n} approved and closed`] }).run();
+  return live(next);
+}
+
 // ── The result by email ───────────────────────────────────────────
 // club_mail holds where to send it: who = 'org', a team's captain by its colour, or an assistant captain by their id.
 // Each person enters their own address and proves it with a code, so nobody can have files sent to a stranger. It is
@@ -2130,15 +2156,16 @@ async function mailAddress(request, env, code, t, method, body, me) {
   const sent = await sendEmail(env, { to: email, subject: `${groupCode(pin, 3)} is your Leaderboard code`, text: `Your code is ${groupCode(pin, 3)}\n\nEnter it in Leaderboard to get the result of a Club Match by email. It works for 30 minutes.\n\nIf you did not ask for this, ignore it and nothing will be sent to you.\n\nLeaderboard` });
   return sent.ok ? done({ asked: true }) : t2fail('email_failed', 'The code could not be emailed. Check the address, or try again in a few minutes.', 503);
 }
-// { pdf, xlsx, auto }. An organiser sends it to everyone it is for, a captain only to themselves.
+// { pdf, xlsx, auto }. An organiser sends it to everyone it is for, a captain only to themselves. The phone that approved
+// the last round sends it by itself (auto), once, to everyone it is for, whoever's phone that is.
 async function mailResult(env, code, t, body, me) {
   if (!emailConfigured(env)) return t2fail('not_configured', 'Email is not set up on the server. You can still download the result.', 503);
   if (t.status !== 'finished' && !t.rounds.some(r => r.status === 'closed')) return t2fail('not_over', 'The result can be sent once a round is closed', 409);
   const is = (v, start) => typeof v === 'string' && v.length <= MAIL_FILE && v.startsWith(start) && /^[A-Za-z0-9+/]+={0,2}$/.test(v);
   if (!is(body.pdf, 'JVBERi0') || !is(body.xlsx, 'UEsDB')) return t2fail('invalid', 'Those files could not be read');
-  const rows = await mailRows(env, code), helpers = new Set(t.settings.mailAsst ? t.people.filter(p => p.asst).map(p => p.id) : []);
-  const to = [...new Set(rows.filter(r => r.ok && r.email && (!me.org ? r.who === mailSlot(me) : r.who === 'org' || (T2_TEAMS.includes(r.who) ? t.settings.mailCaps !== false : helpers.has(r.who)))).map(r => r.email))];
-  if (body.auto && (!me.org || rows.some(r => r.who === '~sent'))) return json({ sent: 0, already: true });
+  const rows = await mailRows(env, code), all = me.org || (!!body.auto && t.status === 'finished' && !!await cupRun(env, `SELECT id FROM club_log WHERE code = ? AND kind = 'close' AND team = ?`, code, me.team).first()), helpers = new Set(t.settings.mailAsst !== false ? t.people.filter(p => p.asst).map(p => p.id) : []);
+  const to = [...new Set(rows.filter(r => r.ok && r.email && (!all ? r.who === mailSlot(me) : r.who === 'org' || (T2_TEAMS.includes(r.who) ? t.settings.mailCaps !== false : helpers.has(r.who)))).map(r => r.email))];
+  if (body.auto && (!all || rows.some(r => r.who === '~sent'))) return json({ sent: 0, already: true });
   if (!to.length) return json({ sent: 0 });
   if (!await rateLimit(env, `club_result:${code}`, 10, 86400)) return t2fail('busy', 'This result has been sent many times today. Try again tomorrow.', 429);
   const name = t.name.replace(/[^\p{L}\p{N} '&()-]/gu, ' ').replace(/\s+/g, ' ').trim() || 'Club Match', teams = T2_TEAMS.map(k => t.cup.teams[k].name);
@@ -2149,7 +2176,7 @@ async function mailResult(env, code, t, body, me) {
       attachments: [{ filename: `${name}.pdf`, content: body.pdf }, { filename: `${name}.xlsx`, content: body.xlsx }] });
     if (got.ok) sent++;
   }
-  if (sent && me.org) await cupRun(env, `INSERT INTO club_mail (code, who, at) VALUES (?1, '~sent', ?2) ON CONFLICT (code, who) DO UPDATE SET at = excluded.at`, code, Date.now()).run();
+  if (sent && all) await cupRun(env, `INSERT INTO club_mail (code, who, at) VALUES (?1, '~sent', ?2) ON CONFLICT (code, who) DO UPDATE SET at = excluded.at`, code, Date.now()).run();
   return sent ? json({ sent, missed: to.length - sent }) : t2fail('email_failed', 'The email could not be sent. Try again in a few minutes, or download the files.', 503);
 }
 
@@ -2771,7 +2798,7 @@ async function routeT2(request, env, ctx, method, path) {
   if (extra != null) return err('Not found', 404);
 
   // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once. fast: and saving a score does not wait for KV
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1 } : {}) } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1 } : {}), approve: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
   if (rawCode === 'league' && !what && method === 'POST') return leagueMake(request, env, ctx);
 

@@ -4463,6 +4463,7 @@ button.su-row { cursor: pointer; }
 .tn-hero > small { font-size: 13px; font-weight: 700; color: #c8e8d5; }
 .tn-hero h2 { margin-top: 2px; font-size: 23px; font-weight: 900; letter-spacing: -.7px; line-height: 1.15; color: #fff; }
 .tn-hero p { margin-top: 6px; font-size: 14.5px; line-height: 1.4; color: #dcefe3; }
+.cup-ready { margin-bottom: 12px; }
 .tn-hero .su-next, .tn-hero .su-second { margin-top: 13px; }
 .tn-later { display: block; width: 100%; margin-top: 4px; padding: 13px; border: 0; background: none; color: #dcefe3; font: 800 15px/1.15 var(--font-ui); cursor: pointer; }
 .tn-pop .su-sheet { outline: none; }

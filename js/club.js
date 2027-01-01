@@ -6,15 +6,15 @@
 // given what it needs as T by js/ryder.js. The server decides who may do what: see Club Match in cloudflare-worker.js.
 // ================================================================
 
-import { esc, plural, list, gate } from './setup-ui.js?v=20270101i';
-import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101i';
-import { currentRound, roundClosed } from './standings.js?v=20270101i';
-import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101i';
-import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101i';
-import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101i';
-import { shrinkPicture, asData } from './club-picture.js?v=20270101i';
-import { clubCourse } from './course-sync.js?v=20270101i';
-import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270101i';
+import { esc, plural, list, gate } from './setup-ui.js?v=20270101j';
+import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101j';
+import { currentRound, roundClosed } from './standings.js?v=20270101j';
+import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101j';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101j';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101j';
+import { shrinkPicture, asData } from './club-picture.js?v=20270101j';
+import { clubCourse } from './course-sync.js?v=20270101j';
+import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270101j';
 
 const $ = id => document.getElementById(id);
 const tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -339,11 +339,11 @@ export function createClub(T) {
   }
   const post = (rec, as, path, body, method = 'POST') => api(`/${rec.code}/${path}`, method, { ...body, ...(as === 'org' ? {} : { key: rec.cap?.key }) }, rec.secret, { rec });
   const sendTo = async (rec, as, auto) => { const f = await made(rec); return post(rec, as, 'result', { pdf: base64(f.pdf), xlsx: base64(f.xlsx), ...(auto ? { auto: true } : {}) }); };
-  // Once the match is over, the organiser's phone sends the result by itself. Without signal it tries again the next time the match is opened.
+  // Once the match is over, the phone that approved it sends the result by itself. Without signal it tries again the next time the match is opened.
   async function sendResult(rec) {
     if (!rec.mailDue || rec.live?.t.status !== 'finished' || !rec.live.mail?.on) return;
     rec.mailDue = false; await keep(rec);
-    try { const got = await sendTo(rec, 'org', true); await T.refresh(rec.code).catch(() => {}); if (got.sent) say(`Result emailed to ${addresses(got.sent)}`); } catch (e) { if (e.code === 'offline' || e.status >= 500 && e.code !== 'not_configured') { rec.mailDue = true; await keep(rec); } }
+    try { const got = await sendTo(rec, rec.secret ? 'org' : 'captain', true); await T.refresh(rec.code).catch(() => {}); if (got.sent) say(`Result emailed to ${addresses(got.sent)}`); } catch (e) { if (e.code === 'offline' || e.status >= 500 && e.code !== 'not_configured') { rec.mailDue = true; await keep(rec); } }
   }
   function files(rec, as, back) {
     const st = { email: proof()?.email ?? '', pin: '', step: null, files: null, busy: false }, slot = () => (as === 'org' ? 'org' : rec.cap?.asst ? rec.me : rec.cap?.team);
@@ -361,7 +361,7 @@ export function createClub(T) {
         body: `<p class="su-lead">Every match, the points, each hole and the handicaps used.${over ? '' : ' Until a round is closed, the files show the match as it stands.'}</p>
           <div class="su-two"><button type="button" class="su-pill" data-a="pdf">Download PDF</button><button type="button" class="su-pill" data-a="xlsx">Download Excel</button></div><p class="su-err" id="cf-err"></p>
           ${mail ? `${label('By email')}${mineHtml}` : ''}
-          ${as === 'org' && mail?.on ? `${label('Who else gets it')}<div class="su-card">${tick('caps', s.mailCaps !== false, 'Both captains', 'Once they have added their email')}${tick('helpers', s.mailAsst === true, 'Assistant captains', 'Once they have added their email')}${others.map(x => `<div class="su-row"><span class="su-id"><b>${esc(nameOf(x.who))}</b><small>${esc(x.hint)}</small></span>${tag(x.ok ? 'Ready' : 'Not confirmed', x.ok ? undefined : 'amber')}</div>`).join('')}</div>${others.length ? '' : '<p class="su-lead su-gap">No captain has added an email yet. It is under Result files on their captain’s page.</p>'}` : ''}
+          ${as === 'org' && mail?.on ? `${label('Who else gets it')}<div class="su-card">${tick('caps', s.mailCaps !== false, 'Both captains', 'Once they have added their email')}${tick('helpers', s.mailAsst !== false, 'Assistant captains', 'Once they have added their email')}${others.map(x => `<div class="su-row"><span class="su-id"><b>${esc(nameOf(x.who))}</b><small>${esc(x.hint)}</small></span>${tag(x.ok ? 'Ready' : 'Not confirmed', x.ok ? undefined : 'amber')}</div>`).join('')}</div>${others.length ? '' : '<p class="su-lead su-gap">No captain has added an email yet. It is under Result files on their captain’s page.</p>'}` : ''}
           ${mail?.sent ? `<p class="su-lead su-gap">Last sent ${dayTime(mail.sent)}.</p>` : ''}`,
         foot: mail?.on && mail.list.some(x => x.ok) ? footer(as !== 'org' ? 'Email me the result now' : mail.sent ? 'Email the result again' : 'Email the result now', { why: over ? '' : 'Ready once a round is closed', note: as === 'org' ? '' : 'Only to your own address' }) : '',
         on: {
@@ -369,7 +369,7 @@ export function createClub(T) {
           add: (_, b) => run(b, 'Checking…', async () => { const p = proof(), got = await post(rec, as, 'mail', { email: st.email, ...(p?.email === st.email.trim().toLowerCase() ? { proof: p.proof } : {}) }); take(rec, got.live); st.step = got.asked ? 'pin' : null; draw(); if (got.ok) say('Saved'); }),
           confirm: (_, b) => run(b, 'Checking…', async () => { const got = await post(rec, as, 'mail', { pin: st.pin }); take(rec, got.live); if (st.email && got.proof) try { localStorage.setItem(PROOF, JSON.stringify({ email: st.email.trim().toLowerCase(), proof: got.proof })); } catch { /* asked again next time */ } st.step = null; st.pin = ''; draw(); say('Confirmed'); }),
           anew: () => { st.step = 'new'; draw(); }, forget: (_, b) => run(b, 'Removing…', async () => { take(rec, (await post(rec, as, 'mail', {}, 'DELETE')).live); st.step = null; draw(); }),
-          caps: (_, b) => run(null, '', async () => { b.disabled = true; await T.change(rec, live => ({ settings: { ...live.t.settings, mailCaps: live.t.settings.mailCaps === false } })); draw(); }), helpers: (_, b) => run(null, '', async () => { b.disabled = true; await T.change(rec, live => ({ settings: { ...live.t.settings, mailAsst: !live.t.settings.mailAsst } })); draw(); }),
+          caps: (_, b) => run(null, '', async () => { b.disabled = true; await T.change(rec, live => ({ settings: { ...live.t.settings, mailCaps: live.t.settings.mailCaps === false } })); draw(); }), helpers: (_, b) => run(null, '', async () => { b.disabled = true; await T.change(rec, live => ({ settings: { ...live.t.settings, mailAsst: live.t.settings.mailAsst === false } })); draw(); }),
           next: (_, b) => run(b, 'Sending…', async () => { const got = await sendTo(rec, as, false); await T.refresh(rec.code); rec = now(rec); draw(); say(got.sent ? `Sent to ${addresses(got.sent)}${got.missed ? `. ${got.missed} could not be sent` : ''}` : 'Nobody has confirmed an email yet'); }),
         },
         wire: () => { $('cf-mail')?.addEventListener('input', e => { st.email = e.target.value; }); $('cf-pin')?.addEventListener('input', e => { st.pin = e.target.value; }); },
@@ -382,7 +382,7 @@ export function createClub(T) {
   const filesRow = rec => menuRow('files', 'Result files', rec.live.mail?.on ? 'PDF and Excel, to download or by email' : 'PDF and Excel, to download');
 
   // ── The record of changes ──────────────────────────────────────
-  const KINDS = { file: 'Handicap list', hcp: 'Handicaps', swap: 'Swap', assist: 'Assistant captains', pick: 'Pairings', team: 'Squad' };
+  const KINDS = { file: 'Handicap list', hcp: 'Handicaps', swap: 'Swap', assist: 'Assistant captains', pick: 'Pairings', team: 'Squad', close: 'Result' };
   function record(rec, back) {
     let only = 'all';
     const draw = () => {
