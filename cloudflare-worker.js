@@ -2182,7 +2182,9 @@ async function mailResult(env, code, t, body, me) {
 
 // ── Leagues ───────────────────────────────────────────────────────
 // A season of Club Matches between several clubs. All in D1, so it has no second copy in KV:
-//   leagues        one row each: body = { name, clubs, fixtures, table, points, games, min, sponsor, status }, rev goes up by one with each save
+//   leagues        one row each: body = { name, clubs, fixtures, table, first, points, games, min, sponsor, status }, rev goes up by one with each save
+//                  first = what the table goes by: 'league' points or 'match' points. The other one splits clubs that are level.
+//                  A fixture's result is typed in by hand. hand = the fixture was only made to hold one. leg = the fixture it is the return of.
 //   league_games   which Club Match belongs to which fixture, so a match can say what league it is in
 //   league_kept    a finished match as it was last seen, so the table still adds up once the match itself has expired
 //   league_art     the clubs' crests and the sponsor's logo
@@ -2207,6 +2209,7 @@ async function leagueReady(env) {
 }
 const leagueOf = async (env, code) => (env.DB ? cupRun(env, 'SELECT * FROM leagues WHERE code = ?', code).first().catch(() => null) : null);
 
+const leagueNames = v => (Array.isArray(v) ? v : []).slice(0, 2).map(n => t2text(n, 40)).filter(Boolean);
 // What a phone sent, with only what belongs in it, or a sentence that says what is wrong
 function leagueBody(b) {
   const num = (v, max) => Math.min(max, Math.max(0, Math.round((Number(v) || 0) * 2) / 2)), name = t2text(b.name, 60), clubs = [], fixtures = [], ids = new Set(), names = new Set();
@@ -2218,18 +2221,21 @@ function leagueBody(b) {
     clubs.push({ id, name: n, short: t2text(c.short, 4).toUpperCase() || n.slice(0, 3).toUpperCase(), colour: /^#[0-9a-f]{6}$/i.test(c.colour ?? '') ? c.colour.toLowerCase() : '#1b4fa3' });
   }
   if (clubs.length < 2 || clubs.length > LEAGUE_CLUBS) return `A league has 2 to ${LEAGUE_CLUBS} clubs`;
+  // Who played whom in a result typed in by hand, when somebody has said
+  const played = list => (Array.isArray(list) ? list : []).slice(0, 36).map(m => ({ home: leagueNames(m?.home), away: leagueNames(m?.away), side: ['home', 'away'].includes(m?.side) ? m.side : null })).filter(m => m.home.length && m.away.length);
+  const typed = r => { const note = t2text(r.note, 120), by = t2text(r.by, 40), matches = played(r.matches); return { home: num(r.home, 99), away: num(r.away, 99), ...(note ? { note } : {}), ...(by ? { by } : {}), ...(matches.length ? { matches } : {}) }; };
   const games = v => { const g = (Array.isArray(v) ? v : []).filter(x => T2_CUP_GAMES[x]).slice(0, 4); return g.length ? g : ['betterball']; }, used = new Set(), codes = new Set();
   for (const f of (Array.isArray(b.fixtures) ? b.fixtures : []).slice(0, LEAGUE_FIXTURES + 1)) {
     const id = String(f?.id ?? ''), code = /^[A-Z0-9]{6}$/.test(f?.code ?? '') ? f.code : null, r = f?.result;
     if (!/^f[a-z0-9]{1,8}$/.test(id) || used.has(id) || !ids.has(f.home) || !ids.has(f.away) || f.home === f.away) return 'A fixture is between two different clubs in the league';
     if (code && codes.has(code)) return 'That Club Match is already another fixture';
     used.add(id); if (code) codes.add(code);
-    fixtures.push({ id, home: f.home, away: f.away, date: /^\d{4}-\d\d-\d\d$/.test(f.date ?? '') ? f.date : null, course: f.course?.name ? { id: t2text(f.course.id, 60), name: t2text(f.course.name, 80) } : null, games: games(f.games), code, result: r && !code ? { home: num(r.home, 99), away: num(r.away, 99) } : null });
+    fixtures.push({ id, home: f.home, away: f.away, date: /^\d{4}-\d\d-\d\d$/.test(f.date ?? '') ? f.date : null, course: f.course?.name ? { id: t2text(f.course.id, 60), name: t2text(f.course.name, 80) } : null, games: games(f.games), code, result: r && !code ? typed(r) : null, ...(f.hand && r && !code ? { hand: true } : {}), ...(/^f[a-z0-9]{1,8}$/.test(f.leg ?? '') && f.leg !== id ? { leg: f.leg } : {}) });
   }
   if (fixtures.length > LEAGUE_FIXTURES) return `A league has up to ${LEAGUE_FIXTURES} fixtures`;
   const p = b.points ?? {};
   // No table only when it says so: leagues from before this could be turned off have one
-  return { name, clubs, fixtures, table: b.table !== false, points: { win: num(p.win ?? 2, 20), draw: num(p.draw ?? 1, 20), loss: num(p.loss, 20), match: !!p.match }, games: games(b.games), min: Math.min(T2_MAX_PEOPLE / 2, Math.max(1, Math.round(Number(b.min)) || 12)), sponsor: { name: t2text(b.sponsor?.name, 40) }, status: b.status === 'finished' ? 'finished' : 'open' };
+  return { name, clubs, fixtures, table: b.table !== false, first: b.first === 'match' ? 'match' : 'league', points: { win: num(p.win ?? 2, 20), draw: num(p.draw ?? 1, 20), loss: num(p.loss, 20), match: !!p.match }, games: games(b.games), min: Math.min(T2_MAX_PEOPLE / 2, Math.max(1, Math.round(Number(b.min)) || 12)), sponsor: { name: t2text(b.sponsor?.name, 40) }, status: b.status === 'finished' ? 'finished' : 'open' };
 }
 
 // The league, and for each match in it the number of its last change. A phone fetches the ones whose number is new to it.
@@ -2297,6 +2303,48 @@ async function leagueLinks(env, lg, had) {
   return null;
 }
 
+// The clubs in this league that someone is captain or assistant captain of, from the keys of their Club Matches in it
+async function leagueCaptain(env, lg, keys) {
+  const out = { clubs: new Set(), name: '' };
+  for (const k of (Array.isArray(keys) ? keys : []).slice(0, 6)) {
+    const f = lg.fixtures.find(x => x.code && x.code === k?.code), t = f && typeof k.key === 'string' ? await t2get(env, f.code) : null;
+    if (!t || t.deletedAt || !t.cup?.club) continue;
+    const team = await t2captain(env, f.code, t, k.key); if (!team) continue;
+    const club = lg.clubs.find(c => t2same(c.name) === t2same(t.cup.teams[team].name))?.id ?? (team === 'blue' ? f.home : f.away);
+    out.clubs.add(club); out.name ||= `${lg.clubs.find(c => c.id === club)?.name ?? 'A'} captain`;
+  }
+  return out;
+}
+// A result typed in by hand: by an organiser for any fixture, by a captain for their own club's. One scored in the app is
+// never changed here. An organiser has to take the match out of the league first.
+async function leagueResult(request, env, code, id, org, remove) {
+  const body = await t2body(request, 30000), x = body?.fixture, num = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 99;
+  if (!body || (!remove && (!num(x?.result?.home) || !num(x?.result?.away)))) return t2fail('invalid', 'Enter the match score for both clubs');
+  for (let i = 0; i < 4; i++) {   // again from the newest copy when somebody else saves in between
+    const row = await leagueOf(env, code), lg = JSON.parse(row.body), who = org ? null : await leagueCaptain(env, lg, body.keys), mine = f => org || who.clubs.has(f.home) || who.clubs.has(f.away);
+    if (!org && !who.clubs.size) return t2fail('not_captain', 'Only an organiser or a captain in this league can do that', 401);
+    if (!org && lg.status === 'finished') return t2fail('finished', 'This season has finished', 409);
+    let f = lg.fixtures.find(q => q.id === id);
+    if (f && !mine(f)) return t2fail('not_captain', 'That fixture is between two other clubs', 401);
+    if (f?.code) return t2fail('locked', 'That match is scored in Leaderboard, so its result can’t be typed in', 409);
+    if (remove) {
+      if (!f?.result) return json(await leagueLive(env, row));
+      lg.fixtures = f.hand ? lg.fixtures.filter(q => q !== f) : lg.fixtures.map(q => (q === f ? { ...q, result: null } : q));
+    } else {
+      // One that was waiting to be played between the same two is used, rather than have it twice
+      const open = f ? [] : lg.fixtures.filter(q => q.home === x.home && q.away === x.away && !q.code && !q.result), had = f ?? open.find(q => q.date === x.date) ?? open[0];
+      const next = { ...(had ?? { id, games: lg.games, course: null, code: null, hand: true }), home: x.home, away: x.away, date: x.date ?? (f ? null : had?.date ?? null), result: { ...x.result, by: who?.name || t2text(body.by, 40) || 'The organiser' } };
+      if (!mine(next)) return t2fail('not_captain', 'One of the two clubs has to be yours', 401);
+      lg.fixtures = had ? lg.fixtures.map(q => (q === had ? next : q)) : [...lg.fixtures, next];
+    }
+    const good = leagueBody(lg);
+    if (typeof good === 'string') return t2fail('invalid', good);
+    const got = await cupRun(env, 'UPDATE leagues SET body = ?, rev = rev + 1, at = ? WHERE code = ? AND rev = ? AND deleted_at IS NULL', JSON.stringify(good), Date.now(), code, row.rev).run();
+    if (got.meta.changes) return json(await leagueLive(env, await leagueOf(env, code)));
+  }
+  return t2fail('busy', 'The league is being changed. Try again.', 503);
+}
+
 async function handleLeague(request, env, ctx, row, method, what, a) {
   const { code } = row, org = await isOrganiser(request, { organiserHash: row.secret_hash }), no = () => t2fail('not_organiser', 'Only an organiser of this league can change it', 401);
   await leagueReady(env);
@@ -2310,6 +2358,7 @@ async function handleLeague(request, env, ctx, row, method, what, a) {
   if (what === 'organiser' && method === 'GET') return org ? json({ ok: true, league: true }) : t2fail('not_organiser', 'This link is not for an organiser of this league', 401);
   // One fixture's Club Match, for the table and the stats
   if (what === 'match' && a && method === 'GET') { const f = JSON.parse(row.body).fixtures.find(x => x.id === a); return f?.code ? json(await leagueMatch(env, f.code)) : t2fail('no_match', 'That fixture has no match yet', 404); }
+  if (what === 'result' && /^f[a-z0-9]{1,8}$/.test(a ?? '') && ['PUT', 'DELETE'].includes(method)) return leagueResult(request, env, code, a, org, method === 'DELETE');
   if (!org) return method === 'GET' ? err('Not found', 404) : no();
   if (!what && method === 'DELETE') { const at = Date.now(); await cupRun(env, 'UPDATE leagues SET deleted_at = ? WHERE code = ?', at, code).run(); return json({ ok: true, deletedAt: at }); }
   if (!what && method === 'PUT') {
@@ -2798,7 +2847,7 @@ async function routeT2(request, env, ctx, method, path) {
   if (extra != null) return err('Not found', 404);
 
   // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once. fast: and saving a score does not wait for KV
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1 } : {}), approve: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1, leagueOrder: 1 } : {}), approve: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
   if (rawCode === 'league' && !what && method === 'POST') return leagueMake(request, env, ctx);
 
