@@ -6,15 +6,15 @@
 // given what it needs as T by js/ryder.js. The server decides who may do what: see Club Match in cloudflare-worker.js.
 // ================================================================
 
-import { esc, plural, list, gate } from './setup-ui.js?v=20270101f';
-import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101f';
-import { currentRound, roundClosed } from './standings.js?v=20270101f';
-import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101f';
-import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101f';
-import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101f';
-import { shrinkPicture, asData } from './club-picture.js?v=20270101f';
-import { clubCourse } from './course-sync.js?v=20270101f';
-import { logoOf, keepLogo, teamsOf, teamNamed } from './team-store.js?v=20270101f';
+import { esc, plural, list, gate } from './setup-ui.js?v=20270101g';
+import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101g';
+import { currentRound, roundClosed } from './standings.js?v=20270101g';
+import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101g';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101g';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101g';
+import { shrinkPicture, asData } from './club-picture.js?v=20270101g';
+import { clubCourse } from './course-sync.js?v=20270101g';
+import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270101g';
 
 const $ = id => document.getElementById(id);
 const tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -35,11 +35,13 @@ export function dress(cup) {
 // uploaded, or the one saved with their team of that name (js/team-store.js), which also goes before the logo of a course
 // that is only where the match is played. Any of them can be changed or taken off for one match.
 export const courseLogoUrl = (app, c) => (/^[0-9a-f]{12}$/.test(c?.logo ?? '') ? `${app.workerUrl}/courses/logo/${c.logo}` : '');
+/** The library course of a team: the one it was picked from the club list with, or the one its name says. */
+const courseOf = (t, courses) => { const c = t.course && courses.find(x => x.id === t.course); return c?.logo ? c : clubCourse(t.name, courses) ?? c ?? null; };
 /** The team whose logo is this person's own: the one they captain, otherwise the home club. */
 export const ownTeam = (teams, me) => TEAMS.find(k => me && teams[k].captain?.id === me) ?? 'blue';
 /** The library logo of each club: the one on the course with its name or, for the home club, the one on the first round's course. */
 export function courseLogos(teams, course, courses) {
-  const named = TEAMS.map(k => clubCourse(teams[k].name, courses)), [home, away] = named.map(c => c?.logo ?? null);
+  const named = TEAMS.map(k => courseOf(teams[k], courses)), [home, away] = named.map(c => c?.logo ?? null);
   const here = named[0] ? null : courses.find(c => c.id === course?.id)?.logo ?? course?.logo ?? null;
   return { blue: home ?? (here === away ? null : here), red: away };
 }
@@ -49,7 +51,7 @@ export function courseLogos(teams, course, courses) {
  */
 export async function fillLogos(app, teams, { course = null, me = null, own = true } = {}) {
   const from = courseLogos(teams, course, app.courses()), free = k => teams[k].art === undefined || (teams[k].art && teams[k].auto), mine = ownTeam(teams, me), saved = own ? await logoOf(app, teams[mine].name) : null;
-  const ofTeam = own && !!teamNamed(await teamsOf(app), teams[mine].name)?.logo && !clubCourse(teams[mine].name, app.courses())?.logo;
+  const ofTeam = own && !!teamNamed(await teamsOf(app), teams[mine].name)?.logo && !courseOf(teams[mine], app.courses())?.logo;
   let changed = false;
   for (const k of TEAMS) {
     const auto = k === mine && ofTeam ? 'mine' : from[k] ?? (k === mine && saved ? 'mine' : null);
@@ -65,29 +67,34 @@ export async function fillLogos(app, teams, { course = null, me = null, own = tr
 // ── The clubs themselves: names, colours, crests, sponsor ────────
 // A team's art is undefined until it is touched and null once taken off. up = uploaded here.
 // auto = it was filled in: 'mine' for the saved logo, or the version of a library one.
+/** What opens the club list, showing the club chosen. */
+export const clubButton = (name, k = '') => `<div class="su-field"><span>Club</span><button type="button" class="club-pick" data-a="pickClub" data-v="${k}"><b${tidy(name) ? '' : ' class="is-empty"'}>${esc(tidy(name) || 'Choose a club')}</b><i aria-hidden="true"></i></button></div>`;
 // x = { teams: { blue, red: { name, short, colour, art } }, sponsor: { name, art } }. url(slot) = the picture to show now.
-export const clubsWhy = x => { const [a, b] = TEAMS.map(k => tidy(x.teams[k].name).toLowerCase()); return !a ? 'Name the home club to continue' : !b ? 'Name the away club to continue' : a === b ? 'The two clubs need different names' : ''; };
-export function clubsPart({ x, url, saved, redraw, forget = null, renamed = () => {}, fail, short, ready = () => {} }) {
+export const clubsWhy = x => { const [a, b] = TEAMS.map(k => tidy(x.teams[k].name).toLowerCase()); return !a ? 'Choose the home club to continue' : !b ? 'Choose the away club to continue' : a === b ? 'Choose two different clubs' : ''; };
+/** A club has been chosen for a team. v: { name, short?, colour?, course? }. A logo that went with the club before goes too. */
+export function setClub(t, v, short) {
+  if (tidy(t.name) && !sameName(t.name, v.name)) { delete t.art; delete t.up; delete t.auto; }
+  t.name = tidy(v.name).slice(0, 24); t.short = v.short || short(t.name); if (v.colour) t.colour = v.colour;
+  if (v.course) t.course = v.course; else delete t.course;
+}
+// pick(k) opens the club list for one of them
+export function clubsPart({ x, url, saved, redraw, pick, forget = null, fail, ready = () => {} }) {
   const shown = k => tidy(x.teams[k].name) || (k === 'blue' ? 'Home club' : 'Away club');
   const art = (slot, what) => { const now = url(slot); return `<label class="club-up">${now ? picture(now) : '<i aria-hidden="true">+</i>'}<span>${now ? `Change ${what}` : `Add ${what}`}</span><input type="file" accept="image/*" data-art="${slot}"></label>${now ? `<button type="button" class="club-off" data-a="noArt" data-v="${slot}">Take off</button>` : ''}`; };
   return {
     html: `${TEAMS.map(k => `<section class="su-card club-edit is-${k}"><header>${k === 'blue' ? 'Home club' : 'Away club'}</header><div class="club-who"><div>${art(k, 'crest')}</div><div>
-        <label class="su-field"><span>Club name</span><input data-name="${k}" type="text" maxlength="24" autocapitalize="words" autocomplete="off" placeholder="${k === 'blue' ? 'Your club' : 'Their club'}" value="${esc(x.teams[k].name)}"></label>
+        ${clubButton(x.teams[k].name, k)}
         <label class="su-field"><span>On the board, up to 4 letters</span><input data-short="${k}" type="text" maxlength="4" autocapitalize="characters" autocomplete="off" value="${esc(x.teams[k].short)}"></label></div></div>
         <div class="club-swatches" role="group" aria-label="Team colour">${COLOURS.map(([name, hex]) => { const on = x.teams[k].colour === hex, theirs = x.teams[other(k)].colour === hex; return `<button type="button" data-a="colour" data-v="${k}:${hex}" style="background:${hex}" aria-pressed="${on}" aria-label="${name}${theirs ? `, used by ${esc(shown(other(k)))}` : ''}"${theirs ? ' disabled' : ''}></button>`; }).join('')}</div>
         <p class="club-colour">${COLOURS.find(c => c[1] === x.teams[k].colour)?.[0] ?? ''}. Crossed out means the other club has it.</p>${x.teams[k].auto ? `<p class="club-colour club-mine">${x.teams[k].art ? (x.teams[k].auto === 'mine' ? 'This is your saved logo. Changing it here changes it for your next match too.' : 'This logo comes with the course. You can change it for this match.') : x.teams[k].auto !== 'mine' ? 'Taken off this match only.' : 'Taken off this match only. <button type="button" class="tn-link" data-a="forgetLogo">Don’t use it next time either</button>'}</p>` : ''}</section>`).join('')}`,
     sponsor: `${label('Sponsor, optional')}<div class="su-card club-edit"><div class="club-who"><div>${art('sponsor', 'logo')}</div><label class="su-field"><span>Sponsor’s name</span><input data-sponsor type="text" maxlength="40" autocapitalize="words" autocomplete="off" value="${esc(x.sponsor.name)}"></label></div><p class="club-colour">Shown on the live board and the shared result.</p></div>`,
     on: {
+      pickClub: pick,
       colour: v => { const [k, hex] = v.split(':'); x.teams[k].colour = hex; dress({ club: true, teams: x.teams }); saved(); redraw(); },
       noArt: slot => { const o = slot === 'sponsor' ? x.sponsor : x.teams[slot]; o.art = null; delete o.up; saved(); redraw(); },
       forgetLogo: () => forget?.(),
     },
     wire: el => {
-      el.querySelectorAll('[data-name]').forEach(i => i.addEventListener('input', () => {
-        const t = x.teams[i.dataset.name], was = short(t.name); t.name = i.value.replace(/^\s+/, '');
-        if (!t.short || t.short === was) { t.short = short(t.name); el.querySelector(`[data-short="${i.dataset.name}"]`).value = t.short; }
-        renamed(el); saved(); ready(el);
-      }));
       el.querySelectorAll('[data-short]').forEach(i => i.addEventListener('input', () => { x.teams[i.dataset.short].short = i.value.trim().toUpperCase(); saved(); }));
       el.querySelector('[data-sponsor]')?.addEventListener('input', e => { x.sponsor.name = e.target.value; saved(); ready(el); });
       el.querySelectorAll('[data-art]').forEach(i => i.addEventListener('change', async () => {
@@ -398,7 +405,7 @@ export function createClub(T) {
     const why = () => clubsWhy(x) || (JSON.stringify(x) === was ? 'Nothing changed yet' : '');
     const draw = () => {
       show(rec, () => {}); dress({ club: true, teams: x.teams });
-      const part = clubsPart({ x, url: slot => (art(slot) === undefined ? artUrl(rec.code, slot, held[slot]) : art(slot)), saved: () => {}, redraw: draw, ready: el => gate(el, why()), fail: say, short: T.shortOf });
+      const part = clubsPart({ x, url: slot => (art(slot) === undefined ? artUrl(rec.code, slot, held[slot]) : art(slot)), saved: () => {}, redraw: draw, ready: el => gate(el, why()), fail: say, pick: k => T.pickClub({ title: k === 'blue' ? 'Home club' : 'Away club', meta: rec.live.t.name, back: draw, done: v => { setClub(x.teams[k], v, T.shortOf); draw(); } }) });
       page({
         key: 'clubs', title: 'Clubs and sponsor', meta: rec.live.t.name, back: leave, body: `${part.html}${part.sponsor}`, foot: footer('Save changes', { why: why() }), wire: part.wire,
         on: { ...part.on, next: (_, b) => run(b, 'Saving…', async () => {

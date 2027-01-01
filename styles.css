@@ -5220,6 +5220,10 @@ select.is-tee option { background: #fff; color: #000; }
 .club-who { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: start; gap: 14px; }
 .club-who .su-field { margin-top: 0; }
 .club-who .su-field + .su-field { margin-top: 11px; }
+.club-pick { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 8px 14px; border: 1px solid #c5d5ca; border-radius: 14px; background: #fff; color: var(--text); font: 600 16px/1.2 var(--font-ui); text-align: left; cursor: pointer; }
+.club-pick b { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.club-pick b.is-empty { font-weight: 600; color: var(--text-muted); }
+.club-pick i { flex: none; width: 9px; height: 9px; margin: -4px 3px 0 0; border: solid #075c39; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
 .club-up { position: relative; display: grid; place-items: center; align-content: center; gap: 6px; min-height: 92px; padding: 8px 4px; border: 2px dashed #a9c4b2; border-radius: 15px; background: var(--tint); font-size: 13px; font-weight: 800; color: #075c39; text-align: center; cursor: pointer; }
 .club-up .club-crest { width: 56px; height: 56px; }
 .club-up i { font-size: 28px; font-style: normal; line-height: 1; }
