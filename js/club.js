@@ -6,14 +6,15 @@
 // given what it needs as T by js/ryder.js. The server decides who may do what: see Club Match in cloudflare-worker.js.
 // ================================================================
 
-import { esc, plural, list, gate } from './setup-ui.js?v=20270101e';
-import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101e';
-import { currentRound, roundClosed } from './standings.js?v=20270101e';
-import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101e';
-import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101e';
-import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101e';
-import { shrinkPicture, asData } from './club-picture.js?v=20270101e';
-import { clubCourse } from './course-sync.js?v=20270101e';
+import { esc, plural, list, gate } from './setup-ui.js?v=20270101f';
+import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101f';
+import { currentRound, roundClosed } from './standings.js?v=20270101f';
+import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101f';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101f';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101f';
+import { shrinkPicture, asData } from './club-picture.js?v=20270101f';
+import { clubCourse } from './course-sync.js?v=20270101f';
+import { logoOf, keepLogo, teamsOf, teamNamed } from './team-store.js?v=20270101f';
 
 const $ = id => document.getElementById(id);
 const tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -31,10 +32,8 @@ export function dress(cup) {
 
 // ── Logos that fill themselves in ────────────────────────────────
 // A club's logo comes from its course in the library. Where that has none, a captain's own club gets the last logo they
-// uploaded, which is kept in IndexedDB so that the cloud backup carries it: { data, at }. Either can be changed or taken
-// off for one match.
-export const logoOf = app => app.logo.get().then(x => x?.data ?? null, () => null);
-export async function keepLogo(app, data) { try { await app.logo.set(data ? { data, at: Date.now() } : null); app.changed(); return true; } catch (e) { console.warn('[club] logo not kept:', e.message); return false; } }
+// uploaded, or the one saved with their team of that name (js/team-store.js), which also goes before the logo of a course
+// that is only where the match is played. Any of them can be changed or taken off for one match.
 export const courseLogoUrl = (app, c) => (/^[0-9a-f]{12}$/.test(c?.logo ?? '') ? `${app.workerUrl}/courses/logo/${c.logo}` : '');
 /** The team whose logo is this person's own: the one they captain, otherwise the home club. */
 export const ownTeam = (teams, me) => TEAMS.find(k => me && teams[k].captain?.id === me) ?? 'blue';
@@ -49,10 +48,11 @@ export function courseLogos(teams, course, courses) {
  * Says whether anything changed. A picture that was uploaded, or taken off, is left alone.
  */
 export async function fillLogos(app, teams, { course = null, me = null, own = true } = {}) {
-  const from = courseLogos(teams, course, app.courses()), free = k => teams[k].art === undefined || (teams[k].art && teams[k].auto), saved = own ? await logoOf(app) : null, mine = ownTeam(teams, me);
+  const from = courseLogos(teams, course, app.courses()), free = k => teams[k].art === undefined || (teams[k].art && teams[k].auto), mine = ownTeam(teams, me), saved = own ? await logoOf(app, teams[mine].name) : null;
+  const ofTeam = own && !!teamNamed(await teamsOf(app), teams[mine].name)?.logo && !clubCourse(teams[mine].name, app.courses())?.logo;
   let changed = false;
   for (const k of TEAMS) {
-    const auto = from[k] ?? (k === mine && saved ? 'mine' : null);
+    const auto = k === mine && ofTeam ? 'mine' : from[k] ?? (k === mine && saved ? 'mine' : null);
     if (!free(k) || (teams[k].auto ?? null) === auto && (auto !== 'mine' || teams[k].art === saved)) continue;
     const art = auto === 'mine' ? saved : auto && await asData(courseLogoUrl(app, { logo: auto })).catch(() => null);
     if (auto && !art || !free(k)) continue;   // no signal: tried again on the next page. Or they chose one meanwhile
@@ -404,7 +404,7 @@ export function createClub(T) {
         on: { ...part.on, next: (_, b) => run(b, 'Saving…', async () => {
           await T.change(rec, live => ({ cup: { ...live.t.cup, sponsor: { ...live.t.cup.sponsor, name: tidy(x.sponsor.name) }, teams: Object.fromEntries(TEAMS.map(k => [k, { ...live.t.cup.teams[k], name: tidy(x.teams[k].name), short: x.teams[k].short || T.shortOf(x.teams[k].name), colour: x.teams[k].colour }])) } }));
           await pictures(rec, Object.fromEntries(['blue', 'red', 'sponsor'].filter(s => art(s) !== undefined && (art(s) || held[s])).map(s => [s, art(s)])));
-          const own = x.teams[rec.cap?.team ?? ownTeam(c.teams, rec.me)]; if (own.up && !rec.cap?.asst) await keepLogo(app, own.art);
+          const own = x.teams[rec.cap?.team ?? ownTeam(c.teams, rec.me)]; if (own.up && !rec.cap?.asst) await keepLogo(app, own.art, own.name);
           say('Saved'); back();
         }) },
       });
@@ -415,8 +415,8 @@ export function createClub(T) {
   // Saved as soon as it is chosen. An assistant can change the team's crest too, but it is not theirs to keep.
   const sendLogo = async (rec, data) => take(rec, (await api(`/${rec.code}/art/${rec.cap.team}`, 'PUT', { data, key: rec.cap.key }, rec.secret, { rec })).live);
   async function logo(rec, back) {
-    const mine = await logoOf(app), k = rec.cap.team, keeps = !rec.cap.asst, again = () => logo(now(rec), back);
-    const set = (data, text) => run(null, '', async () => { await sendLogo(rec, data); if (data && keeps) await keepLogo(app, data); say(text); again(); });
+    const k = rec.cap.team, side = team(rec, k).name, mine = await logoOf(app, side), keeps = !rec.cap.asst, again = () => logo(now(rec), back);
+    const set = (data, text) => run(null, '', async () => { await sendLogo(rec, data); if (data && keeps) await keepLogo(app, data, side); say(text); again(); });
     const url = crestUrl(rec, k);
     show(rec, () => {});
     page({
@@ -425,14 +425,14 @@ export function createClub(T) {
           <p class="su-lead">Everyone sees it on the board and the result.${keeps ? ' It is kept for the next match you captain, where you can still change it.' : ''}</p></div></section>
         ${keeps && mine && !url ? '<button type="button" class="su-second tn-wide" data-a="use">Use my saved logo</button>' : ''}
         ${keeps && mine ? '<button type="button" class="tn-link" data-a="forget">Don’t fill it in for new matches</button>' : ''}`,
-      on: { off: () => set(null, 'Logo taken off'), use: () => set(mine, 'Logo added'), forget: async () => { if (await keepLogo(app, null)) say('New matches will start without it'); again(); } },
+      on: { off: () => set(null, 'Logo taken off'), use: () => set(mine, 'Logo added'), forget: async () => { if (await keepLogo(app, null, side)) say('New matches will start without it'); again(); } },
       wire: el => el.querySelector('[data-mylogo]').addEventListener('change', async e => { const file = e.target.files?.[0]; if (!file) return; let data; try { data = await shrinkPicture(file); } catch (x) { say(x.message); e.target.value = ''; return; } set(data, 'Logo saved'); }),
     });
   }
   /** Someone has just become captain: their saved logo goes on, unless the team has one. An organiser chose theirs in the setup. */
   async function bringLogo(rec) {
     if (rec.secret || rec.cap?.asst || team(rec, rec.cap.team).crest) return;
-    const data = await logoOf(app);
+    const data = await logoOf(app, team(rec, rec.cap.team).name);
     if (data) await sendLogo(rec, data).then(() => say('Your saved logo is on. Change it under Club logo'), e => console.warn('[club] logo not sent:', e.code));
   }
   /** Sends pictures, one after the other: { slot: data URL, or null to take it off } */

@@ -9,27 +9,28 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101e';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101e';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101e';
-import { teeTag } from './tee-pill.js?v=20270101e';
-import { isTwoMatches, matchParts } from '../scoring.js?v=20270101e';
-import { boardHtml, signed } from './board.js?v=20270101e';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101f';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101f';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101f';
+import { teeTag } from './tee-pill.js?v=20270101f';
+import { isTwoMatches, matchParts } from '../scoring.js?v=20270101f';
+import { boardHtml, signed } from './board.js?v=20270101f';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20270101e';
-import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, teeGroup, teeGroupNo } from './cup.js?v=20270101e';
-import { createCup } from './ryder.js?v=20270101e';
-import { isSquad } from './captain.js?v=20270101e';
-import { RYDER_RULES } from './ryder-setup.js?v=20270101e';
-import { teamOf as myTeamOf, teamPage } from './my-team.js?v=20270101e';
-import { dress, picture, courseLogoUrl } from './club.js?v=20270101e';
-import { createLeagues } from './league-pages.js?v=20270101e';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101e';
-import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101e';
-import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101e';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101e';
+} from './standings.js?v=20270101f';
+import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, teeGroup, teeGroupNo } from './cup.js?v=20270101f';
+import { createCup } from './ryder.js?v=20270101f';
+import { isSquad } from './captain.js?v=20270101f';
+import { RYDER_RULES } from './ryder-setup.js?v=20270101f';
+import { teamPage, teamsPage } from './my-team.js?v=20270101f';
+import { teamsOf, nameOf } from './team-store.js?v=20270101f';
+import { dress, picture, courseLogoUrl } from './club.js?v=20270101f';
+import { createLeagues } from './league-pages.js?v=20270101f';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101f';
+import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101f';
+import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101f';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101f';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
@@ -320,7 +321,7 @@ export function createTournaments(app) {
   const tabs = () => `<div class="th-tabs">${seg('tab', [['now', 'Current'], ['past', 'History']], tab)}</div>`, tabSegs = { tab: v => hub(v) };
   async function hub(to = tab) {
     tab = to; view = null; backTo = leagueBack = null; dress(null);
-    const rows = await loadAll(), own = await myTeamOf(app), older = rows.filter(r => r.v !== 2), draft = readDraft();
+    const rows = await loadAll(), own = await teamsOf(app), older = rows.filter(r => r.v !== 2), draft = readDraft();
     if (tab !== to) return;   // the other tab was tapped meanwhile
     if (tab === 'past') { past(older); return; }
     lookMine();
@@ -332,7 +333,7 @@ export function createTournaments(app) {
         segs: tabSegs,
         body: `${tabs()}${cup.banners()}<button type="button" class="tn-big is-lime" data-a="new"><span class="su-id"><b>Start new</b><small>Tournament, Ryder Cup, Club Match or League</small></span>${chevron}</button>
           <button type="button" class="tn-big" data-a="join"><span class="su-id"><b>Join a tournament</b><small>Enter a code, scan a QR or open a link</small></span>${chevron}</button>
-          <button type="button" class="tn-big" data-a="team"><span class="su-id"><b>${esc(own.name.trim() || 'My team')}</b><small>${own.players.length ? `My team, ${plural(own.players.length, 'player')} to choose from` : 'Save the players you choose from as captain'}</small></span>${chevron}</button>
+          <button type="button" class="tn-big" data-a="team"><span class="su-id"><b>My teams</b><small>${esc(own.slice(0, 3).map(nameOf).join(', '))}${own.length > 3 ? ` and ${own.length - 3} more` : ''}${own.length ? '' : 'Save the players you choose from as captain'}</small></span>${chevron}</button>
           ${unsent.length ? `${label('Not published yet')}<div class="su-card">${unsent.map(d => `<div class="su-row"><button type="button" class="tn-open su-id" data-a="draft" data-v="${d.code}"><b>${esc(d.name || 'New tournament')}</b><small>${['Carry on setting it up', countdown(d)].filter(Boolean).join('. ')}</small></button><button type="button" class="su-pill" data-a="bin" data-v="${d.code}" aria-label="Remove ${esc(d.name || 'New tournament')}">Remove</button></div>`).join('')}</div>` : ''}
           ${on.length ? `${label('On now')}<div class="su-card">${on.map(r => {
             const t = r.live.t, n = currentRound(t)?.n ?? t.rounds.length;
@@ -346,7 +347,7 @@ export function createTournaments(app) {
           <button type="button" class="tn-link" data-a="rules">How tournaments work</button>`,
         on: {
           new: () => { if (draft?.name) askDraft(); else choose(); }, draft: v => carryDraft(v), join: () => join(),
-          ...leagues.listOn(draw), team: () => teamPage(ctx, () => hub()), capt: v => enterCaptain(all.get(v)), bin: v => leave(drafts.find(d => d.code === v)), open: v => open(v), older: v => app.older.open(v), rules: () => openRules(TOURNEY_RULES),
+          ...leagues.listOn(draw), team: () => teamsPage(ctx, () => hub()), capt: v => enterCaptain(all.get(v)), bin: v => leave(drafts.find(d => d.code === v)), open: v => open(v), older: v => app.older.open(v), rules: () => openRules(TOURNEY_RULES),
         },
       });
     };
@@ -2007,7 +2008,8 @@ export function createTournaments(app) {
     if (!isShown() || !shown) return null;
     if (/^(new[\d.]+|cup\d)$/.test(shown)) { ctx.keepDraft?.(); return readDraft() ? { at: 'draft' } : null; }
     if (shown === 'choose') return { at: 'hub', tab: 'now' };
-    if (shown === 'myteam') return { at: 'team' };
+    if (shown === 'myteams') return { at: 'team' };
+    if (shown.startsWith('myteam-')) return { at: 'team', id: shown.slice(7) };
     if (shown.startsWith('lg')) return leagues.place(shown);
     if (shown === 'hub' || shown === 'past') return { at: 'hub', tab };
     if (shown.startsWith('draft-')) return { at: 'setup', code: shown };
@@ -2018,7 +2020,7 @@ export function createTournaments(app) {
     return ['board', 'sky'].includes(kind) ? { at: 'board', code, tab: kind === 'board' ? sub : undefined, round: backTo === 'round' } : null;
   }
   async function back(p) {
-    if (p.at === 'team') { await loadAll(); await teamPage(ctx, () => hub()); return true; }
+    if (p.at === 'team') { await loadAll(); const list = () => teamsPage(ctx, () => hub()); await (p.id ? teamPage(ctx, list, p.id) : list()); return true; }
     if (p.at === 'hub') { await hub(p.tab ?? 'now'); return true; }
     if (p.at === 'setup') { await loadAll(); const d = drafts.find(x => x.code === p.code); if (!d) return false; tab = 'past'; draftPage(d); return true; }
     if (p.at === 'leagueDraft') { leagues.start(); return true; }

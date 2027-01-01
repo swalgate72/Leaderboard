@@ -6,27 +6,27 @@
 // ================================================================
 
 // Must match the build in version.json, admin-app.js and every ?v= below (tests/build.test.mjs checks)
-const BUILD = '20270101e';
+const BUILD = '20270101f';
 const CACHE_NAME = 'admin-v' + BUILD;
 const PAGE = '/admin-courses.html';
 
 const ESSENTIAL_URLS = [
   PAGE,
-  '/admin.css?v=20270101e',
-  '/admin-app.js?v=20270101e',
-  '/admin-rules.js?v=20270101e',
-  '/admin-store.js?v=20270101e',
-  '/js/update.js?v=20270101e',
-  '/js/install.js?v=20270101e',
-  '/js/live.js?v=20270101e',
-  '/js/tee-pill.js?v=20270101e',
-  '/js/course-list.js?v=20270101e',
-  '/js/course-sync.js?v=20270101e',
-  '/js/club-picture.js?v=20270101e',
-  '/js/cup.js?v=20270101e',
-  '/js/standings.js?v=20270101e',
-  '/js/formats.js?v=20270101e',
-  '/scoring.js?v=20270101e',
+  '/admin.css?v=20270101f',
+  '/admin-app.js?v=20270101f',
+  '/admin-rules.js?v=20270101f',
+  '/admin-store.js?v=20270101f',
+  '/js/update.js?v=20270101f',
+  '/js/install.js?v=20270101f',
+  '/js/live.js?v=20270101f',
+  '/js/tee-pill.js?v=20270101f',
+  '/js/course-list.js?v=20270101f',
+  '/js/course-sync.js?v=20270101f',
+  '/js/club-picture.js?v=20270101f',
+  '/js/cup.js?v=20270101f',
+  '/js/standings.js?v=20270101f',
+  '/js/formats.js?v=20270101f',
+  '/scoring.js?v=20270101f',
   '/game.js?v=20260704l',
 ];
 const OPTIONAL_URLS = ['/admin-manifest.json', '/admin-icon.svg', '/admin-icon-180.png', '/admin-icon-192.png'];

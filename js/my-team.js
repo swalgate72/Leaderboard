@@ -1,102 +1,123 @@
 // ================================================================
 // LEADERBOARD — js/my-team.js
-// A captain's own team: a name, a logo and the players they usually choose from. It belongs to the person, not to a
-// match, so it is there for every Club Match and Ryder Cup they captain. Kept in IndexedDB, and so in the cloud backup:
-// { name, players: [{ id, name, hcp, cid?, cdh?, email? }], at }. Nothing here goes to a match until they add it.
+// A captain's own teams: the list, one team's page, and picking from them for a match. They are there for every Club
+// Match and Ryder Cup this person captains. What is kept, and how, is in js/team-store.js. Nothing here goes to a match
+// until they add it.
 // ================================================================
 
-import { esc, plural, avatar, chevron } from './setup-ui.js?v=20270101e';
-import { label, footer, newId, addPage } from './tourn-setup.js?v=20270101e';
-import { addGuest, editPerson, listPage, logoOf, keepLogo, picture } from './club.js?v=20270101e';
-import { shrinkPicture } from './club-picture.js?v=20270101e';
+import { esc, plural, avatar, chevron } from './setup-ui.js?v=20270101f';
+import { label, footer, newId, addPage } from './tourn-setup.js?v=20270101f';
+import { addGuest, editPerson, listPage, picture } from './club.js?v=20270101f';
+import { shrinkPicture } from './club-picture.js?v=20270101f';
+import { teamsOf, keepTeams, nameOf, teamNamed, logoOf, keepLogo, sameName, tidy, MOST_TEAMS } from './team-store.js?v=20270101f';
 
-const MOST = 200, tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');
-export const sameName = (a, b) => tidy(a).toLowerCase() === tidy(b).toLowerCase();
-const friendOf = (app, p) => app.friends().find(f => (p.cid ? f.cloudPlayerId === p.cid : sameName(f.name, p.name)));
+const MOST = 200;
+const same = (p, x) => (x.id && p.id === x.id) || (x.cdh && p.cdh === x.cdh) || sameName(p.name, x.name);
+const extras = x => Object.fromEntries(['cid', 'cdh', 'email'].filter(k => x[k]).map(k => [k, x[k]]));
 
-/** The saved team, or an empty one. A friend's handicap is the one they have now. */
-export async function teamOf(app) {
-  const got = await app.team.get().catch(() => null), players = (got?.players ?? []).map(p => {
-    const f = friendOf(app, p), cid = p.cid ?? f?.cloudPlayerId;
-    return { ...p, ...(cid ? { cid } : {}), ...(f && f.hcp != null && f.hcp !== '' ? { hcp: Number(f.hcp) } : {}) };
-  });
-  return { name: got?.name ?? '', players: players.sort((a, b) => a.name.localeCompare(b.name)) };
-}
-/** Adds people, or fills in what is new about those already there. Says how many were new. */
+/** Adds people to a team, or fills in what is new about those already there. Says how many were new. */
 export function mergeTeam(team, people) {
   let added = 0;
   for (const x of people) {
-    const name = tidy(x.name), had = team.players.find(p => (x.id && p.id === x.id) || (x.cdh && p.cdh === x.cdh) || sameName(p.name, name)), more = Object.fromEntries(['cid', 'cdh', 'email'].filter(k => x[k]).map(k => [k, x[k]]));
-    if (had) Object.assign(had, more, Number.isFinite(x.hcp) ? { hcp: x.hcp } : {});
-    else if (name && team.players.length < MOST) { team.players.push({ id: newId(), name, hcp: Number(x.hcp) || 0, ...more }); added++; }
+    const name = tidy(x.name), had = team.players.find(p => same(p, { ...x, name }));
+    if (had) Object.assign(had, extras(x), Number.isFinite(x.hcp) ? { hcp: x.hcp } : {});
+    else if (name && team.players.length < MOST) { team.players.push({ id: newId(), name, hcp: Number(x.hcp) || 0, ...extras(x) }); added++; }
   }
   team.players.sort((a, b) => a.name.localeCompare(b.name));
   return added;
 }
-export async function keepTeam(app, team) { await app.team.set({ name: tidy(team.name), players: team.players, at: Date.now() }); app.changed(); }
+/** Somebody in two teams has one handicap: what was learnt in one team is filled in where else they are. */
+export function spread(teams, from, people) {
+  for (const x of people) for (const t of teams) if (t !== from) t.players.filter(p => sameName(p.name, x.name) && !(p.cdh && x.cdh && p.cdh !== x.cdh)).forEach(p => Object.assign(p, extras(x), Number.isFinite(x.hcp) ? { hcp: x.hcp } : {}));
+}
 /** An email to everyone at once from the person's own mail app, with the addresses hidden from each other. */
 export const mailTo = (emails, subject, body) => `mailto:?bcc=${emails.map(encodeURIComponent).join(',')}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+/** The teams as buttons, the chosen one dark. */
+export const teamButtons = (teams, on, a = 'team') => `<div class="mt-teams" role="group" aria-label="My teams">${teams.map(t => `<button type="button" data-a="${a}" data-v="${esc(t.id)}" aria-pressed="${t.id === on}"><b>${esc(nameOf(t))}</b><small>${plural(t.players.length, 'player')}</small></button>`).join('')}</div>`;
 
-/** The team's own page. */
-export async function teamPage(ctx, back) {
-  const { app } = ctx, team = await teamOf(app);
-  let logo = await logoOf(app);
-  const say = t => app.toast(t), save = () => keepTeam(app, team).catch(e => { console.warn('[team] not kept:', e.message); say('That could not be saved on this phone. Try again'); });
-  const add = (people, word = '') => { const n = mergeTeam(team, people); save(); draw(); say(n ? `${plural(n, 'player')} added${word}` : 'Nobody new to add'); };
-  const names = () => team.players.map(p => p.name);
+/** Every team this person has. */
+export async function teamsPage(ctx, back) {
+  const teams = await teamsOf(ctx.app), again = () => teamsPage(ctx, back), full = teams.length >= MOST_TEAMS;
+  ctx.page({
+    key: 'myteams', title: 'My teams', meta: 'For every match you captain', nav: true, back,
+    body: `<p class="su-lead">${teams.length ? 'Tap a team to change it. They are all there to pick from each time you are captain.' : 'Make a team for each side you captain, such as Seniors or Winter League, and pick from them each time.'}</p>
+      <button type="button" class="tn-big is-lime" data-a="make"${full ? ' disabled' : ''}><span class="su-id"><b>${teams.length ? 'Create another team' : 'Create a team'}</b><small>${full ? `${MOST_TEAMS} teams is the most you can have` : 'Give it a name, and add who you choose from'}</small></span>${chevron}</button>
+      ${teams.map(t => `<button type="button" class="tn-big" data-a="one" data-v="${esc(t.id)}">${t.logo ? picture(t.logo) : ''}<span class="su-id"><b>${esc(nameOf(t))}</b><small>${t.players.length ? plural(t.players.length, 'player') : 'Nobody in it yet'}</small></span>${chevron}</button>`).join('')}`,
+    on: { one: id => teamPage(ctx, again, id), make: () => teamPage(ctx, again) },
+  });
+}
+
+/** One team's own page. With no id it is a new one, kept once it has a name or a player. */
+export async function teamPage(ctx, back, id = null) {
+  const { app } = ctx, teams = await teamsOf(app);
+  let team = teams.find(t => t.id === id);
+  if (!team) { if (id) { teamsPage(ctx, back); return; } team = { id: newId(), name: '', players: [], logo: teams.length ? null : await logoOf(app) }; teams.push(team); }
+  const say = t => app.toast(t), save = () => keepTeams(app, teams).catch(e => { console.warn('[team] not kept:', e.message); say('That could not be saved on this phone. Try again'); });
+  const add = people => { const n = mergeTeam(team, people); spread(teams, team, people.filter(p => p.cdh || p.email)); save(); draw(); say(n ? `${plural(n, 'player')} added` : 'Nobody new to add'); };
+  const names = () => team.players.map(p => p.name), others = () => teams.filter(t => t !== team && t.players.length);
   const line = p => [`Handicap ${app.fmtIndex(p.hcp)}`, p.cid ? 'Told in their app' : p.email ? 'Has an email' : ''].filter(Boolean).join('. ');
+  const setLogo = async d => { const was = team.logo; team.logo = d; save(); if (d || was === await logoOf(app)) await keepLogo(app, d); draw(); };
   const one = p => ctx.sheet({ title: p.name, text: line(p), buttons: [
-    { label: p.cid ? 'CDH number' : 'Handicap, CDH number and email', main: true, stay: true, run: () => { ctx.closeSheet(); editPerson(ctx, { ...p, mail: !!p.email }, x => { Object.assign(p, x); save(); draw(); }, { mail: !p.cid, who: 'Only you see it, until you add them to a match.' }); } },
-    { label: 'Take out of my team', danger: true, run: () => { team.players = team.players.filter(q => q !== p); save(); draw(); } }, { label: 'Cancel', quiet: true }] });
+    { label: p.cid ? 'CDH number' : 'Handicap, CDH number and email', main: true, stay: true, run: () => { ctx.closeSheet(); editPerson(ctx, { ...p, mail: !!p.email }, x => { Object.assign(p, x); spread(teams, team, [p]); save(); draw(); }, { mail: !p.cid, who: 'Only you see it, until you add them to a match.' }); } },
+    { label: 'Take out of this team', danger: true, run: () => { team.players = team.players.filter(q => q !== p); save(); draw(); } }, { label: 'Cancel', quiet: true }] });
   function draw() {
     const empty = !team.players.length;
     ctx.page({
-      key: 'myteam', title: 'My team', meta: 'For every match you captain', nav: true, back,
-      body: `<div class="su-card club-edit"><div class="club-who"><div><label class="club-up">${logo ? picture(logo) : '<i aria-hidden="true">+</i>'}<span>${logo ? 'Change logo' : 'Add logo'}</span><input type="file" accept="image/*" data-mylogo></label>${logo ? '<button type="button" class="club-off" data-a="off">Take off</button>' : ''}</div>
-          <label class="su-field"><span>Team name</span><input id="mt-name" type="text" maxlength="24" autocapitalize="words" autocomplete="off" placeholder="Such as your club" value="${esc(team.name)}"></label></div>
-          <p class="club-colour">Both are filled in when you set up a Club Match, and can be changed there.</p></div>
+      key: `myteam-${team.id}`, title: nameOf(team) === 'My team' ? (id ? 'My team' : 'New team') : nameOf(team), meta: 'For every match you captain', nav: true, back,
+      body: `<div class="su-card club-edit"><div class="club-who"><div><label class="club-up">${team.logo ? picture(team.logo) : '<i aria-hidden="true">+</i>'}<span>${team.logo ? 'Change logo' : 'Add logo'}</span><input type="file" accept="image/*" data-mylogo></label>${team.logo ? '<button type="button" class="club-off" data-a="off">Take off</button>' : ''}</div>
+          <label class="su-field"><span>Team name</span><input id="mt-name" type="text" maxlength="24" autocapitalize="words" autocomplete="off" placeholder="Such as Seniors" value="${esc(team.name)}"></label></div>
+          <p class="club-colour">Both can be filled in when you set up a Club Match, and changed there.</p></div>
         ${label('Players', empty ? '' : plural(team.players.length, 'player'))}
         <div class="su-two"><button type="button" class="su-pill is-dark" data-a="friends">Add friends</button><button type="button" class="su-pill" data-a="guest">Add someone else</button></div>
+        ${others().length ? '<button type="button" class="su-pill su-wide" data-a="copy">Add from another of my teams</button>' : ''}
         <button type="button" class="su-pill su-wide" data-a="list">Add from a handicap list</button>
-        <div class="su-card su-gap">${team.players.map(p => `<button type="button" class="su-row" data-a="one" data-v="${p.id}">${avatar(p.name)}<span class="su-id"><b>${esc(p.name)}</b><small>${esc(line(p))}</small></span>${chevron}</button>`).join('') || '<p class="su-lead cap-none">Nobody yet. Add everyone you choose from, and pick from them each time you are captain.</p>'}</div>`,
+        <div class="su-card su-gap">${team.players.map(p => `<button type="button" class="su-row" data-a="one" data-v="${p.id}">${avatar(p.name)}<span class="su-id"><b>${esc(p.name)}</b><small>${esc(line(p))}</small></span>${chevron}</button>`).join('') || '<p class="su-lead cap-none">Nobody yet. Add everyone you choose from, and pick from them each time you are captain.</p>'}</div>
+        ${empty && !tidy(team.name) ? '' : '<button type="button" class="tn-link" data-a="drop">Delete this team</button>'}`,
       on: {
-        one: id => one(team.players.find(p => p.id === id)),
-        friends: () => addPage(ctx, { title: 'Add to my team', meta: 'Everyone you choose from', taken: names, back: draw, done: add }),
+        one: v => one(team.players.find(p => p.id === v)),
+        friends: () => addPage(ctx, { title: `Add to ${nameOf(team)}`, meta: 'Everyone you choose from', taken: names, back: draw, done: add }),
         guest: () => addGuest(ctx, names(), x => add([x])),
-        list: () => listPage(ctx, { team: tidy(team.name) || 'My team', squad: team.players, back: draw, done: rows => { mergeTeam(team, rows); save(); draw(); say(`${plural(rows.length, 'player')} saved`); } }),
-        off: async () => { if (await keepLogo(app, null)) logo = null; draw(); },
+        copy: () => pickFromTeam(ctx, { title: `Add to ${nameOf(team)}`, taken: names, back: draw, done: people => add(people.map(({ id: _id, ...p }) => p)), skip: team.id }),
+        list: () => listPage(ctx, { team: nameOf(team), squad: team.players, back: draw, done: rows => { mergeTeam(team, rows); spread(teams, team, rows); save(); draw(); say(`${plural(rows.length, 'player')} saved`); } }),
+        off: () => setLogo(null),
+        drop: () => ctx.sheet({ title: `Delete ${nameOf(team)}?`, text: 'Its players go from this list. Matches they are already in stay as they are, and so do your other teams.', buttons: [{ label: 'Delete the team', danger: true, run: async () => { teams.splice(teams.indexOf(team), 1); await save(); back(); } }, { label: 'Cancel', quiet: true }] }),
       },
       wire: el => {
         const n = el.querySelector('#mt-name'); n.addEventListener('input', () => { team.name = n.value; save(); });
-        el.querySelector('[data-mylogo]').addEventListener('change', async e => { const file = e.target.files?.[0]; if (!file) return; try { const d = await shrinkPicture(file); if (await keepLogo(app, d)) logo = d; if (n.isConnected) draw(); } catch (x) { say(x.message); e.target.value = ''; } });
+        el.querySelector('[data-mylogo]').addEventListener('change', async e => { const file = e.target.files?.[0]; if (!file) return; try { await setLogo(await shrinkPicture(file)); } catch (x) { say(x.message); e.target.value = ''; } });
       },
     });
   }
   draw();
 }
 
-/** Ticking who from the team is in a match. taken = names already in it. done(players). */
-export async function pickFromTeam(ctx, { title, taken, back, done, save = null }) {
-  const { app } = ctx, team = await teamOf(app), on = new Set(), again = () => pickFromTeam(ctx, { title, taken, back, done, save });
-  if (!team.players.length) {
-    ctx.sheet({ title: 'Your team is empty', text: 'Add the players you choose from once, and pick from them each time you are captain.', buttons: [{ label: 'Set up my team', main: true, run: () => teamPage(ctx, back) }, ...(save ? [{ label: 'Save the players in this match', run: save }] : []), { label: 'Cancel', quiet: true }] });
+/**
+ * Ticking who from the teams is in a match. Each team is a button, and ticks are kept when another is tapped.
+ * taken = names already in it. want = the name of the side, so a team called the same comes up first. done(players).
+ */
+export async function pickFromTeam(ctx, { title, taken, back, done, want = '', save = null, skip = null, start = null }) {
+  const { app } = ctx, every = await teamsOf(app), teams = every.filter(t => t.id !== skip && t.players.length), on = new Map(), low = p => tidy(p.name).toLowerCase();
+  const again = id => pickFromTeam(ctx, { title, taken, back, done, want, save, skip, start: id });
+  if (!teams.length) {
+    ctx.sheet({ title: every.length ? 'Nobody in your teams yet' : 'You have no teams yet', text: 'Add the players you choose from once, and pick from them each time you are captain.', buttons: [{ label: every.length ? 'Open my teams' : 'Create a team', main: true, run: () => (every.length ? teamsPage(ctx, back) : teamPage(ctx, back)) }, ...(save ? [{ label: 'Save the players in this match', run: save }] : []), { label: 'Cancel', quiet: true }] });
     return;
   }
-  const have = new Set(taken().map(n => tidy(n).toLowerCase())), isIn = p => have.has(p.name.toLowerCase()), free = team.players.filter(p => !isIn(p));
-  let q = '';
+  const have = new Set(taken().map(n => tidy(n).toLowerCase())), isIn = p => have.has(low(p));
+  let team = teams.find(t => t.id === start) ?? teamNamed(teams, want) ?? teams[0], q = '';
   const draw = () => {
-    const all = free.length > 0 && on.size === free.length, many = team.players.length > 12;
+    const free = team.players.filter(p => !isIn(p)), all = free.length > 0 && free.every(p => on.has(low(p))), many = team.players.length > 12, here = new Set(team.players.map(low)), away = [...on.keys()].filter(n => !here.has(n)).length;
     ctx.page({
-      key: 'mypick', title, meta: tidy(team.name) || 'My team', back,
-      body: `${many ? `<label class="su-field"><input type="search" id="mt-q" placeholder="Search my team" autocomplete="off" aria-label="Search my team" value="${esc(q)}"></label>` : ''}
+      key: 'mypick', title, meta: teams.length > 1 ? 'Pick from my teams' : nameOf(team), back,
+      body: `${teams.length > 1 ? teamButtons(teams, team.id) : ''}${many ? `<label class="su-field"><input type="search" id="mt-q" placeholder="Search ${esc(nameOf(team))}" autocomplete="off" aria-label="Search ${esc(nameOf(team))}" value="${esc(q)}"></label>` : ''}
         ${label('Tick who is in', on.size ? `${on.size} ticked` : '')}${free.length > 1 ? `<button type="button" class="su-pill su-wide mt-all" data-a="all">${all ? 'Untick all' : `Tick all ${free.length}`}</button>` : ''}
-        <div class="su-card">${team.players.map(p => (isIn(p) ? `<div class="su-row" data-who="${esc(p.name.toLowerCase())}">${avatar(p.name)}<span class="su-id"><b>${esc(p.name)}</b><small>Already in</small></span></div>`
-    : `<button type="button" class="su-row tn-tick" role="checkbox" aria-checked="${on.has(p.id)}" data-a="tick" data-v="${p.id}" data-who="${esc(p.name.toLowerCase())}"><i></i><span class="su-id"><b>${esc(p.name)}</b><small>Handicap ${app.fmtIndex(p.hcp)}${p.cid ? '. Told in their app' : ''}</small></span></button>`)).join('')}</div>
-        <button type="button" class="tn-link" data-a="edit">Change my team</button>`,
-      foot: footer(on.size ? `Add ${plural(on.size, 'player')}` : 'Add players', { why: on.size ? '' : free.length ? 'Tick at least one player' : 'Everyone in your team is already in' }),
+        <div class="su-card">${team.players.map(p => (isIn(p) ? `<div class="su-row" data-who="${esc(low(p))}">${avatar(p.name)}<span class="su-id"><b>${esc(p.name)}</b><small>Already in</small></span></div>`
+    : `<button type="button" class="su-row tn-tick" role="checkbox" aria-checked="${on.has(low(p))}" data-a="tick" data-v="${p.id}" data-who="${esc(low(p))}"><i></i><span class="su-id"><b>${esc(p.name)}</b><small>Handicap ${app.fmtIndex(p.hcp)}${p.cid ? '. Told in their app' : ''}</small></span></button>`)).join('')}</div>
+        ${skip ? '' : `<button type="button" class="tn-link" data-a="edit">Change ${esc(nameOf(team))}</button>`}`,
+      foot: footer(on.size ? `Add ${plural(on.size, 'player')}` : 'Add players', { why: on.size ? '' : free.length ? 'Tick at least one player' : 'Everyone in this team is already in', note: away ? `${away === on.size ? 'All' : away} ticked in another team` : '' }),
       on: {
-        tick: id => { if (!on.delete(id)) on.add(id); draw(); }, all: () => { if (all) on.clear(); else free.forEach(p => on.add(p.id)); draw(); }, edit: () => teamPage(ctx, again),
-        next: (_, b) => { b.disabled = true; done(free.filter(p => on.has(p.id))); },
+        team: id => { team = teams.find(t => t.id === id); q = ''; draw(); },
+        tick: id => { const p = team.players.find(x => x.id === id); if (!on.delete(low(p))) on.set(low(p), p); draw(); }, all: () => { free.forEach(p => (all ? on.delete(low(p)) : on.set(low(p), p))); draw(); }, edit: () => teamPage(ctx, () => again(team.id), team.id),
+        next: (_, b) => { b.disabled = true; done([...on.values()]); },
       },
       wire: el => { const box = el.querySelector('#mt-q'), sift = () => el.querySelectorAll('[data-who]').forEach(r => { r.style.display = r.dataset.who.includes(q.trim().toLowerCase()) ? '' : 'none'; }); box?.addEventListener('input', () => { q = box.value; sift(); }); if (box) sift(); },
     });
