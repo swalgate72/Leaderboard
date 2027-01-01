@@ -76,4 +76,9 @@ assert.deepEqual(C.balance([5, 10, 15, 20].map((hcp, i) => ({ id: i, hcp }))), {
 // Tee groups: two singles matches go off together, a match of pairs is a group of its own
 assert.deepEqual([0, 1, 2, 3, 4].map(m => C.teeGroupAt(1, 5, m)), [1, null, 2, null, 3]);
 assert.equal(C.teeGroupAt(1, 2, 0), null); assert.equal(C.teeGroupAt(2, 4, 2), null);
+// Club Match: every colour can carry white words, no two are the same, and Blue and Red are left alone without one
+const lum = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+C.COLOURS.forEach(([name, hex]) => assert.ok(1.05 / (lum(hex) + 0.05) >= 4.5, name)); assert.equal(new Set(C.COLOURS.map(c => c[1])).size, C.COLOURS.length);
+const clubs = { club: true, teams: { blue: { colour: '#14612f' }, red: { colour: 'red;x:y' } } };
+assert.deepEqual(C.coloursOf(clubs), { '--cup-blue': '#14612f', '--cup-blue-tint': '#e5eee8' }); assert.equal(C.styleOf({ ...clubs, club: false }), ''); assert.equal(C.cupKind({ cup: clubs }), 'Club Match'); assert.equal(S.gameName({ game: 'club' }), 'Club Match');
 console.log('cup ok');

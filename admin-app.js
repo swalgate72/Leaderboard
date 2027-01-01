@@ -11,18 +11,18 @@
 // lives in a cookie that no script on the page can read. What each kind of session may do is decided there (ADMIN_ROUTES).
 // ================================================================
 
-import * as Tee from './js/tee-pill.js?v=20261230k';
-import { courseList } from './js/course-list.js?v=20261230k';
-import { agoText } from './js/live.js?v=20261230k';
-import { browserKind } from './js/install.js?v=20261230k';
-import { createUpdater } from './js/update.js?v=20261230k';
-import * as store from './admin-store.js?v=20261230k';
+import * as Tee from './js/tee-pill.js?v=20270101a';
+import { courseList } from './js/course-list.js?v=20270101a';
+import { agoText } from './js/live.js?v=20270101a';
+import { browserKind } from './js/install.js?v=20270101a';
+import { createUpdater } from './js/update.js?v=20270101a';
+import * as store from './admin-store.js?v=20270101a';
 import {
   needs, plural, isOpenRequest, hasCard, teeProblems, holeCount, totalYards, oldTee, cardChanges, cardProblems, mergeCourses,
   tournState, byState, board, scoreLine, readyRound, adminMayApprove, flagText, recheck, seenCourse,
-} from './admin-rules.js?v=20261230k';
+} from './admin-rules.js?v=20270101a';
 
-const ADMIN_BUILD = '20261230k';
+const ADMIN_BUILD = '20270101a';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = v => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -385,7 +385,7 @@ function scoreHtml(live) {
 }
 function tournMeta({ row, live }) {
   const dates = [...new Set([row.starts, row.ends].filter(Boolean).map(fmtDate))].join(' to ');
-  return [row.organiser && `Organiser ${esc(row.organiser)}`, row.players != null && plural(row.players, 'player'), row.status === 'open' && row.round && row.rounds > 1 ? `Round ${esc(row.round)} of ${esc(row.rounds)}` : row.rounds && plural(row.rounds, 'round'), live && live.t.cup ? 'Ryder Cup' : '', dates].filter(Boolean).join(' · ');
+  return [row.organiser && `Organiser ${esc(row.organiser)}`, row.players != null && plural(row.players, 'player'), row.status === 'open' && row.round && row.rounds > 1 ? `Round ${esc(row.round)} of ${esc(row.rounds)}` : row.rounds && plural(row.rounds, 'round'), live && live.t.cup ? (live.t.cup.club ? 'Club Match' : 'Ryder Cup') : '', dates].filter(Boolean).join(' · ');
 }
 const ago = at => (!at ? 'not known' : Date.now() - at < 172800e3 ? agoText(Date.now() - at) : fmtDate(at));
 function tournCard(t) {
