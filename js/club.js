@@ -6,15 +6,15 @@
 // given what it needs as T by js/ryder.js. The server decides who may do what: see Club Match in cloudflare-worker.js.
 // ================================================================
 
-import { esc, plural, list, gate } from './setup-ui.js?v=20270101k';
-import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101k';
-import { currentRound, roundClosed } from './standings.js?v=20270101k';
-import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101k';
-import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101k';
-import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101k';
-import { shrinkPicture, asData } from './club-picture.js?v=20270101k';
-import { clubCourse } from './course-sync.js?v=20270101k';
-import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270101k';
+import { esc, plural, list, gate } from './setup-ui.js?v=20270101l';
+import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101l';
+import { currentRound, roundClosed } from './standings.js?v=20270101l';
+import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101l';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101l';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101l';
+import { shrinkPicture, asData } from './club-picture.js?v=20270101l';
+import { clubCourse } from './course-sync.js?v=20270101l';
+import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270101l';
 
 const $ = id => document.getElementById(id);
 const tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -22,7 +22,15 @@ const dayTime = at => new Date(at).toLocaleString('en-GB', { weekday: 'short', d
 
 /** A crest or logo. Nothing is shown while there is none, or if it can't be fetched. */
 export const picture = (url, cls = '') => (url ? `<img class="club-crest${cls ? ` ${cls}` : ''}" src="${esc(url)}" alt="" decoding="async">` : '');
-if (typeof document !== 'undefined') document.addEventListener('error', e => { if (e.target?.classList?.contains('club-crest')) e.target.hidden = true; }, true);
+if (typeof document !== 'undefined') document.addEventListener('error', e => { if (e.target?.classList?.contains('club-crest')) { e.target.hidden = true; e.target.parentElement?.classList.remove('is-in'); } }, true);
+
+/** A team's logo on its card while scoring. Its initials on the team's colour show until the logo is in, or if there is none. */
+const loaded = new Set();   // so that a logo already seen does not blink at each new hole
+export const teamBadge = (url, letters, side) => `<span class="team-badge is-${side}${url && loaded.has(url) ? ' is-in' : ''}" aria-hidden="true"><i>${esc(letters)}</i>${picture(url)}</span>`;
+if (typeof document !== 'undefined') document.addEventListener('load', e => {
+  const at = e.target?.classList?.contains('club-crest') && e.target.parentElement;
+  if (at && at.classList.contains('team-badge')) { loaded.add(e.target.getAttribute('src')); at.classList.add('is-in'); }
+}, true);
 
 /** Shows two clubs in their own colours on every page, or puts Blue and Red back. */
 export function dress(cup) {

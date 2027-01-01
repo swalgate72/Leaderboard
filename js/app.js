@@ -1,6 +1,6 @@
 // ================================================================
 // LEADERBOARD - app.js  (v3.2 · build 20261027a)
-window.APP_BUILD = '20270101k';
+window.APP_BUILD = '20270101l';
 let _cardOpenPi = -1;
 let _afterScorer = null, _scorerGateSkip = false;
 // If the scorer hasn't chosen their tee yet, open their card first and run `fn` after Confirm/Cancel
@@ -51,12 +51,12 @@ import {
   exportBackup, importBackup,
   competitionCreate, competitionFindBySharedId,
   MULTI_USER,
-} from '../provider.js?v=20270101k';
+} from '../provider.js?v=20270101l';
 
-import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20270101k';
-import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20270101k';
-import { courseList } from './course-list.js?v=20270101k';
-import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20270101k';
+import { followSetup, isProvisional, cardOf } from './course-sync.js?v=20270101l';
+import { TEE_COLOURS, readColour, teePill, teeTag, teeOfCard, paintSelect } from './tee-pill.js?v=20270101l';
+import { courseList } from './course-list.js?v=20270101l';
+import { BADGE, badgeHtml, createCourseCheck } from './course-check.js?v=20270101l';
 import {
   FORMAT_LABELS, FORMAT_DESCS, FORMAT_MIN_PLAYERS, formatsForPlayerCount,
   calcHandicaps, strokesOnHole, indivStrokesOnHole,
@@ -74,17 +74,18 @@ import {
   rowanBefore, rowanScores, rowanRecord, rowanState, rowanLevel, rowanPlayoff,
   holeNo, holeIndex, fromHole, toCardOrder,
   isSinglesGroup, singlesParts, isTwoMatches, matchParts, singlesWonBefore, singlesNeeds, singlesOver, openSinglesHole, withSingle,
-} from '../scoring.js?v=20270101k';
-import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20270101k';
-import { packRound, slimState } from './round-link.js?v=20270101k';
-import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20270101k';
-import { markHtml } from './dual.js?v=20270101k';
-import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20270101k';
-import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20270101k';
-import { scanQr, leaderboardCode } from './scan.js?v=20270101k';
-import { createUpdater } from './update.js?v=20270101k';
-import { createInstall } from './install.js?v=20270101k';
-import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20270101k';
+} from '../scoring.js?v=20270101l';
+import { boardModel, boardHtml, holeDetail, shortInitials } from './board.js?v=20270101l';
+import { packRound, slimState } from './round-link.js?v=20270101l';
+import { GAMES, gameById, gameOfRound, gameChoices, choicesOf, isScramble, isPairsGame } from './formats.js?v=20270101l';
+import { markHtml } from './dual.js?v=20270101l';
+import { createSetup, openRules, settingsLine, courseRow, WOLF_LOGO } from './setup.js?v=20270101l';
+import { createTournaments, tournamentFromLocation, keepPending, peekPending, RYDER_RULES } from './tournament.js?v=20270101l';
+import { teamBadge } from './club.js?v=20270101l';
+import { scanQr, leaderboardCode } from './scan.js?v=20270101l';
+import { createUpdater } from './update.js?v=20270101l';
+import { createInstall } from './install.js?v=20270101l';
+import { idbSave, idbSaveSeq, idbLoad, idbMarkClean, idbClear, idbGetDirty, tournaments as idbTournaments, settings as idbSettings } from '../db.js?v=20270101l';
 import {
   ensureCloudIdentity, syncCloudProfile, cloudIdentity, createFriendInvite, resolveInvite,
   acceptFriendInvite, listCloudFriends, removeCloudFriend, normaliseInviteCode,
@@ -93,12 +94,12 @@ import {
   revokeCloudDevice, addRecoveryEmail, removeRecoveryEmail, checkRecoveryEmailLink, verifyRecoveryEmail, startEmailRecovery,
   redeemEmailRecovery, createTransferCode, redeemTransferCode, exportCloudAccount, deleteCloudAccount,
   takeRecoveryParams, deleteCloudBackup, cloudHealth, requestCourse, myCourses, checkCourse, reportCourse,
-} from './cloud.js?v=20270101k';
+} from './cloud.js?v=20270101l';
 import {
   configureCloudBackup, startCloudBackup, backupNow, backupSoon, backupState, backupStatusText,
   cloudBackupInfo, fetchVerifiedCloudBackup, applyCloudRestore, holdForRestore, clearBackupState,
   stopCloudBackup, resumeCloudBackup,
-} from './cloud-backup.js?v=20270101k';
+} from './cloud-backup.js?v=20270101l';
 
 
 // ================================================================
@@ -9937,16 +9938,16 @@ function renderHolePanel() {
         : `Pair handicap ${raw[side]}`;
 
       const driver = existingEntry?.grosses?.[2 + side] ?? -1;
-      const row = document.createElement('div');
+      const row = document.createElement('div'), club = tourneyFlow.club(gameState, side);
       row.className = 'gi-row gi-card gi-team';
       row.dataset.extra = String(extra);
       row.dataset.par   = String(par);
       row.dataset.pair  = label;
       row.innerHTML = `
         <div class="gi-main">
-          <div class="gi-id">
-            <div class="gi-name">${_esc(_sideName(gameState, side))}</div>
-            <div class="gi-hcp">${hcpTxt}</div>
+          <div class="gi-id${club ? ' is-club' : ''}">
+            ${club ? _clubBadge(gameState, side) : ''}<div class="gi-name">${_esc(club ? club.name : _sideName(gameState, side))}</div>
+            <div class="gi-hcp">${club ? hcpTxt.replace(/^Pair h/, 'H') : hcpTxt}</div>
             <div class="gi-line">${running}${scrMatch && !extra ? '' : _shotBadge(extra)}</div>
           </div>
           ${_stepperHtml(`cv-pair-${label}`, start, _netCaption(start, par, extra, isPickup, isTeamSb), isPickup)}
@@ -9986,10 +9987,10 @@ function renderHolePanel() {
   } else if (isOwnBallPairs(gameState)) {
     // Two pairs: one card per pair, both players inside
     [0, 1].forEach(side => {
-      const card = document.createElement('div');
+      const card = document.createElement('div'), club = _clubHead(gameState, side);
       card.className = `pair-card${fmt === 'shamble' ? ' has-drive' : ''}`;
       card.dataset.side = String(side);
-      card.innerHTML = `<div class="pair-head"><b>${_esc(_sideName(gameState, side))}</b><span class="pair-total"></span></div>${fmt === 'shamble' ? `<div class="pair-drive">${shambleDrive(side)}</div>` : ''}`;
+      card.innerHTML = `<div class="pair-head${club ? ' is-club' : ''}">${club ?? `<b>${_esc(_sideName(gameState, side))}</b>`}<span class="pair-total"></span></div>${fmt === 'shamble' ? `<div class="pair-drive">${shambleDrive(side)}</div>` : ''}`;
       [side * 2, side * 2 + 1].forEach(pi => {
         if (gameState.names[pi]) card.appendChild(makePlayerInputRow(pi, h, par));
       });
@@ -10479,6 +10480,10 @@ function _driveWarning(gs) {
   }
   return '';
 }
+
+// In a Club Match or a Ryder Cup a pair's card is headed by its team: the club's logo, or its initials on the team's colour.
+const _clubBadge = (gs, side) => { const c = tourneyFlow.club(gs, side); return teamBadge(c.url, c.initials, c.key); };
+const _clubHead = (gs, side) => { const c = tourneyFlow.club(gs, side); return c && `${_clubBadge(gs, side)}<b>${_esc(c.name)}</b>`; };
 
 // A tee group of two singles matches: one card a match, Blue's player above Red's. A match that is won shows its
 // result and the other carries on.
@@ -18395,7 +18400,7 @@ window.addEventListener('pagehide', () => {
 // UPDATES — js/update.js finds, fetches and applies a new build. This part
 // says when the app can be left, and puts the same page back afterwards.
 // ================================================================
-const APP_BUILD = '20270101k';
+const APP_BUILD = '20270101l';
 const RETURN_KEY = 'lb-update-return';
 let _booted = false;        // sign-in has finished, so there is a page to come back to
 let _holeTouched = false;   // something on the hole's scoring panel has been tapped

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { planCourses, cleanCourse, clubCourse, clubNameOf, clubsFrom } from '../js/course-sync.js';
 import { snapCourse } from '../js/tourn-setup.js';
-import { fillLogos, ownTeam, courseLogoUrl } from '../js/club.js';
+import { fillLogos, ownTeam, courseLogoUrl, teamBadge } from '../js/club.js';
 
 const par = Array(18).fill(4), si = par.map((_, i) => i + 1), tees = [{ name: 'White', color: 'white', par, si, yards: par, courseRating: 70, slopeRating: 120 }];
 const V = '0123456789ab', W = 'ba9876543210', lib = (id, name, logo) => ({ id, name, tees, version: 1, ...(logo ? { logo } : {}) });
@@ -74,4 +74,6 @@ const sug = (await (await ask('POST', '/courses/submit', { ...card, name: 'New P
 const { createHash } = await import('node:crypto');
 const { logo, tees: [tee] } = await cat(), body = { name: 'Cup Day', organiser: 'S', organiserHash: createHash('sha256').update('k').digest('hex'), settings: { game: 'stableford' }, rounds: [{ n: 1, game: 'stableford', holes: 18, course: { id, name: 'New Place', logo, tee }, groups: [] }], players: [] };
 const made = await (await ask('POST', '/t', body)).json(), t2 = await (await ask('GET', '/t/' + made.code)).json(); assert.equal((t2.live ?? t2).t.rounds[0].course.logo, one, JSON.stringify(made));
+// A team's card while scoring: initials under the logo, and only initials when there is none
+assert.match(teamBadge('https://x/t/A/art/blue/1', 'EB', 'blue'), /team-badge is-blue".*<i>EB<\/i><img class="club-crest" src="https:\/\/x\/t\/A\/art\/blue\/1"/); assert.ok(!/<img/.test(teamBadge('', 'SH', 'red'))); assert.ok(!/<b>/.test(teamBadge('', '<b>', 'red')));
 console.log('logos: ok');

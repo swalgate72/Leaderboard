@@ -10,8 +10,8 @@
 // cloudflare-worker.js has the same sums for need() and the reveal.
 // ================================================================
 
-import { gameById } from './formats.js?v=20270101k';
-import { matchRun, currentRound, roundClosed, holesOf, differing } from './standings.js?v=20270101k';
+import { gameById } from './formats.js?v=20270101l';
+import { matchRun, currentRound, roundClosed, holesOf, differing } from './standings.js?v=20270101l';
 
 export const TEAMS = ['blue', 'red'];
 export const other = team => (team === 'blue' ? 'red' : 'blue');

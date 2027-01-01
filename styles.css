@@ -5198,6 +5198,24 @@ select.is-tee option { background: #fff; color: #000; }
    ================================================================ */
 .club-crest { display: block; flex: none; width: 34px; height: 34px; padding: 3px; border-radius: 9px; background: #fff; object-fit: contain; }
 .club-crest[hidden] { display: none; }
+/* A team's logo on its card while scoring. The card stays as tall as it was with the pair's names. */
+.team-badge { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; }
+.team-badge.is-blue { background: var(--cup-blue); }
+.team-badge.is-red { background: var(--cup-red); }
+.team-badge i { font: 900 13px/1 var(--font-ui); letter-spacing: 0; }
+.team-badge .club-crest { position: absolute; inset: 1px; width: calc(100% - 2px); height: calc(100% - 2px); padding: 0; border-radius: 6px; background: none; opacity: 0; }
+.team-badge.is-in { background: none; }
+.team-badge.is-in i { display: none; }
+.team-badge.is-in .club-crest { opacity: 1; }
+.pair-head.is-club, .pair-card.has-drive .pair-head.is-club { padding-top: 1px; padding-bottom: 1px; }
+/* Where a running total makes the head two lines tall anyway */
+.pair-head.is-club:has(small) { padding-top: 6px; padding-bottom: 6px; }
+.pair-head.is-club b { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.15; }
+.gi-id.is-club { display: grid; grid-template-columns: 36px 1fr; column-gap: 8px; align-items: center; }
+.gi-id.is-club .team-badge { grid-row: 1 / 3; }
+.gi-id.is-club .gi-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 14px; line-height: 1.1; }
+.gi-id.is-club .gi-line { grid-column: 1 / -1; }
+@media (max-height: 740px) { .pair-head.is-club .team-badge { width: 30px; height: 30px; } .pair-head.is-club b { line-height: 1.05; } .team-badge i { font-size: 12px; } }
 .club-crest.is-big { width: 74px; height: 74px; margin: 0 auto 10px; padding: 5px; border-radius: 16px; }
 .cap-hero > .club-crest.is-big { position: relative; margin: 0 0 11px; }
 .sky-team:has(.club-crest:not([hidden])) { align-content: center; gap: 4px; padding: 6px 3px; font-size: 14px; }

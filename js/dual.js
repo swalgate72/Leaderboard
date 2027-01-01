@@ -12,11 +12,11 @@
 // The first half is pure and tested in tests/dual.test.mjs. createDual() is the pages; js/tournament.js passes in T.
 // ================================================================
 
-import { gameById, isPairsGame } from './formats.js?v=20270101k';
-import { esc, list } from './setup.js?v=20270101k';
-import { label, seg, firstNames } from './tourn-setup.js?v=20270101k';
-import { ownBall, holesOf, groupOf, roundClosed, currentRound, differing } from './standings.js?v=20270101k';
-import { isCup, cupSettings, teamIds, TEAMS, teeGroup } from './cup.js?v=20270101k';
+import { gameById, isPairsGame } from './formats.js?v=20270101l';
+import { esc, list } from './setup.js?v=20270101l';
+import { label, seg, firstNames } from './tourn-setup.js?v=20270101l';
+import { ownBall, holesOf, groupOf, roundClosed, currentRound, differing } from './standings.js?v=20270101l';
+import { isCup, cupSettings, teamIds, TEAMS, teeGroup } from './cup.js?v=20270101l';
 
 export const SIDES = ['a', 'b'];
 export const otherSide = s => (s === 'a' ? 'b' : 'a');

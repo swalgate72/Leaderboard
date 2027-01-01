@@ -9,29 +9,29 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101k';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101k';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101k';
-import { teeTag } from './tee-pill.js?v=20270101k';
-import { isTwoMatches, matchParts } from '../scoring.js?v=20270101k';
-import { boardHtml, signed } from './board.js?v=20270101k';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101l';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101l';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101l';
+import { teeTag } from './tee-pill.js?v=20270101l';
+import { isTwoMatches, matchParts } from '../scoring.js?v=20270101l';
+import { boardHtml, signed } from './board.js?v=20270101l';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20270101k';
-import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, teeGroup, teeGroupNo } from './cup.js?v=20270101k';
-import { createCup } from './ryder.js?v=20270101k';
-import { isSquad } from './captain.js?v=20270101k';
-import { RYDER_RULES } from './ryder-setup.js?v=20270101k';
-import { teamPage, teamsPage } from './my-team.js?v=20270101k';
-import { teamsOf, nameOf } from './team-store.js?v=20270101k';
-import { dress, picture, courseLogoUrl } from './club.js?v=20270101k';
-import { clubNameOf, clubsFrom } from './course-sync.js?v=20270101k';
-import { createLeagues } from './league-pages.js?v=20270101k';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101k';
-import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101k';
-import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101k';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101k';
+} from './standings.js?v=20270101l';
+import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, TEAMS, teeGroup, teeGroupNo } from './cup.js?v=20270101l';
+import { createCup } from './ryder.js?v=20270101l';
+import { isSquad } from './captain.js?v=20270101l';
+import { RYDER_RULES } from './ryder-setup.js?v=20270101l';
+import { teamPage, teamsPage } from './my-team.js?v=20270101l';
+import { teamsOf, nameOf } from './team-store.js?v=20270101l';
+import { dress, picture, courseLogoUrl } from './club.js?v=20270101l';
+import { clubNameOf, clubsFrom } from './course-sync.js?v=20270101l';
+import { createLeagues } from './league-pages.js?v=20270101l';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101l';
+import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101l';
+import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101l';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101l';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
@@ -1347,6 +1347,11 @@ export function createTournaments(app) {
       place: i => { const r = row(i); return r?.pos ? `${r.tied ? 'T' : ''}${ORD(r.pos)}` : ''; }, ...withDual(gs, mine, box),
     };
   }
+  // The team a pair plays for while scoring: side 0 is Blue or the home club. null outside a team match.
+  function club(gs, side) {
+    const T = gs?.tourn, key = TEAMS[side], team = all.get(T?.code)?.live?.t.cup?.teams?.[key], name = team?.name ?? T?.cup?.[key];
+    return T?.cup && name ? { key, name, initials: initials(name), url: team?.crest ? `${app.workerUrl}/t/${T.code}/art/${key}/${team.crest}` : '' } : null;
+  }
   const worst = ([a, b]) => (a && b ? a.map((x, i) => ['x', 'w', '1', 'p', 'o', '2', '-'].find(s => s === x || s === b[i])) : a ?? b);
   let painter = () => {};
   const paint = () => painter();
@@ -2076,7 +2081,7 @@ export function createTournaments(app) {
   }
 
   return {
-    place, back, hub: () => hub('now'), open, join, arrive, exists, peek, screenChanged: () => { dressScreen(); cup.paintButton(); lookSoon(); }, start, unsent, flush, saved, send, tell, atHome, dropped, forRound, finishing, finished, get,
+    place, back, hub: () => hub('now'), open, join, arrive, exists, peek, screenChanged: () => { dressScreen(); cup.paintButton(); lookSoon(); }, start, unsent, flush, saved, send, tell, atHome, dropped, forRound, club, finishing, finished, get,
     // A singles group shows the hole that needs the most attention in either match, and is only out of it when both are
     marks: gs => (isTwoMatches(gs) ? worst(matchParts(gs).map(p => dual.marks(p))) : dual.marks(gs)), locked: (gs, j) => { if (!isTwoMatches(gs)) return dual.locked(gs, j); const x = matchParts(gs).map(p => dual.locked(p, j)); return x.every(Boolean) ? x[0] : ''; }, touched: (gs, j) => (isTwoMatches(gs) ? matchParts(gs) : [gs]).forEach(p => dual.touched(p, j)), stopped: shutMatches,
     out: gs => { if (!isTwoMatches(gs)) return dual.out(gs); const x = matchParts(gs).map(p => dual.out(p)); return x.every(Boolean) ? x[0] : ''; },
