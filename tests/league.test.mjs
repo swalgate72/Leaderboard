@@ -1,6 +1,6 @@
 // League rules: fixtures, points, the table, players and key moments. Run: node tests/league.test.mjs
 import assert from 'node:assert/strict';
-import { everyone, clubsWhy, digest, table, players, moments, clubStats, outcome, hasTable, inOrder, momentText, bestScores } from '../js/league.js';
+import { everyone, clubsWhy, digest, table, players, moments, clubStats, outcome, hasTable, firstBy, inOrder, momentText, bestScores } from '../js/league.js';
 
 // Everyone plays everyone once, or home and away
 for (const n of [2, 3, 4, 5, 8, 9]) {
@@ -46,7 +46,7 @@ const all = { f1: got, f3: pairs };   // in f3 the clubs are the other way round
 assert.deepEqual(inOrder(lg.fixtures).map(f => f.id), ['f2', 'f1', 'f3', 'f4']);
 assert.deepEqual(outcome(lg, lg.fixtures[2], all), { state: 'final', home: 0.5, away: 1.5 }); assert.equal(outcome(lg, lg.fixtures[3], all).state, 'none');
 const rows = t => t.map(r => [r.pos, r.id, r.played, r.won, r.drawn, r.lost, r.diff, r.points]);
-assert.deepEqual(rows(table(lg, all)), [[1, 'c1', 2, 2, 0, 0, 3, 4], [2, 'c3', 1, 0, 1, 0, 0, 1], [3, 'c2', 3, 0, 1, 2, -3, 1]]);
+assert.deepEqual(rows(table(lg, all)), [[1, 'c1', 2, 2, 0, 0, 3, 4], [2, 'c2', 3, 0, 1, 2, -3, 1], [3, 'c3', 1, 0, 1, 0, 0, 1]], 'level on a point each: Windlesham have more match points');
 assert.deepEqual(table({ ...lg, points: { win: 3, draw: 1, loss: 0, match: true } }, all).map(r => r.points), [6 + 3.5, 1 + 3, 1 + 3 + 0.5].sort((a, b) => b - a));
 assert.deepEqual(table({ ...lg, fixtures: [] }, {}).map(r => [r.pos, r.tied]), [[1, true], [1, true], [1, true]]);
 
@@ -64,5 +64,18 @@ const c = clubStats(lg, all, 'c1'); assert.deepEqual([c.row.pos, c.side, c.best.
   assert.deepEqual(table(L, {}).map(r => [r.id, r.points]), [['c1', 6], ['c2', 1], ['c3', 1]]);
   assert.deepEqual(table({ ...L, points: { win: 3, draw: 1, match: true } }, {}).map(r => [r.id, r.points]), [['c1', 15], ['c2', 6], ['c3', 5]]);
   assert.deepEqual([hasTable(L), hasTable({ ...L, table: true }), hasTable({ ...L, table: false })], [true, true, false]);
+}
+// League points first or match points first, each split by the other. Nothing is lost by changing it
+{
+  const L = { clubs: ['A', 'B', 'C', 'D'].map(n => ({ id: n, name: n })), points: { win: 3, draw: 1, loss: 0 }, fixtures: [['A', 'B', 2.5, 1.5], ['C', 'D', 6, 0], ['B', 'C', 4, 1], ['D', 'A', 3, 3]].map(([home, away, a, b], i) => ({ id: `f${i}`, home, away, date: null, games: ['singles'], code: null, result: { home: a, away: b } })) };
+  const was = JSON.stringify(L), t = first => table({ ...L, first }, {}).map(r => [r.id, r.points, r.for]);
+  assert.deepEqual(t('league'), [['A', 4, 5.5], ['C', 3, 7], ['B', 3, 5.5], ['D', 1, 3]]);
+  assert.deepEqual(t('match'), [['C', 3, 7], ['A', 4, 5.5], ['B', 3, 5.5], ['D', 1, 3]]);
+  assert.deepEqual([t(undefined), firstBy(L), JSON.stringify(L)], [t('league'), 'league', was]);
+  // A 3 – 1 typed in by hand changes the order, and its players count because it names them
+  const hand = { id: 'f9', home: 'D', away: 'C', date: '2027-03-01', games: ['betterball'], code: null, hand: true, result: { home: 3, away: 1, matches: [{ home: ['Ann', 'Bob'], away: ['Cy', 'Di'], side: 'home' }, { home: ['Eve'], away: ['Flo'], side: null }] } }, M = { ...L, fixtures: [...L.fixtures, hand] };
+  assert.deepEqual(table(M, {}).map(r => r.id), ['D', 'A', 'C', 'B'].sort((a, b) => ({ A: 1, D: 0, C: 2, B: 3 }[a] - { A: 1, D: 0, C: 2, B: 3 }[b])));
+  const ps = players(M, {}), ann = ps.find(p => p.name === 'Ann'), flo = ps.find(p => p.name === 'Flo'); assert.equal(ps.length, 6);
+  assert.deepEqual([ann.club, ann.played, ann.won, ann.points, flo.club, flo.halved, flo.points], ['D', 1, 1, 1, 'C', 1, 0.5]);
 }
 console.log('league ok');

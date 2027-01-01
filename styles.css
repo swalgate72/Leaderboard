@@ -5263,10 +5263,17 @@ select.is-tee option { background: #fff; color: #000; }
 /* ── Leagues ─────────────────────────────────────────────────── */
 .lg-dot { flex: none; width: 20px; height: 20px; margin: 0 7px; border-radius: 50%; }
 .lg-table { padding: 0; overflow: hidden; }
-.lg-tr { display: grid; grid-template-columns: 24px minmax(0, 1fr) repeat(4, 21px) 34px 36px; align-items: center; gap: 2px; width: 100%; min-height: 52px; padding: 6px 12px 6px 8px; border: 0; border-top: 1px solid var(--border); background: #fff; color: var(--text); font: 600 14px/1.15 var(--font-ui); font-variant-numeric: tabular-nums; text-align: center; cursor: pointer; }
+.lg-tr { display: grid; grid-template-columns: 24px minmax(0, 1fr) repeat(4, 19px) 42px 46px; align-items: center; gap: 2px; width: 100%; min-height: 52px; padding: 6px 12px 6px 8px; border: 0; border-top: 1px solid var(--border); background: #fff; color: var(--text); font: 600 14px/1.15 var(--font-ui); font-variant-numeric: tabular-nums; text-align: center; cursor: pointer; }
 .lg-tr.is-head { min-height: 34px; border-top: 0; color: var(--text-muted); font-size: 12.5px; font-weight: 700; cursor: default; }
 .lg-tr.is-head span:nth-child(2) { text-align: left; }
-.lg-tr > strong { font-size: 18px; font-weight: 900; }
+.lg-tr .lg-mp, .lg-tr .lg-lp { font-size: 15px; font-weight: 600; }
+.by-match .lg-mp, .by-league .lg-lp { justify-self: stretch; padding: 7px 0; border-radius: 9px; background: #0f5b381c; font-size: 18px; font-weight: 900; }
+.by-match .is-head span:nth-last-child(2), .by-league .is-head span:last-child { color: var(--text); font-weight: 900; }
+.lg-order { margin-top: 9px; }
+.lg-note { margin-top: 8px; overflow-wrap: anywhere; }
+.lg-who { padding: 12px; margin-bottom: 11px; }
+.lg-who .su-two .su-field { margin-top: 0; }
+.lg-who .su-seg { margin-top: 10px; }
 .lg-tr.is-first { background: var(--mint); }
 .lg-club { display: flex; align-items: center; gap: 7px; min-width: 0; text-align: left; }
 .lg-club b { min-width: 0; font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }

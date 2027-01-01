@@ -4,9 +4,9 @@
 // link and never touches the visitor's own profile or rounds.
 // ================================================================
 
-import { unpackRound } from './round-link.js?v=20270101n';
-import { boardModel, boardHtml, holeDetail } from './board.js?v=20270101n';
-import { shortNames, holeNo } from '../scoring.js?v=20270101n';
+import { unpackRound } from './round-link.js?v=20270101o';
+import { boardModel, boardHtml, holeDetail } from './board.js?v=20270101o';
+import { shortNames, holeNo } from '../scoring.js?v=20270101o';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

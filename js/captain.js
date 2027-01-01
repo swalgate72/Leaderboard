@@ -7,13 +7,13 @@
 // For a Ryder Cup with t.cup.min, where the captains recruit. The server only sends a captain their own team.
 // ================================================================
 
-import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101n';
-import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101n';
-import { currentRound } from './standings.js?v=20270101n';
-import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101n';
-import { pickFromTeam, mergeTeam, spread, mailTo } from './my-team.js?v=20270101n';
-import { teamsOf, keepTeams, nameOf, teamNamed, sameName, logoOf, MOST_TEAMS } from './team-store.js?v=20270101n';
-import { captBadge } from './ryder-setup.js?v=20270101n';
+import { esc, plural, list, avatar, chevron, gate } from './setup-ui.js?v=20270101o';
+import { TEAMS, isClub, styleOf, cupGame, teamIds, need, matchCount, matches, pickRound, picksIn, sideIds } from './cup.js?v=20270101o';
+import { currentRound } from './standings.js?v=20270101o';
+import { label, seg, addPage, newId } from './tourn-setup.js?v=20270101o';
+import { pickFromTeam, mergeTeam, spread, mailTo } from './my-team.js?v=20270101o';
+import { teamsOf, keepTeams, nameOf, teamNamed, sameName, logoOf, MOST_TEAMS } from './team-store.js?v=20270101o';
+import { captBadge } from './ryder-setup.js?v=20270101o';
 
 export const isSquad = rec => !!(rec?.squads || rec?.live?.t.cup?.min);
 const TEXT = 500;

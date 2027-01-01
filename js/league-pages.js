@@ -8,14 +8,14 @@
 // played fixture as digest() left it, with the mark the server gave it, so only matches that have changed are fetched.
 // ================================================================
 
-import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270101n';
-import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270101n';
-import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270101n';
-import { picture, courseLogoUrl, clubButton } from './club.js?v=20270101n';
-import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270101n';
-import { clubCourse } from './course-sync.js?v=20270101n';
-import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270101n';
-import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, hasTable, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270101n';
+import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270101o';
+import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270101o';
+import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270101o';
+import { picture, courseLogoUrl, clubButton } from './club.js?v=20270101o';
+import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270101o';
+import { clubCourse } from './course-sync.js?v=20270101o';
+import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270101o';
+import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, hasTable, firstBy, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270101o';
 
 const FORGOT = 'lb-league-forgot', DRAFT = 'lb-league-draft', MADE = 2;   // MADE goes up when digest() changes, so phones work the matches out again
 const $ = id => document.getElementById(id);
@@ -125,16 +125,19 @@ export function createLeagues(T) {
     });
   }
 
-  const POS = r => `${r.pos}${r.tied ? '=' : ''}`, signed = n => `${n > 0 ? '+' : n < 0 ? '−' : ''}${half(Math.abs(n))}`;
-  function tableHtml(rec, rows, { on = null } = {}) {
-    return `<div class="su-card lg-table" role="table" aria-label="League table"><div class="lg-tr is-head" role="row"><span role="columnheader">#</span><span role="columnheader">Club</span>${[['P', 'Played'], ['W', 'Won'], ['D', 'Drawn'], ['L', 'Lost'], ['+/−', 'Match points won less lost'], ['Pts', 'Points']].map(([a, b]) => `<span role="columnheader" title="${b}" aria-label="${b}">${a}</span>`).join('')}</div>
-      ${rows.map(r => `<button type="button" class="lg-tr${r.pos === 1 && r.played ? ' is-first' : ''}${r.id === on ? ' is-on' : ''}" role="row" data-a="club" data-v="${r.id}" data-flip="lg:${r.id}"><span role="cell">${r.played ? POS(r) : '–'}</span><span class="lg-club" role="cell">${crest(rec, r.club)}<b>${esc(r.club.name)}</b></span>${[r.played, r.won, r.drawn, r.lost].map(n => `<span role="cell">${n}</span>`).join('')}<span role="cell">${signed(r.diff)}</span><strong role="cell">${half(r.points)}</strong></button>`).join('')}</div>`;
+  const POS = r => `${r.pos}${r.tied ? '=' : ''}`;
+  // What the table goes by, in words
+  const orderText = lg => (firstBy(lg) === 'match' ? '<b>Match points</b> decide the order. Level clubs are split by league points.' : '<b>League points</b> decide the order. Level clubs are split by match points.');
+  const ahead = (lg, r) => (firstBy(lg) === 'match' ? `${half(r.for)} match ${r.for === 1 || r.for === 0.5 ? 'point' : 'points'}` : `${half(r.points)} ${r.points === 1 || r.points === 0.5 ? 'point' : 'points'}`);
+  function tableHtml(rec, rows, { on = null, lg = rec.league } = {}) {
+    return `<div class="su-card lg-table by-${firstBy(lg)}" role="table" aria-label="League table"><div class="lg-tr is-head" role="row"><span role="columnheader">#</span><span role="columnheader">Club</span>${[['P', 'Played'], ['W', 'Won'], ['D', 'Drawn'], ['L', 'Lost'], ['Match pts', `Match points${firstBy(lg) === 'match' ? ', decides the order' : ''}`], ['League pts', `League points${firstBy(lg) === 'league' ? ', decides the order' : ''}`]].map(([a, b]) => `<span role="columnheader" title="${b}" aria-label="${b}">${a}</span>`).join('')}</div>
+      ${rows.map(r => `<button type="button" class="lg-tr${r.pos === 1 && r.played ? ' is-first' : ''}${r.id === on ? ' is-on' : ''}" role="row" data-a="club" data-v="${r.id}" data-flip="lg:${r.id}"><span role="cell">${r.played ? POS(r) : '–'}</span><span class="lg-club" role="cell">${crest(rec, r.club)}<b>${esc(r.club.name)}</b></span>${[r.played, r.won, r.drawn, r.lost].map(n => `<span role="cell">${n}</span>`).join('')}<span class="lg-mp" role="cell">${half(r.for)}</span><span class="lg-lp" role="cell">${half(r.points)}</span></button>`).join('')}</div><p class="su-lead lg-order">${orderText(lg)}</p>`;
   }
   const playerRow = (rec, p, i = null, sub = null) => `<button type="button" class="su-row" data-a="player" data-v="${esc(p.key)}" data-who="${esc(`${p.name} ${nameOf(rec, p.club)}`.toLowerCase())}">${i == null ? '' : `<span class="tn-no">${i}</span>`}<span class="su-id"><b>${esc(p.name)}</b><small>${esc(nameOf(rec, p.club))}. ${sub ?? `${plural(p.played, 'match').replace('matchs', 'matches')}${p.best ? `, best ${p.best.points}pts` : ''}`}</small></span><strong class="tn-num">${half(p.points)}</strong></button>`;
   const momentRow = (rec, m) => `<button type="button" class="su-row lg-moment is-${m.kind}" data-a="fixture" data-v="${m.fixture}"><span class="su-id"><small class="lg-kind">${MOMENT[m.kind]}</small><b>${esc(m.names.join(' & ') || nameOf(rec, m.club))}</b><small>${esc(momentText(m))}. ${m.names.length ? `${esc(nameOf(rec, m.club))} v ${esc(nameOf(rec, m.rival))}` : `v ${esc(nameOf(rec, m.rival))}`}</small></span>${chevron}</button>`;
   function fixtureRow(rec, f) {
     const o = outcome(rec.league, f, rec.got ?? {}), side = (id, n, win) => `<span class="lg-side${win ? ' is-won' : ''}">${crest(rec, clubOf(rec.league, id))}<b>${esc(nameOf(rec, id))}</b>${o.state === 'none' ? '' : `<strong>${half(n)}</strong>`}</span>`, d = rec.got?.[f.id];
-    return `<button type="button" class="su-row lg-fixture" data-a="fixture" data-v="${f.id}"><span class="su-id">${side(f.home, o.home, o.state === 'final' && o.home > o.away)}${side(f.away, o.away, o.state === 'final' && o.away > o.home)}<small>${[f.date ? dayText(f.date) : o.state === 'final' ? '' : 'No date yet', esc(f.course?.name ?? d?.course ?? ''), esc(gamesText(f.games))].filter(Boolean).join(', ')}</small></span>${o.state === 'live' ? tag('LIVE', 'lime') : o.state === 'final' ? '' : f.code ? tag('Set up') : ''}${chevron}</button>`;
+    return `<button type="button" class="su-row lg-fixture" data-a="fixture" data-v="${f.id}"><span class="su-id">${side(f.home, o.home, o.state === 'final' && o.home > o.away)}${side(f.away, o.away, o.state === 'final' && o.away > o.home)}<small>${[f.date ? dayText(f.date) : o.state === 'final' ? '' : 'No date yet', esc(f.course?.name ?? d?.course ?? ''), f.hand ? '' : esc(gamesText(f.games)), o.typed ? 'Entered manually' : ''].filter(Boolean).join(', ')}</small></span>${o.state === 'live' ? tag('LIVE', 'lime') : o.state === 'final' ? '' : f.code ? tag('Set up') : ''}${chevron}</button>`;
   }
   const state = (rec, f) => outcome(rec.league, f, rec.got ?? {}).state;
   const on = (rec, back) => ({ club: v => clubPage(rec, v, back), player: v => playerPage(rec, v, back), fixture: v => fixturePage(rec, v, back) });
@@ -147,7 +150,7 @@ export function createLeagues(T) {
     const sponsor = lg.sponsor.name || lg.sponsor.art ? `<div class="sky-sponsor lg-sponsor">${picture(artUrl(rec.code, 'sponsor', lg.sponsor.art))}${lg.sponsor.name ? `<span>Sponsored by <b>${esc(lg.sponsor.name)}</b></span>` : ''}</div>` : '';
     page({
       key, title: lg.name, meta: seen(rec), back: listBack ? () => listBack() : T.hub, nav: true, pill: live.length ? 'LIVE' : over ? 'FINAL' : '',
-      body: `${isOrg(rec) && !over ? `<button type="button" class="tn-big is-lime" data-a="newMatch"><span class="su-id"><b>Set up a Club Match</b><small>It goes straight into this league</small></span>${chevron}</button>` : ''}${tabled && over && done ? `<div class="cup-won" style="background:${esc(champs[0].club.colour)};color:#fff"><b>${esc(champs.map(r => r.club.name).join(' and '))} ${champs.length > 1 ? 'share the title' : 'win the league'}</b><span>${half(champs[0].points)} points</span></div>` : ''}
+      body: `${isOrg(rec) && !over ? `<button type="button" class="tn-big is-lime" data-a="newMatch"><span class="su-id"><b>Set up a Club Match</b><small>It goes straight into this league</small></span>${chevron}</button>` : ''}${tabled && over && done ? `<div class="cup-won" style="background:${esc(champs[0].club.colour)};color:#fff"><b>${esc(champs.map(r => r.club.name).join(' and '))} ${champs.length > 1 ? 'share the title' : 'win the league'}</b><span>${ahead(lg, champs[0])}</span></div>` : ''}
         ${tabled ? `${label('Table', played)}${tableHtml(rec, rows)}${sponsor}${share_('Share the table as a picture')}` : ''}
         ${next.length ? `${label(live.length ? 'On now and next' : 'Next')}<div class="su-card">${next.map(f => fixtureRow(rec, f)).join('')}</div>` : ''}
         ${!tabled && last.length ? `${label('Latest results', played)}<div class="su-card">${last.map(f => fixtureRow(rec, f)).join('')}</div>` : ''}
@@ -167,15 +170,17 @@ export function createLeagues(T) {
     if (tabled || done) makePicture(rec).catch(() => {});   // drawn ahead: a phone only opens its share menu straight after a tap
   }
   const pointsText = p => `${pts(p.win)} for a win, ${half(p.draw)} for a draw${p.loss ? `, ${half(p.loss)} for a defeat` : ''}${p.match ? ', plus every match point won' : ''}`;
-  const how = rec => sheet({ title: hasTable(rec.league) ? 'How the table works' : 'How it works', text: `${hasTable(rec.league) ? `${pointsText({ ...POINTS, ...rec.league.points })}. Clubs level on points are split by match points won less lost, then by match points won. ` : ''}A fixture counts once every match in it is finished. Top players are in order of points won: 1 for a win and ½ for a halved match. Best scores are Stableford points off a full handicap, from Singles and Better Ball.`, buttons: [{ label: 'OK', main: true }] });
+  const how = rec => sheet({ title: hasTable(rec.league) ? 'How the table works' : 'How it works', text: `${hasTable(rec.league) ? `${pointsText({ ...POINTS, ...rec.league.points })}. ${firstBy(rec.league) === 'match' ? 'The table goes by match points, which are the individual matches won and halved. Clubs level on those are split by league points' : 'The table goes by league points. Clubs level on those are split by match points, which are the individual matches won and halved'}, then by match points won less lost. ` : ''}A fixture counts once every match in it is finished. Top players are in order of points won: 1 for a win and ½ for a halved match. Best scores are Stableford points off a full handicap, from Singles and Better Ball.`, buttons: [{ label: 'OK', main: true }] });
 
   function fixturesPage(rec, back) {
     const key = `lgf-${rec.code}`, again = () => fixturesPage(rec, back); show(rec, key, again);
-    const fx = inOrder(rec.league.fixtures), part = (name, list) => (list.length ? `${label(name, String(list.length))}<div class="su-card">${list.map(f => fixtureRow(rec, f)).join('')}</div>` : '');
+    const fx = inOrder(rec.league.fixtures), months = new Map(), toPlay = fx.filter(f => state(rec, f) === 'none').length;
+    fx.forEach(f => { const m = f.date ? new Date(`${f.date}T12:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : 'No date yet'; months.set(m, [...(months.get(m) ?? []), f]); });
     page({
       key, title: 'Fixtures and results', meta: rec.league.name, back, nav: true,
-      body: `${part('On now', fx.filter(f => state(rec, f) === 'live'))}${part('To play', fx.filter(f => state(rec, f) === 'none'))}${part('Results', fx.filter(f => state(rec, f) === 'final').reverse())}${fx.length ? '' : '<p class="su-lead">No fixtures yet.</p>'}${isOrg(rec) ? '<button type="button" class="su-second tn-wide" data-a="add">Add a fixture</button>' : ''}`,
-      on: { ...on(rec, again), add: () => fixtureEdit(rec, null, again) },
+      body: `${fx.length ? `<p class="su-lead">In date order. ${toPlay ? `${toPlay} of ${fx.length} still to play.` : 'All played.'}</p>` : '<p class="su-lead">No fixtures yet.</p>'}${[...months].map(([m, list]) => `${label(m, String(list.length))}<div class="su-card">${list.map(f => fixtureRow(rec, f)).join('')}</div>`).join('')}
+        ${canType(rec) ? '<button type="button" class="su-second tn-wide" data-a="hand">Add a result by hand</button>' : ''}${isOrg(rec) ? '<button type="button" class="su-second tn-wide" data-a="add">Add a fixture</button>' : ''}`,
+      on: { ...on(rec, again), add: () => fixtureEdit(rec, null, again), hand: () => resultForm(rec, null, again) },
     });
   }
   function playersPage(rec, back, sort = 'points') {
@@ -205,7 +210,7 @@ export function createLeagues(T) {
       body: `<button type="button" class="lg-hero" data-a="club" data-v="${p.club}" style="background:${esc(c?.colour ?? '#1e3a6e')}">${c?.crest ? picture(crestUrl(rec, c), 'is-big') : ''}<b>${half(p.points)}</b><span>${p.points === 1 || p.points === 0.5 ? 'point' : 'points'} from ${p.played === 1 ? '1 match' : `${p.played} matches`}</span></button>
         ${stats([['Won', p.won], ['Halved', p.halved], ['Lost', p.lost], ['Win rate', `${Math.round(p.rate * 100)}%`], ['Best Stableford', p.best ? `${p.best.points}${p.best.holes < 18 ? `<small> in ${p.best.holes} holes</small>` : ''}` : '–'], ['Best gross', p.gross ?? '–']])}
         ${ms.length ? `${label('Key moments')}<div class="su-card">${ms.map(m => momentRow(rec, m)).join('')}</div>` : ''}
-        ${label('Matches')}<div class="su-card">${[...p.games].reverse().map(g => `<button type="button" class="su-row" data-a="fixture" data-v="${g.fixture}"><span class="su-id"><b>${esc(g.against.join(' & '))}</b><small>${cupGame(g.game).title}, ${esc(nameOf(rec, g.rival))}${g.with.length ? `<br>With ${esc(g.with.join(' & '))}` : ''}${g.pts != null ? `<br>${g.pts} Stableford points${g.holes < 18 ? ` in ${g.holes} holes` : ''}` : ''}</small></span><em class="lg-res is-${g.won ? 'w' : g.halved ? 'd' : 'l'}">${g.won ? `Won ${esc(g.text)}` : g.halved ? 'Halved' : `Lost ${esc(g.text)}`}</em></button>`).join('')}</div>`,
+        ${label('Matches')}<div class="su-card">${[...p.games].reverse().map(g => `<button type="button" class="su-row" data-a="fixture" data-v="${g.fixture}"><span class="su-id"><b>${esc(g.against.join(' & '))}</b><small>${cupGame(g.game).title}, ${esc(nameOf(rec, g.rival))}${g.with.length ? `<br>With ${esc(g.with.join(' & '))}` : ''}${g.pts != null ? `<br>${g.pts} Stableford points${g.holes < 18 ? ` in ${g.holes} holes` : ''}` : ''}</small></span><em class="lg-res is-${g.won ? 'w' : g.halved ? 'd' : 'l'}">${g.won ? `Won ${esc(g.text)}`.trim() : g.halved ? 'Halved' : `Lost ${esc(g.text)}`.trim()}</em></button>`).join('')}</div>`,
       on: on(rec, again),
     });
   }
@@ -214,8 +219,8 @@ export function createLeagues(T) {
     const lg = rec.league, s = clubStats(lg, rec.got ?? {}, id), { row } = s, line = ([w, d, l]) => `${w} won, ${d} drawn, ${l} lost`;
     page({
       key, title: row.club.name, meta: lg.name, back, nav: true,
-      body: `<div class="lg-hero" style="background:${esc(row.club.colour)}">${row.club.crest ? picture(crestUrl(rec, row.club), 'is-big') : ''}${hasTable(lg) ? `<b>${half(row.points)}</b><span>${row.points === 1 || row.points === 0.5 ? 'point' : 'points'}${row.played ? `, ${row.tied ? 'level ' : ''}${['first', 'second', 'third'][row.pos - 1] ?? `${row.pos}th`} of ${lg.clubs.length}` : ''}</span>` : `<b>${row.won}</b><span>${row.played ? `${row.won === 1 ? 'win' : 'wins'} from ${row.played} played` : 'wins, nothing played yet'}</span>`}${row.form.length ? `<div class="lg-form" aria-label="Last results, newest last">${row.form.slice(-6).map(x => `<i class="is-${x.toLowerCase()}">${x}</i>`).join('')}</div>` : ''}</div>
-        ${stats([['Played', row.played], ['Won', row.won], ['Drawn', row.drawn], ['Lost', row.lost], ['Match points for', half(row.for)], ['Against', half(row.against)]])}
+      body: `<div class="lg-hero" style="background:${esc(row.club.colour)}">${row.club.crest ? picture(crestUrl(rec, row.club), 'is-big') : ''}${hasTable(lg) ? `<b>${half(firstBy(lg) === 'match' ? row.for : row.points)}</b><span>${ahead(lg, row).replace(/^\S+ /, '')}${row.played ? `, ${row.tied ? 'level ' : ''}${['first', 'second', 'third'][row.pos - 1] ?? `${row.pos}th`} of ${lg.clubs.length}` : ''}</span>` : `<b>${row.won}</b><span>${row.played ? `${row.won === 1 ? 'win' : 'wins'} from ${row.played} played` : 'wins, nothing played yet'}</span>`}${row.form.length ? `<div class="lg-form" aria-label="Last results, newest last">${row.form.slice(-6).map(x => `<i class="is-${x.toLowerCase()}">${x}</i>`).join('')}</div>` : ''}</div>
+        ${stats([['Played', row.played], ['Won', row.won], ['Drawn', row.drawn], ['Lost', row.lost], ['Match points for', half(row.for)], ['Against', half(row.against)], ...(hasTable(lg) ? [['League points', half(row.points)]] : [])])}
         ${row.played ? `<div class="su-card"><div class="su-row"><span class="su-id"><small>At home</small><b>${line(s.side.home)}</b></span></div><div class="su-row"><span class="su-id"><small>Away</small><b>${line(s.side.away)}</b></span></div>${s.best ? `<button type="button" class="su-row" data-a="fixture" data-v="${s.best.fixture}"><span class="su-id"><small>Biggest win</small><b>${s.best.text} v ${esc(nameOf(rec, (f => (f.home === id ? f.away : f.home))(lg.fixtures.find(f => f.id === s.best.fixture))))}</b></span>${chevron}</button>` : ''}${s.games.map(g => `<div class="su-row"><span class="su-id"><small>${g.title}</small><b>${half(g.points)} of ${pts(g.played).replace('pts', 'points').replace('pt', 'point')}</b></span></div>`).join('')}</div>` : ''}
         ${s.players.length ? `${label('Players', 'Points won')}<div class="su-card">${s.players.map((p, i) => playerRow(rec, p, i + 1)).join('')}</div>` : ''}
         ${s.moments.length ? `${label('Key moments')}<div class="su-card">${s.moments.map(m => momentRow(rec, m)).join('')}</div>` : ''}
@@ -229,22 +234,29 @@ export function createLeagues(T) {
     const key = `lgg-${rec.code}`, again = () => fixturePage(rec, id, back); show(rec, key, again);
     const lg = rec.league, f = lg.fixtures.find(x => x.id === id);
     if (!f) { back(); return; }
-    const o = outcome(lg, f, rec.got ?? {}), d = !f.result && f.code ? rec.got?.[f.id] : null, org = isOrg(rec), h = d?.clubs ? homeSide(lg, f, d) : 'blue', ms = moments(lg, rec.got ?? {}).filter(m => m.fixture === id);
+    const o = outcome(lg, f, rec.got ?? {}), d = !f.result && f.code ? rec.got?.[f.id] : null, org = isOrg(rec), may = canType(rec, f), locked = f.code && o.state === 'final', first = f.leg && lg.fixtures.find(x => x.id === f.leg), second = returnOf(lg, f), h = d?.clubs ? homeSide(lg, f, d) : 'blue', ms = moments(lg, rec.got ?? {}).filter(m => m.fixture === id);
     const side = (c, n) => `<div style="background:${esc(c.colour)}">${c.crest ? picture(crestUrl(rec, c), 'is-big') : ''}<b>${esc(c.name)}</b>${o.state === 'none' ? '' : `<strong>${half(n)}</strong>`}</div>`;
     const word = o.state === 'none' ? (f.code ? 'Not started' : 'To play') : o.state === 'live' ? 'As it stands' : o.home === o.away ? 'Match drawn' : `${nameOf(rec, o.home > o.away ? f.home : f.away)} win`;
     page({
       key, title: title(rec, f), meta: [f.date ? dayText(f.date) : '', f.course?.name ?? d?.course].filter(Boolean).join(', ') || lg.name, back, nav: true, pill: o.state === 'live' ? 'LIVE' : o.state === 'final' ? 'FINAL' : '',
-      body: `<div class="lg-versus">${side(clubOf(lg, f.home), o.home)}${side(clubOf(lg, f.away), o.away)}</div><p class="lg-word">${esc(word)}${o.typed ? '<small>Result entered by the organiser</small>' : ''}</p>
+      body: `<div class="lg-versus">${side(clubOf(lg, f.home), o.home)}${side(clubOf(lg, f.away), o.away)}</div><p class="lg-word">${esc(word)}${o.typed ? `<small>Entered manually${f.result.by ? ` by ${esc(f.result.by)}` : ''}</small>` : ''}</p>${f.result?.note ? `<p class="su-lead lg-note">${esc(f.result.note)}</p>` : ''}
         ${d?.gone ? '<div class="su-note is-amber"><b>This match can’t be found</b><span>It was deleted before it finished. The organiser can set it up again.</span></div>' : ''}
         ${org && d?.clubs && ![d.clubs.blue, d.clubs.red].some(n => [f.home, f.away].some(id => tidy(n).toLowerCase() === tidy(nameOf(rec, id)).toLowerCase())) ? `<div class="su-note is-amber"><b>Is this the right match?</b><span>It is ${esc(d.clubs.blue)} v ${esc(d.clubs.red)}. It counts as ${esc(title(rec, f))}.</span></div>` : ''}
-        ${org && !f.code && !f.result ? '<button type="button" class="su-next" data-a="setup">Set up this Club Match</button><button type="button" class="su-second tn-wide" data-a="link">Use a Club Match already set up</button><button type="button" class="su-second tn-wide" data-a="result">Enter the result only</button>' : ''}
-        ${!org && o.state === 'none' && !f.code ? '<p class="su-lead">The organiser has not set this match up yet.</p>' : ''}
+        ${org && !f.code && !f.result ? '<button type="button" class="su-next" data-a="setup">Set up this Club Match</button><button type="button" class="su-second tn-wide" data-a="link">Use a Club Match already set up</button>' : ''}${may && !f.code ? `<button type="button" class="su-second tn-wide" data-a="result">${f.result ? 'Change the result' : 'Enter the result by hand'}</button>` : ''}
+        ${f.result?.matches ? `${label('Matches')}<div class="su-card lg-matches">${f.result.matches.map(m => `<div>${['home', 'away'].map(k => `<span class="${m.side === k ? 'is-won' : ''}"${m.side === k ? ` style="background:${esc(clubOf(lg, f[k]).colour)}"` : ''}>${esc(m[k].join(' & '))}</span>`).join(`<b>${m.side ? 'v' : 'Halved'}</b>`)}</div>`).join('')}</div>` : ''}
+        ${!org && !may && o.state === 'none' && !f.code ? '<p class="su-lead">The organiser has not set this match up yet.</p>' : ''}
         ${f.code && !d?.gone ? `<button type="button" class="${o.state === 'final' ? 'su-second tn-wide' : 'su-next'}" data-a="match">${o.state === 'live' ? 'Open the live board' : 'Open the Club Match'}</button>` : ''}
         ${d?.matches?.length ? d.matches.reduce((a, m) => { (a[m.round] ??= []).push(m); return a; }, []).filter(Boolean).map((list, i, r) => `${label(`${r.length > 1 ? `Round ${list[0].round}, ` : ''}${cupGame(list[0].game).title}`)}<div class="su-card lg-matches">${list.map(m => { const won = m.side && (m.side === h ? 0 : 1), x = [m[h], m[h === 'blue' ? 'red' : 'blue']]; return `<div>${x.map((n, k) => `<span class="${won === k ? 'is-won' : ''}"${won === k ? ` style="background:${esc(clubOf(lg, k ? f.away : f.home).colour)}"` : ''}>${esc(n.join(' & '))}</span>`).join(`<b>${esc(m.text || '–')}</b>`)}</div>`; }).join('')}</div>`).join('') : ''}
         ${ms.length ? `${label('Key moments')}<div class="su-card">${ms.map(m => momentRow(rec, m).replace('data-a="fixture"', 'disabled').replace(chevron, '')).join('')}</div>` : ''}
-        ${label('Format')}<div class="su-card">${f.games.map((g, i) => `<div class="su-row"><span class="su-id"><b>${f.games.length > 1 ? `Round ${i + 1}, ` : ''}${cupGame(g).title}</b><small>${cupGame(g).line}</small></span></div>`).join('')}</div>
-        ${org ? `<button type="button" class="tn-link" data-a="edit">${f.code || f.result ? 'Change or clear this fixture' : 'Change this fixture'}</button>` : ''}`,
-      on: { setup: () => setUp(rec, f), link: () => link(rec, f, again), result: () => typed(rec, f, again), match: () => T.openMatch(f.code, { league: rec.code, back: () => { again(); look(rec); } }), edit: () => fixtureEdit(rec, f, back, again) },
+        ${first ? `${label('Return of')}<div class="su-card">${fixtureRow(rec, first)}</div>` : ''}${second ? `${label('Return fixture')}<div class="su-card">${fixtureRow(rec, second)}</div>` : ''}
+        ${f.hand ? '' : `${label('Format')}<div class="su-card">${f.games.map((g, i) => `<div class="su-row"><span class="su-id"><b>${f.games.length > 1 ? `Round ${i + 1}, ` : ''}${cupGame(g).title}</b><small>${cupGame(g).line}</small></span></div>`).join('')}</div>`}
+        ${org ? `<div class="su-two su-gap"><button type="button" class="su-pill" data-a="copy">Duplicate match</button><button type="button" class="su-pill" data-a="reverse">Reverse fixture</button></div>` : ''}
+        ${locked ? '<p class="su-lead su-gap">Scored in Leaderboard, so this result is locked.</p>' : ''}${org && locked ? '<button type="button" class="tn-link" data-a="reopen">Reopen this result</button>' : ''}
+        ${may && f.result ? '<button type="button" class="tn-link" data-a="unresult">Delete this result</button>' : ''}${org ? '<button type="button" class="tn-link" data-a="edit">Change this fixture</button>' : ''}`,
+      on: { setup: () => setUp(rec, f), link: () => link(rec, f, again), result: () => resultForm(rec, f, again), unresult: () => dropResult(rec, f, again, back),
+        copy: () => copyFixture(rec, f, false, again), reverse: () => (second ? sheet({ title: 'There is a return fixture already', text: `${title(rec, second)}${second.date ? `, ${dayText(second.date)}` : ', with no date yet'}.`, buttons: [{ label: 'Open it', main: true, run: () => fixturePage(rec, second.id, again) }, { label: 'Make another', run: () => copyFixture(rec, f, true, again) }, { label: 'Cancel', quiet: true }] }) : copyFixture(rec, f, true, again)),
+        reopen: () => sheet({ title: 'Reopen this result?', text: 'The match is taken out of the league, and you enter the result by hand. The match itself and its scores stay as they are, but its players no longer count in the league’s stats unless you name them.', buttons: [{ label: 'Reopen it', danger: true, run: () => run(null, '', async () => { await put(rec, f, { code: null, result: null }); again(); resultForm(rec, rec.league.fixtures.find(x => x.id === id), again); }) }, { label: 'Keep it locked', main: true }] }),
+        match: () => T.openMatch(f.code, { league: rec.code, back: () => { again(); look(rec); } }), edit: () => fixtureEdit(rec, f, back, again) },
     });
   }
   const put = (rec, f, change) => save(rec, lg => ({ fixtures: lg.fixtures.map(x => (x.id === f.id ? { ...x, ...change } : x)) }));
@@ -272,13 +284,13 @@ export function createLeagues(T) {
   }
   // What a league gains with a new match: a club it has not met before, and the fixture. One that was waiting for a match
   // between the same two is used, rather than have the fixture twice.
-  function withMatch(lg, match, t) {
+  function withMatch(lg, match, t, leg = null) {
     const clubs = [...lg.clubs], added = {}, [home, away] = ['blue', 'red'].map(k => {
       const x = t.cup.teams[k], had = clubs.find(c => tidy(c.name).toLowerCase() === tidy(x.name).toLowerCase());
       if (had) return had.id;
       const id = shortId('c'); clubs.push({ id, name: tidy(x.name), short: x.short || shortOf(x.name), colour: x.colour }); added[k] = id; return id;
     });
-    const date = t.rounds[0].date ?? t.starts ?? null, course = t.rounds[0].course, about = { code: match, result: null, date, course: course ? { id: course.id, name: course.name } : null, games: t.rounds.map(r => r.game).slice(0, MOST_ROUNDS) };
+    const date = t.rounds[0].date ?? t.starts ?? null, course = t.rounds[0].course, about = { code: match, result: null, date, course: course ? { id: course.id, name: course.name } : null, games: t.rounds.map(r => r.game).slice(0, MOST_ROUNDS), ...(leg && lg.fixtures.some(f => f.id === leg && f.home === away && f.away === home) ? { leg } : {}) };
     const open = lg.fixtures.filter(f => f.home === home && f.away === away && !f.code && !f.result), at = open.find(f => f.date === date) ?? open[0];
     return { added, change: { clubs, fixtures: at ? lg.fixtures.map(f => (f === at ? { ...f, ...about } : f)) : [...lg.fixtures, { id: shortId('f'), home, away, ...about }] } };
   }
@@ -286,11 +298,11 @@ export function createLeagues(T) {
     const crests = added => Object.fromEntries(Object.entries(added).filter(([k]) => arts[k]).map(([k, id]) => [id, arts[k]]));
     if (x.fresh) {
       const { added, change } = withMatch({ clubs: [], fixtures: [] }, match, t);
-      return create({ name: tidy(x.name), ...change, table: !!x.table, points: { ...POINTS, ...x.points }, games: change.fixtures[0].games, min: t.cup.min, sponsor: { name: tidy(t.cup.sponsor?.name) } }, { ...crests(added), ...(arts.sponsor ? { sponsor: arts.sponsor } : {}) });
+      return create({ name: tidy(x.name), ...change, table: !!x.table, first: firstBy(x), points: { ...POINTS, ...x.points }, games: change.fixtures[0].games, min: t.cup.min, sponsor: { name: tidy(t.cup.sponsor?.name) } }, { ...crests(added), ...(arts.sponsor ? { sponsor: arts.sponsor } : {}) });
     }
     const rec = all.get(x.code); if (!rec) throw new Error('That league is not on this phone any more.');
     let added = {};
-    const go = () => save(rec, lg => { if (lg.fixtures.some(f => f.code === match)) { added = {}; return {}; } const w = withMatch(lg, match, t); added = w.added; return w.change; });
+    const go = () => save(rec, lg => { if (lg.fixtures.some(f => f.code === match)) { added = {}; return {}; } const w = withMatch(lg, match, t, x.leg); added = w.added; return w.change; });
     try { await go(); } catch (e) { if (e.code !== 'changed') throw e; await go(); }
     await save(rec, null, crests(added)).catch(e => console.warn('[league] crests not sent:', e.message));
     return rec;
@@ -324,15 +336,63 @@ export function createLeagues(T) {
       buttons: [{ label: 'Use this match', main: true, stay: true, run: () => use($('lg-code').value, null) }, { label: 'Cancel', quiet: true }],
     });
   }
-  function typed(rec, f, back) {
-    const val = id => { const v = $(id).value.trim().replace(',', '.').replace('½', '.5'); return /^\d{0,2}(\.5|\.0)?$/.test(v) && v !== '' ? Number(v) : null; }, was = f.result;
-    sheet({
-      title: 'Enter the result', text: 'Match points for each club. Players’ records only come from matches scored in Leaderboard.',
-      html: `<div class="su-two">${[['home', f.home], ['away', f.away]].map(([k, id]) => `<label class="su-field"><span>${esc(nameOf(rec, id))}</span><input id="lg-${k}" type="text" inputmode="decimal" maxlength="4" autocomplete="off" value="${was ? was[k] : ''}"></label>`).join('')}</div><p class="su-why" data-why></p>`,
-      wire: el => { const why = () => gate(el, val('lg-home') == null || val('lg-away') == null ? 'Enter both, such as 4 and 2.5' : ''); ['lg-home', 'lg-away'].forEach(i => $(i).addEventListener('input', why)); why(); },
-      buttons: [{ label: 'Save result', main: true, stay: true, run: () => { const result = { home: val('lg-home'), away: val('lg-away') }; if (result.home == null || result.away == null) return; closeSheet(); run(null, '', async () => { await put(rec, f, { result, code: null }); back(); say('Result saved'); }); } }, { label: 'Cancel', quiet: true }],
-    });
+  // ── A result typed in by hand ──────────────────────────────────
+  // By an organiser, or by a captain or assistant captain for their own club. The server checks a captain's key from one
+  // of this league's Club Matches.
+  const clubHeld = (rec, c) => { const f = rec.league.fixtures.find(x => x.code === c.code), named = rec.league.clubs.find(x => tidy(x.name).toLowerCase() === tidy(c.name).toLowerCase()); return f ? named?.id ?? (c.team === 'blue' ? f.home : f.away) : null; };
+  const myClubs = rec => [...new Set(T.captainOf(rec.code).map(c => clubHeld(rec, c)).filter(Boolean))];
+  /** f = one fixture, or any at all when left out */
+  function canType(rec, f = null) { if (isOrg(rec)) return true; if (rec.league.status === 'finished') return false; const own = myClubs(rec); return f ? own.includes(f.home) || own.includes(f.away) : own.length > 0; }
+  const returnOf = (lg, f) => lg.fixtures.find(x => x.leg === f.id) ?? null;
+  async function sendResult(rec, id, method, fixture) {
+    take(rec, await api(`/${rec.code}/result/${id}`, method, { ...(fixture ? { fixture } : {}), by: app.me()?.name ?? '', ...(isOrg(rec) ? {} : { keys: T.captainOf(rec.code).filter(c => clubHeld(rec, c)).slice(0, 6).map(({ code, key }) => ({ code, key })) }) }, rec.secret).catch(e => { throw e.code === 'not_found' || e.message === 'Not found' ? new Error('The server needs its update before this can be saved') : e; }));
+    await keep(rec); app.changed();
   }
+  const score = v => { const s = String(v ?? '').trim().replace(',', '.').replace('½', '.5'); return /^\d{0,2}(\.5|\.0)?$/.test(s) && s !== '' ? Number(s) : null; };
+  const people = v => String(v ?? '').split(/\s*(?:&|,|\/|\band\b)\s*/i).map(tidy).filter(Boolean).slice(0, 2);
+  function resultForm(rec, f, back) {
+    const lg = rec.league, org = isOrg(rec), own = org ? [] : myClubs(rec), was = f?.result, other_ = lg.clubs.find(c => c.id !== (own[0] ?? lg.clubs[0].id));
+    const x = { home: f?.home ?? own[0] ?? lg.clubs[0].id, away: f?.away ?? other_.id, date: f?.date ?? null, h: was ? half(was.home) : '', a: was ? half(was.away) : '', note: was?.note ?? '', matches: (was?.matches ?? []).map(m => ({ home: m.home.join(' & '), away: m.away.join(' & '), side: m.side ?? 'half' })) };
+    const opts = on_ => lg.clubs.map(c => `<option value="${c.id}"${c.id === on_ ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+    const why = () => (x.home === x.away ? 'Choose two different clubs' : !org && !own.includes(x.home) && !own.includes(x.away) ? 'One of the clubs has to be yours' : score(x.h) == null || score(x.a) == null ? 'Enter both scores, such as 3 and 1, or 2½ and 1½' : x.matches.some(m => !people(m.home).length !== !people(m.away).length) ? 'Name the players on both sides, or take that match out' : '');
+    const draw = () => page({
+      key: 'lgedit-result', title: was ? 'Change the result' : 'Add a result', meta: f ? title(rec, f) : lg.name, back,
+      body: `<p class="su-lead">For a match that was not scored in Leaderboard. It counts in the table, and is marked as entered manually.</p>
+        <div class="su-two"><label class="su-field"><span>Home club</span><select id="lg-h">${opts(x.home)}</select></label><label class="su-field"><span>Away club</span><select id="lg-a">${opts(x.away)}</select></label></div>
+        <div class="su-two"><label class="su-field"><span>Home score</span><input id="lg-hs" type="text" inputmode="decimal" maxlength="4" autocomplete="off" placeholder="3" value="${esc(x.h)}"></label><label class="su-field"><span>Away score</span><input id="lg-as" type="text" inputmode="decimal" maxlength="4" autocomplete="off" placeholder="1" value="${esc(x.a)}"></label></div>
+        <p class="su-lead">Matches won by each club. A halved match is ½ each, so type 2.5 or 2½.</p>
+        <label class="su-field"><span>Date, optional</span><input id="lg-date" type="date" value="${esc(x.date ?? '')}"></label>
+        <label class="su-field"><span>Note, optional</span><input id="lg-note" type="text" maxlength="120" autocomplete="off" value="${esc(x.note)}"></label>
+        ${label('Who played, optional')}<p class="su-lead">Name the players and they count in the player stats. Type a pair as Ann & Bob.</p>
+        ${x.matches.map((m, i) => `<div class="su-card lg-who"><div class="su-two"><label class="su-field"><span>${esc(nameOf(rec, x.home))}</span><input data-who-home="${i}" type="text" maxlength="82" autocapitalize="words" autocomplete="off" value="${esc(m.home)}"></label><label class="su-field"><span>${esc(nameOf(rec, x.away))}</span><input data-who-away="${i}" type="text" maxlength="82" autocapitalize="words" autocomplete="off" value="${esc(m.away)}"></label></div>
+          ${seg(`won${i}`, [['home', 'Home won'], ['half', 'Halved'], ['away', 'Away won']], m.side)}<button type="button" class="tn-link" data-a="lessMatch" data-v="${i}">Take match ${i + 1} out</button></div>`).join('')}
+        ${x.matches.length < 36 ? '<button type="button" class="su-add" data-a="moreMatch">Add a match</button>' : ''}`,
+      foot: footer('Save result', { why: why() }),
+      segs: Object.fromEntries(x.matches.map((m, i) => [`won${i}`, v => { m.side = v; draw(); }])),
+      on: {
+        moreMatch: () => { x.matches.push({ home: '', away: '', side: 'half' }); draw(); }, lessMatch: i => { x.matches.splice(Number(i), 1); draw(); },
+        next: (_, b) => { if (why()) return; run(b, 'Saving…', async () => {
+          const id = f?.id ?? shortId('f');
+          await sendResult(rec, id, 'PUT', { home: x.home, away: x.away, date: x.date, result: { home: score(x.h), away: score(x.a), note: tidy(x.note), matches: x.matches.map(m => ({ home: people(m.home), away: people(m.away), side: m.side === 'half' ? null : m.side })).filter(m => m.home.length && m.away.length) } });
+          back(); say('Result saved');
+        }); },
+      },
+      wire: el => {
+        const set = (id, ev, fn) => $(id).addEventListener(ev, e => { fn(e.target.value); gate(el, why()); });
+        set('lg-h', 'change', v => { x.home = v; draw(); }); set('lg-a', 'change', v => { x.away = v; draw(); }); set('lg-hs', 'input', v => { x.h = v; }); set('lg-as', 'input', v => { x.a = v; }); set('lg-date', 'input', v => { x.date = v || null; }); set('lg-note', 'input', v => { x.note = v; });
+        ['home', 'away'].forEach(k => el.querySelectorAll(`[data-who-${k}]`).forEach(i => i.addEventListener('input', () => { x.matches[Number(i.getAttribute(`data-who-${k}`))][k] = i.value; gate(el, why()); })));
+      },
+    });
+    draw();
+  }
+  const dropResult = (rec, f, again, back) => sheet({ title: 'Delete this result?', text: f.hand ? 'It comes out of the league and the table.' : 'The fixture goes back to being played, and the table changes.', buttons: [{ label: 'Delete the result', danger: true, run: () => run(null, '', async () => { await sendResult(rec, f.id, 'DELETE'); (f.hand ? back : again)(); say('Result deleted'); }) }, { label: 'Cancel', quiet: true }] });
+  // The same again, or the return leg. One with a Club Match opens as a new setup, and one without is only a fixture so far.
+  function copyFixture(rec, f, reverse, again) {
+    if (f.code && !rec.got?.[f.id]?.gone) { T.copyMatch(f.code, { reverse, league: { code: rec.code, ...(reverse ? { leg: f.id } : {}) }, back: again }); return; }
+    fixtureEdit(rec, null, again, again, { home: reverse ? f.away : f.home, away: reverse ? f.home : f.away, course: reverse ? null : f.course, games: f.games, ...(reverse ? { leg: f.id } : {}) });
+  }
+  /** Where a copy of a Club Match goes: the league it is in, when this phone runs that league and the season is open. */
+  const spot = (league, match) => { const rec = all.get(league); return rec && isOrg(rec) && !isHidden(rec) && rec.league.status !== 'finished' ? { code: league, leg: rec.league.fixtures.find(f => f.code === match)?.id } : null; };
 
   // ── Sharing ────────────────────────────────────────────────────
   function codePage(rec) {
@@ -347,19 +407,19 @@ export function createLeagues(T) {
   }
   let drawn = null;
   function makePicture(rec) {
-    const lg = rec.league, tabled = hasTable(lg), got = rec.got ?? {}, rows = table(lg, got), last = inOrder(lg.fixtures).filter(f => state(rec, f) === 'final').slice(tabled ? -5 : -8).reverse(), id = JSON.stringify([rec.code, lg.rev, tabled, rows.map(r => [r.id, r.points, r.for, r.against]), lg.clubs, lg.sponsor, last.map(f => f.id)]);
+    const lg = rec.league, tabled = hasTable(lg), got = rec.got ?? {}, rows = table(lg, got), last = inOrder(lg.fixtures).filter(f => state(rec, f) === 'final').slice(tabled ? -5 : -8).reverse(), id = JSON.stringify([rec.code, lg.rev, tabled, firstBy(lg), rows.map(r => [r.id, r.points, r.for, r.against]), lg.clubs, lg.sponsor, last.map(f => f.id)]);
     if (drawn?.id === id) return drawn.made;
     const done = lg.fixtures.filter(f => state(rec, f) === 'final').length;
-    const pic = tablePicture({
+    const pic = tablePicture({ first: firstBy(lg),
       title: lg.name, sub: lg.status === 'finished' ? (tabled ? 'Final table' : 'Final results') : done ? `After ${done} of ${plural(lg.fixtures.length, 'fixture')}` : tabled ? 'League table' : 'Results', sponsor: lg.sponsor.name || lg.sponsor.art ? { name: lg.sponsor.name, url: artUrl(rec.code, 'sponsor', lg.sponsor.art) } : null,
-      rows: !tabled ? [] : rows.map(r => ({ pos: r.played ? POS(r) : '–', name: r.club.name, colour: r.club.colour, url: crestUrl(rec, r.club), cells: [r.played, r.won, r.drawn, r.lost, signed(r.diff)], points: half(r.points) })),
+      rows: !tabled ? [] : rows.map(r => ({ pos: r.played ? POS(r) : '–', name: r.club.name, colour: r.club.colour, url: crestUrl(rec, r.club), cells: [r.played, r.won, r.drawn, r.lost, half(r.for)], points: half(r.points) })),
       lines: last.map(f => { const o = outcome(lg, f, got); return { home: nameOf(rec, f.home), away: nameOf(rec, f.away), text: `${half(o.home)} – ${half(o.away)}`, side: o.home === o.away ? null : o.home > o.away ? 0 : 1, colours: [f.home, f.away].map(c => clubOf(lg, c).colour) }; }),
     });
     drawn = { id, made: pic }; pic.catch(() => { if (drawn?.made === pic) drawn = null; });
     return pic;
   }
   async function sharePic(rec) {
-    const lg = rec.league, got = rec.got ?? {}, lines = hasTable(lg) ? table(lg, got).map(r => `${POS(r)} ${r.club.name}, ${pts(r.points)}`) : inOrder(lg.fixtures).filter(f => state(rec, f) === 'final').slice(-8).reverse().map(f => { const o = outcome(lg, f, got); return `${nameOf(rec, f.home)} ${half(o.home)} – ${half(o.away)} ${nameOf(rec, f.away)}`; });
+    const lg = rec.league, got = rec.got ?? {}, lines = hasTable(lg) ? table(lg, got).map(r => `${POS(r)} ${r.club.name}, ${firstBy(lg) === 'match' ? `${half(r.for)} match points, ${half(r.points)} league` : `${half(r.points)} league points, ${half(r.for)} match`}`) : inOrder(lg.fixtures).filter(f => state(rec, f) === 'final').slice(-8).reverse().map(f => { const o = outcome(lg, f, got); return `${nameOf(rec, f.home)} ${half(o.home)} – ${half(o.away)} ${nameOf(rec, f.away)}`; });
     const text = [rec.name, ...lines, ...(rec.league.sponsor.name ? [`Sponsored by ${rec.league.sponsor.name}`] : [])].join('\n'), img = await makePicture(rec).catch(() => null);
     if (!img) { share({ title: rec.name, text, url: T.linkFor(rec.code) }); return; }
     if (await sharePicture(img, `${rec.name}.png`, text) === 'saved') say('Picture saved to this device');
@@ -400,20 +460,21 @@ export function createLeagues(T) {
   const clubList = (clubs, url) => `<div class="su-card">${clubs.map(c => `<button type="button" class="su-row" data-a="club" data-v="${c.id}">${url(c) ? picture(url(c)) : `<i class="lg-dot" style="background:${esc(c.colour)}" aria-hidden="true"></i>`}<span class="su-id"><b>${esc(c.name)}</b><small>${esc(c.short)} on the board</small></span>${chevron}</button>`).join('')}${clubs.length ? '' : '<div class="su-row"><span class="su-id"><small>No clubs yet</small></span></div>'}</div>${clubs.length < MOST_CLUBS ? '<button type="button" class="su-add" data-a="addClub">Add a club</button>' : ''}`;
   /** Whether there is a league table, and its points. x = { table, points }, changed in place. Points are kept while it is off. */
   function tablePart(x, redraw_) {
-    x.table = !!x.table; x.points = { ...POINTS, ...x.points };
+    x.table = !!x.table; x.first = firstBy(x); x.points = { ...POINTS, ...x.points };
     const p = x.points, step = (k, name, sub) => `<div class="su-row cap-size"><span class="su-id"><b>${name}</b><small>${sub}</small></span><button type="button" data-a="lgLess" data-v="${k}" aria-label="Fewer for ${name.toLowerCase()}"${p[k] > 0 ? '' : ' disabled'}>−</button><strong class="lg-step">${num(`lg:${k}`, half(p[k]))}</strong><button type="button" data-a="lgMore" data-v="${k}" aria-label="More for ${name.toLowerCase()}"${p[k] < 20 ? '' : ' disabled'}>+</button></div>`;
     return {
       html: `<div class="su-card su-gap"><button type="button" class="su-row su-toggle" role="switch" aria-checked="${x.table}" data-a="lgTable"><span class="su-id"><b>Include a league table</b><small>${x.table ? 'Added up from the results' : 'Off. Fixtures, results and player stats still show'}</small></span><i></i></button>
           ${x.table ? `${step('win', 'Points for a win', 'For the club that wins the fixture')}${step('draw', 'Points for a draw', 'For each club')}${p.loss ? step('loss', 'Points for a defeat', 'For the club that loses') : ''}
-          <button type="button" class="su-row su-toggle" role="switch" aria-checked="${p.match}" data-a="lgMatch"><span class="su-id"><b>Add match points to the table</b><small>A 4 – 2 win also brings 4 points, and 2 for the other club</small></span><i></i></button>` : ''}</div>`,
-      on: { lgTable: () => { x.table = !x.table; redraw_(); }, lgLess: k => { p[k] = Math.max(0, p[k] - 1); redraw_(); }, lgMore: k => { p[k] = Math.min(20, p[k] + 1); redraw_(); }, lgMatch: () => { p.match = !p.match; redraw_(); } },
+          <button type="button" class="su-row su-toggle" role="switch" aria-checked="${p.match}" data-a="lgMatch"><span class="su-id"><b>Add match points to the table</b><small>A 4 – 2 win also brings 4 points, and 2 for the other club</small></span><i></i></button>` : ''}</div>
+          ${x.table ? `${label('What decides the order?')}<div class="su-card" role="radiogroup" aria-label="What decides the order">${[['league', 'League points first', 'Level clubs are split by match points'], ['match', 'Match points first', 'Every match won or halved counts. Level clubs are split by league points']].map(([v, t, s]) => `<button type="button" class="su-row tn-tick is-one" role="radio" aria-checked="${x.first === v}" data-a="lgFirst" data-v="${v}"><i></i><span class="su-id"><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>` : ''}`,
+      on: { lgTable: () => { x.table = !x.table; redraw_(); }, lgLess: k => { p[k] = Math.max(0, p[k] - 1); redraw_(); }, lgMore: k => { p[k] = Math.min(20, p[k] + 1); redraw_(); }, lgFirst: v => { x.first = v; redraw_(); }, lgMatch: () => { p.match = !p.match; redraw_(); } },
     };
   }
   /** The table, and what a fixture usually is. x is changed in place. */
-  function rulesPart(x, redraw_) {
+  function rulesPart(x, redraw_, preview = () => '') {
     const part = tablePart(x, redraw_);
     return {
-      html: `${part.html}
+      html: `${part.html}${preview()}
         ${label('A usual fixture')}${gamesPart(x.games)}<div class="su-card su-gap"><div class="su-row cap-size"><span class="su-id"><b>${num('lg:min', plural(x.min, 'player'))}</b><small>From each club. You can change it for any match.</small></span><button type="button" data-a="size" data-v="-1" aria-label="One fewer"${x.min > 1 ? '' : ' disabled'}>−</button><button type="button" data-a="size" data-v="1" aria-label="One more"${x.min < 72 ? '' : ' disabled'}>+</button></div></div>`,
       on: { ...part.on, size: v => { x.min = Math.min(72, Math.max(1, x.min + Number(v))); redraw_(); }, ...gamesOn(x.games, redraw_) },
     };
@@ -424,12 +485,12 @@ export function createLeagues(T) {
     return { game: v => choose(Number(v), games[v]), moreGame: () => choose(games.length, null), lessGame: v => { games.splice(Number(v), 1); redraw_(); } };
   };
   /** One fixture: who, when, where and what. done(fixture). clear = its match or result is taken off */
-  function fixtureForm({ f, clubs, games, back, done, drop = null, clear = null }) {
-    const x = f ? { ...f, games: [...f.games] } : { id: shortId('f'), home: clubs[0].id, away: clubs[1].id, date: null, course: null, games: [...games], code: null, result: null }, held = !!(f?.code || f?.result);
+  function fixtureForm({ f, like = null, clubs, games, back, done, drop = null, clear = null }) {
+    const x = f ? { ...f, games: [...f.games] } : { id: shortId('f'), home: clubs[0].id, away: clubs[1].id, date: null, course: null, ...like, games: [...(like?.games ?? games)], code: null, result: null }, held = !!(f?.code || f?.result);
     const opts = on_ => clubs.map(c => `<option value="${c.id}"${c.id === on_ ? ' selected' : ''}>${esc(c.name)}</option>`).join(''), why = () => (x.home === x.away ? 'Choose two different clubs' : '');
     const draw = () => page({
-      key: 'lgedit-fixture', title: f ? 'Change the fixture' : 'Add a fixture', meta: 'Clubs, date, course and format', back,
-      body: `${clear ? `<div class="su-note is-amber"><b>${f.code ? `This fixture is Club Match ${f.code}` : 'This fixture has a result'}</b><span>${f.code ? 'Taking it out of the league leaves the match itself as it is.' : 'Clear it to set up a Club Match instead.'}</span></div><button type="button" class="su-second tn-wide" data-a="clear">${f.code ? 'Take that match out of the league' : 'Clear the result'}</button>` : ''}
+      key: 'lgedit-fixture', title: f ? 'Change the fixture' : like?.leg ? 'Reverse fixture' : like ? 'Duplicate fixture' : 'Add a fixture', meta: 'Clubs, date, course and format', back,
+      body: `${clear ? `<div class="su-note is-amber"><b>This fixture is Club Match ${f.code}</b><span>Taking it out of the league leaves the match itself as it is.</span></div><button type="button" class="su-second tn-wide" data-a="clear">Take that match out of the league</button>` : ''}
         <div class="su-two"><label class="su-field"><span>Home club</span><select id="lg-h"${held ? ' disabled' : ''}>${opts(x.home)}</select></label><label class="su-field"><span>Away club</span><select id="lg-a"${held ? ' disabled' : ''}>${opts(x.away)}</select></label></div>
         <label class="su-field"><span>Date, optional</span><input id="lg-date" type="date" value="${esc(x.date ?? '')}"></label>
         ${label('Course, optional')}<div class="su-card"><div class="su-row"><span class="su-id"><b>${esc(x.course?.name ?? 'Not chosen yet')}</b></span><button type="button" class="su-pill" data-a="${x.course ? 'noCourse' : 'course'}">${x.course ? 'Clear' : 'Choose'}</button></div></div>
@@ -442,11 +503,12 @@ export function createLeagues(T) {
   }
 
   // ── The organiser ──────────────────────────────────────────────
-  function fixtureEdit(rec, f, back, stay = back) {
+  // like = what a new one starts from
+  function fixtureEdit(rec, f, back, stay = back, like = null) {
     const lg = rec.league, go = (b, word, fn, after) => run(b, word, async () => { await fn(); after(); look(rec); });
     fixtureForm({
-      f, clubs: lg.clubs, games: lg.games, back: stay, done: (x, b) => go(b, 'Saving…', () => save(rec, l => ({ fixtures: f ? l.fixtures.map(q => (q.id === f.id ? { ...x, code: q.code, result: q.result } : q)) : [...l.fixtures, x] })), stay),
-      clear: f && (f.code || f.result) ? (_, b) => go(b, 'Saving…', () => put(rec, f, { code: null, result: null }), stay) : null,
+      f, like, clubs: lg.clubs, games: lg.games, back: stay, done: (x, b) => go(b, 'Saving…', () => save(rec, l => ({ fixtures: f ? l.fixtures.map(q => (q.id === f.id ? { ...q, home: x.home, away: x.away, date: x.date, course: x.course, games: x.games } : q)) : [...l.fixtures, x] })), stay),
+      clear: f?.code && state(rec, f) !== 'final' ? (_, b) => go(b, 'Saving…', () => put(rec, f, { code: null, result: null }), stay) : null,
       drop: f ? () => sheet({ title: `Delete ${title(rec, f)}?`, text: f.code || f.result ? 'Its result comes out of the league. The Club Match itself is not deleted.' : 'It comes out of the fixture list.', buttons: [{ label: 'Delete fixture', danger: true, run: () => go(null, '', () => save(rec, l => ({ fixtures: l.fixtures.filter(q => q.id !== f.id) })), back) }, { label: 'Cancel', quiet: true }] }) : null,
     });
   }
@@ -454,7 +516,7 @@ export function createLeagues(T) {
     const key = `lgo2-${rec.code}`, again = () => manage(rec), lg = rec.league, over = lg.status === 'finished', left = lg.fixtures.filter(f => state(rec, f) !== 'final').length; show(rec, key, again);
     page({
       key, title: 'Organiser controls', meta: lg.name, back: () => home(rec), nav: true,
-      body: `<div class="su-card">${menuRow('fixtures', 'Fixtures', 'Set up matches, dates and results')}${menuRow('clubs', 'Clubs', `${plural(lg.clubs.length, 'club')}. Names, colours and crests`)}${menuRow('details', 'Name and sponsor', esc(lg.sponsor.name || 'No sponsor yet'))}${menuRow('rules', 'League table and usual fixture', hasTable(lg) ? esc(pointsText({ ...POINTS, ...lg.points })) : 'No league table')}${menuRow('second', 'Add a second organiser', 'They get the same controls')}${menuRow('code', 'Share the code', 'For players, clubs and spectators')}</div>
+      body: `<div class="su-card">${menuRow('fixtures', 'Fixtures', 'Set up matches, dates and results')}${menuRow('clubs', 'Clubs', `${plural(lg.clubs.length, 'club')}. Names, colours and crests`)}${menuRow('details', 'Name and sponsor', esc(lg.sponsor.name || 'No sponsor yet'))}${menuRow('rules', 'League table and usual fixture', hasTable(lg) ? `${esc(pointsText({ ...POINTS, ...lg.points }))}. ${firstBy(lg) === 'match' ? 'Match' : 'League'} points first` : 'No league table')}${menuRow('second', 'Add a second organiser', 'They get the same controls')}${menuRow('code', 'Share the code', 'For players, clubs and spectators')}</div>
         <button type="button" class="su-second tn-wide" data-a="finish">${over ? 'Open the season again' : 'Finish the season'}</button><button type="button" class="tn-red" data-a="wipe">Delete for everyone</button>`,
       on: {
         fixtures: () => fixturesPage(rec, again), clubs: () => clubsPage(rec), details: () => details(rec), rules: () => rules(rec), code: () => codePage(rec),
@@ -487,8 +549,8 @@ export function createLeagues(T) {
     draw();
   }
   function rules(rec) {
-    const lg = rec.league, x = { table: hasTable(lg), points: { ...POINTS, ...lg.points }, games: [...lg.games], min: lg.min };
-    const draw = () => { const part = rulesPart(x, draw); page({ key: 'lgedit-rules', title: 'League table and usual fixture', meta: lg.name, back: () => manage(rec), body: `<p class="su-lead">${x.table ? 'The points are used for the whole season, results already in included. ' : ''}A change to the usual fixture is for new ones.</p>${part.html}`, foot: footer('Save changes'), on: { ...part.on, next: (_, b) => run(b, 'Saving…', async () => { await save(rec, () => x); manage(rec); say('Saved'); }) } }); };
+    const lg = rec.league, x = { table: hasTable(lg), first: firstBy(lg), points: { ...POINTS, ...lg.points }, games: [...lg.games], min: lg.min };
+    const draw = () => { const part = rulesPart(x, draw, () => { const y = { ...lg, ...x }; return x.table ? `${label('The table as it would be')}<div class="lg-preview" inert>${tableHtml(rec, table(y, rec.got ?? {}), { lg: y })}</div>` : ''; }); page({ key: 'lgedit-rules', title: 'League table and usual fixture', meta: lg.name, back: () => manage(rec), body: `<p class="su-lead">${x.table ? 'The points are used for the whole season, results already in included. ' : ''}A change to the usual fixture is for new ones.</p>${part.html}`, foot: footer('Save changes'), on: { ...part.on, next: (_, b) => run(b, 'Saving…', async () => { await save(rec, () => x); manage(rec); say(x.table && firstBy(rec.league) !== x.first ? 'The server needs its update before the order can change' : 'Saved'); }) } }); };
     draw();
   }
 
@@ -538,7 +600,7 @@ export function createLeagues(T) {
       if (sending) return;
       sending = true; btn.disabled = true; btn.textContent = 'Publishing…';
       try {
-        const rec = await create({ name: tidy(d.name), clubs: d.clubs.map(({ art: _a, course: _c, ...c }) => c), fixtures: d.fixtures, table: d.table, points: d.points, games: d.games, min: d.min, sponsor: { name: tidy(d.sponsor.name) } }, Object.fromEntries([...d.clubs.map(c => [c.id, c.art]), ['sponsor', d.sponsor.art]].filter(x => x[1])), clear);
+        const rec = await create({ name: tidy(d.name), clubs: d.clubs.map(({ art: _a, course: _c, ...c }) => c), fixtures: d.fixtures, table: d.table, first: firstBy(d), points: d.points, games: d.games, min: d.min, sponsor: { name: tidy(d.sponsor.name) } }, Object.fromEntries([...d.clubs.map(c => [c.id, c.art]), ['sponsor', d.sponsor.art]].filter(x => x[1])), clear);
         codePage(rec);
       } catch (e) { const el = $('lg-err'); if (el) el.textContent = e.message; if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Publish league'; } } finally { sending = false; }
     }
@@ -547,7 +609,7 @@ export function createLeagues(T) {
   }
 
   // ── What the Tournaments page shows ────────────────────────────
-  const row = rec => { const r = table(rec.league, rec.got ?? {}), top = r.filter(x => x.pos === 1); return `<button type="button" class="su-row" data-a="league" data-v="${rec.code}"><span class="su-id"><b>${esc(rec.name)}</b><small>${!hasTable(rec.league) ? `${plural(rec.league.clubs.length, 'club')}, ${rec.league.fixtures.filter(f => state(rec, f) === 'final').length} of ${plural(rec.league.fixtures.length, 'fixture')} played` : r[0]?.played || r.some(x => x.played) ? `${esc(top.map(x => x.club.name).join(' and '))} ${top.length > 1 ? 'level' : rec.league.status === 'finished' ? 'won it' : 'lead'} on ${pts(top[0].points)}` : `${plural(rec.league.clubs.length, 'club')}, ${plural(rec.league.fixtures.length, 'fixture')}`}<br>${isOrg(rec) ? 'You are the organiser' : 'View only'}</small></span>${rec.league.fixtures.some(f => state(rec, f) === 'live') ? tag('LIVE', 'lime') : chevron}</button>`; };
+  const row = rec => { const r = table(rec.league, rec.got ?? {}), top = r.filter(x => x.pos === 1); return `<button type="button" class="su-row" data-a="league" data-v="${rec.code}"><span class="su-id"><b>${esc(rec.name)}</b><small>${!hasTable(rec.league) ? `${plural(rec.league.clubs.length, 'club')}, ${rec.league.fixtures.filter(f => state(rec, f) === 'final').length} of ${plural(rec.league.fixtures.length, 'fixture')} played` : r[0]?.played || r.some(x => x.played) ? `${esc(top.map(x => x.club.name).join(' and '))} ${top.length > 1 ? 'level' : rec.league.status === 'finished' ? 'won it' : 'lead'} on ${ahead(rec.league, top[0])}` : `${plural(rec.league.clubs.length, 'club')}, ${plural(rec.league.fixtures.length, 'fixture')}`}<br>${isOrg(rec) ? 'You are the organiser' : 'View only'}</small></span>${rec.league.fixtures.some(f => state(rec, f) === 'live') ? tag('LIVE', 'lime') : chevron}</button>`; };
   const drafted = () => { const d = readDraft(); return d?.clubs && (d.name || d.clubs.length) ? `${label('League not published yet')}<div class="su-card"><div class="su-row"><button type="button" class="tn-open su-id" data-a="leagueDraft"><b>${esc(d.name || 'New league')}</b><small>Carry on setting it up</small></button><button type="button" class="su-pill" data-a="leagueBin" aria-label="Delete this setup">Delete</button></div></div>` : ''; };
   const listed = () => { const list = mine().filter(r => !isHidden(r) && r.league.status !== 'finished'); return `${drafted()}${list.length ? `${label('Leagues')}<div class="su-card">${list.map(row).join('')}</div>` : ''}`; };
   // For History: past seasons, and the ones that were removed
@@ -567,7 +629,7 @@ export function createLeagues(T) {
   const listOn = again => ({ league: v => { listBack = null; open(v); }, leagueDraft: () => start(), leagueBin: () => sheet({ title: 'Delete this setup?', text: 'It was never published, so nobody else has seen it.', buttons: [{ label: 'Delete', danger: true, run: () => { clear(); again(); } }, { label: 'Cancel', quiet: true }] }) });
 
   return {
-    loaded, listed, past, lookAll, listOn, listPage, choices, choice, crestData, open: code => { listBack = null; return open(code); }, arrived, start, drafting, made, tablePart, has: code => all.has(code), fixture: ({ code, fixture }) => { const rec = all.get(code); if (rec && !fixture) home(rec); else if (rec) fixturePage(rec, fixture, () => home(rec)); else T.hub(); },
+    loaded, listed, past, lookAll, listOn, listPage, choices, choice, crestData, open: code => { listBack = null; return open(code); }, arrived, start, drafting, made, tablePart, spot, has: code => all.has(code), fixture: ({ code, fixture }) => { const rec = all.get(code); if (rec && !fixture) home(rec); else if (rec) fixturePage(rec, fixture, () => home(rec)); else T.hub(); },
     // For an update that interrupts: a league's own pages open again at the league, and a setup carries on
     place: key => (/^lgnew/.test(key) ? { at: 'leagueDraft' } : /^lg[a-z0-9]{0,2}-[A-Z0-9]{6}$/.test(key) ? { at: 'league', code: key.slice(-6) } : null),
   };

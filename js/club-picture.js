@@ -73,11 +73,12 @@ export async function resultPicture({ title, sub, word, clubs, lines, sponsor })
 }
 
 /** rows: { pos, name, colour, url, cells: [5], points }. lines: the latest results, { home, away, text, side, colours }. */
-export async function tablePicture({ title, sub, rows, lines, sponsor }) {
-  const ROW = 84, LINE = 62, top = 236, mid = rows.length ? top + rows.length * ROW + 34 : 178, high = mid + (lines.length ? 62 + lines.length * LINE : 0) + 196, p = pen(high), { c, x, text, box, fit } = p, cols = [596, 666, 736, 806, 886], end = W - PAD - 24;
+/** The last of each row's cells is match points, and points is league points. first says which of the two decides. */
+export async function tablePicture({ title, sub, rows, lines, sponsor, first = 'league' }) {
+  const ROW = 84, LINE = 62, top = 236, mid = rows.length ? top + rows.length * ROW + 34 : 178, high = mid + (lines.length ? 62 + lines.length * LINE : 0) + 196, p = pen(high), { c, x, text, box, fit } = p, cols = [586, 650, 714, 778, 852], end = W - PAD - 24;
   x.fillStyle = '#0d3d24'; x.fillRect(0, 0, W, high);
   text(title, W / 2, 74, { size: 50, weight: 900, colour: '#fff', align: 'center' }); text(sub, W / 2, 128, { size: 29, weight: 600, colour: '#cfe5d6', align: 'center' });
-  if (rows.length) { ['P', 'W', 'D', 'L', '+/−'].forEach((h, i) => text(h, cols[i], top - 30, { size: 25, colour: '#cfe5d6', align: 'center' })); text('Pts', end, top - 30, { size: 25, colour: '#cfe5d6', align: 'right' }); }
+  if (rows.length) { const tone = on => ({ size: 23, colour: on ? '#d9ff62' : '#cfe5d6' }); ['P', 'W', 'D', 'L', 'Match'].forEach((h, i) => text(h, cols[i], top - 30, { ...tone(i === 4 && first === 'match'), align: 'center' })); text('League', end, top - 30, { ...tone(first === 'league'), align: 'right' }); }
   const crests = await Promise.all(rows.map(r => load(r.url)));
   rows.forEach((r, i) => {
     const y = top + i * ROW, m = y + (ROW - 8) / 2;
@@ -85,7 +86,7 @@ export async function tablePicture({ title, sub, rows, lines, sponsor }) {
     text(r.pos, PAD + 52, m, { size: 32, weight: 900, align: 'center' });
     if (crests[i]) fit(crests[i], PAD + 88, y + 8, 60, 60); else { x.fillStyle = r.colour; x.beginPath(); x.arc(PAD + 118, m, 18, 0, 7); x.fill(); }
     text(r.name, PAD + 164, m, { size: 34, weight: 800, most: cols[0] - PAD - 204 });
-    r.cells.forEach((v, k) => text(v, cols[k], m, { size: 28, weight: 600, align: 'center', most: 74 })); text(r.points, end, m, { size: 40, weight: 900, align: 'right', most: 90 });
+    r.cells.forEach((v, k) => text(v, cols[k], m, { ...(k === 4 && first === 'match' ? { size: 38, weight: 900 } : { size: 28, weight: 600 }), align: 'center', most: 74 })); text(r.points, end, m, { ...(first === 'league' ? { size: 40, weight: 900 } : { size: 28, weight: 600 }), align: 'right', most: 90 });
   });
   if (lines.length) text('Latest results', W / 2, mid + 22, { size: 29, weight: 800, colour: '#d9ff62', align: 'center' });
   lines.forEach((q, i) => {

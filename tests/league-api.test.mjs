@@ -60,7 +60,7 @@ for (const [g, c] of [['g1', card(['h1', 'a1'], [-1, -1, -1, ...Array(11).fill(0
 let now = await lg(); assert.ok(now.marks.f1 > first);
 let d = digest((await call('GET', `/${code}/match/f1`)).j); assert.deepEqual([d.state, d.score], ['final', { blue: 2, red: 0 }]);
 assert.deepEqual(d.moments.map(x => x.kind), ['ace', 'comeback', 'win']); assert.deepEqual(d.players.find(p => p.name === 'P h1').points, 39);
-assert.deepEqual(table(now.league, { f1: d }).map(x => [x.club.name, x.points]), [['Windlesham', 2], ['East Berks', 2], ['Billingbear', 0]].sort((a, b) => b[1] - a[1] || (a[0] === 'East Berks' ? -1 : 1)));
+assert.deepEqual(table(now.league, { f1: d }).map(x => [x.club.name, x.points]), [['Windlesham', 2], ['East Berks', 2], ['Billingbear', 0]], 'two points each, and Windlesham have more match points');
 
 // What a captain adds, before and after the match is over
 const cap = (await call('POST', `/${m}/invite/red`, { role: 'captain' }, mo)).j.invite, key = (await call('POST', `/${cap}/accept`, { id: pid('cap'), name: 'Cap Red', hcp: 5 })).j.captain.key, as = { 'X-Cup-Keys': key };
@@ -70,6 +70,25 @@ const live = (await call('GET', `/${m}`, null, mo)).j; assert.equal((await call(
 r = await call('POST', `/${m}/note`, { team: 'blue', text: 'Won in the dark' }, mo); assert.equal(r.status, 200); const mine = r.j.live.notes.find(n => n.team === 'blue').id;
 await call('DELETE', `/${m}/note/${mine}`, { key }, as); assert.equal((await call('GET', `/${m}`)).j.notes.length, 2, 'not the other club’s'); await call('DELETE', `/${m}/note/${mine}`, {}, mo);
 d = digest((await call('GET', `/${code}/match/f1`)).j); assert.ok(d.moments.some(x => x.kind === 'flag' && x.names[0] === 'P a1')); assert.equal(d.moments.length, 4, 'the holes are still there once the round is frozen'); assert.ok(moments(now.league, { f1: d }).length === 4);
+
+// A result typed in by hand, by an organiser for any fixture and by a captain for their own club's
+{
+  const res = (id, method, body, h) => call(method, `/${code}/result/${id}`, body, h), keys = [{ code: m, key }], find = (j, id) => j.league.fixtures.find(f => f.id === id), x = { home: 'c3', away: 'c1', date: '2027-02-02', result: { home: 3, away: 1, note: 'Played in rain', matches: [{ home: ['Ann', 'Bob'], away: ['Cy'], side: 'home' }, { home: [], away: ['Di'], side: 'away' }] } };
+  assert.equal((await res('f7', 'PUT', { fixture: x })).status, 401); assert.equal((await res('f7', 'PUT', { fixture: x, keys: [{ code: m, key: 'guess' }] })).status, 401);
+  assert.equal((await res('f7', 'PUT', { fixture: x, keys })).status, 401, 'Windlesham’s captain, for two other clubs');
+  assert.equal((await res('f7', 'PUT', { fixture: { ...x, result: { home: 3 } } }, org)).status, 400); assert.equal((await res('f7', 'PUT', { fixture: { ...x, away: 'c3' } }, org)).status, 400);
+  let q = await res('f7', 'PUT', { fixture: x, by: 'Steve' }, org); assert.equal(q.status, 200);
+  assert.deepEqual([find(q.j, 'f7').hand, find(q.j, 'f7').result], [true, { home: 3, away: 1, note: 'Played in rain', by: 'Steve', matches: [{ home: ['Ann', 'Bob'], away: ['Cy'], side: 'home' }] }]);
+  assert.equal((await res('f1', 'PUT', { fixture: { home: 'c1', away: 'c2', result: { home: 1, away: 1 } } }, org)).j.code, 'locked', 'one scored in the app');
+  // A captain: a fixture waiting between the same two is used, and only what was made by hand goes altogether
+  await put(l => ({ first: 'match', fixtures: [...l.fixtures, fixture('f8', 'c2', 'c1', { date: '2027-03-01', leg: 'f1' })] }));
+  q = await res('f9', 'PUT', { fixture: { home: 'c2', away: 'c1', date: null, result: { home: 2.5, away: 1.5 } }, keys }); assert.equal(q.status, 200);
+  assert.deepEqual([find(q.j, 'f9'), find(q.j, 'f8').result, find(q.j, 'f8').date, find(q.j, 'f8').leg, q.j.league.first], [undefined, { home: 2.5, away: 1.5, by: 'Windlesham captain' }, '2027-03-01', 'f1', 'match']);
+  assert.equal((await res('f7', 'DELETE', { keys })).status, 401); assert.equal((await res('f8', 'PUT', { fixture: { home: 'c3', away: 'c1', result: { home: 1, away: 0 } }, keys })).status, 401, 'it can’t be given to two other clubs');
+  q = await res('f8', 'DELETE', { keys }); assert.deepEqual([q.status, find(q.j, 'f8').result], [200, null]);
+  q = await res('f7', 'DELETE', {}, org); assert.equal(find(q.j, 'f7'), undefined);
+  await put(() => ({ status: 'finished' })); assert.equal((await res('f8', 'PUT', { fixture: { home: 'c2', away: 'c1', result: { home: 1, away: 0 } }, keys })).status, 409); await put(l => ({ status: 'open', fixtures: l.fixtures.filter(f => f.id !== 'f8') }));
+}
 
 // The match is gone, but the season still adds up
 assert.equal((await call('DELETE', `/${m}`, null, mo)).status, 200);

@@ -5,13 +5,14 @@
 //
 // A league is { name, clubs: [{ id, name, short, colour, crest }], fixtures, points, games, min, sponsor, status }.
 // A fixture is { id, home, away, date, course: { id, name } | null, games: [cup game ids], code, result }. code is its
-// Club Match, once there is one. result = { home, away } typed by the organiser, for a match played without the app.
+// Club Match, once there is one. result = { home, away, note, by, matches } typed in by hand, for a match played without
+// the app. matches = [{ home: [names], away: [names], side }] when somebody has said who played. leg = the fixture it is the return of.
 // What a Club Match says is boiled down once by digest(), and everything else is added up from that.
 // ================================================================
 
-import { matchState, onPoints, cupScore, cupGame, cupPoints, sideIds, half, TEAMS, other } from './cup.js?v=20270101n';
-import { holesOf, handicapFor, roundClosed } from './standings.js?v=20270101n';
-import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20270101n';
+import { matchState, onPoints, cupScore, cupGame, cupPoints, sideIds, half, TEAMS, other } from './cup.js?v=20270101o';
+import { holesOf, handicapFor, roundClosed } from './standings.js?v=20270101o';
+import { indivStrokesOnHole, stablefordPoints } from '../scoring.js?v=20270101o';
 
 export const MOST_CLUBS = 16, MOST_FIXTURES = 240, MOST_ROUNDS = 4;
 export const POINTS = { win: 2, draw: 1, loss: 0, match: false };
@@ -107,7 +108,9 @@ export function homeSide(lg, f, d) {
 const clubAt = (lg, f, d, team) => (team === homeSide(lg, f, d) ? f.home : f.away);
 
 // ── The table ────────────────────────────────────────────────────
-/** Points, then match points won less lost, then match points won. Clubs level on all three share a place. */
+/** What the table goes by first: 'league' points or 'match' points. The other one splits clubs that are level. */
+export const firstBy = lg => (lg.first === 'match' ? 'match' : 'league');
+/** By the organiser's first choice, then the other, then match points won less lost. Clubs level on all three share a place. */
 export const hasTable = lg => lg.table !== false;   // leagues from before it was a choice have one
 export function table(lg, got) {
   const p = { ...POINTS, ...lg.points }, rows = lg.clubs.map(c => ({ id: c.id, club: c, played: 0, won: 0, drawn: 0, lost: 0, for: 0, against: 0, points: 0, form: [] })), by = new Map(rows.map(r => [r.id, r]));
@@ -121,7 +124,7 @@ export function table(lg, got) {
       r.points += p[{ W: 'win', D: 'draw', L: 'loss' }[res]] + (p.match ? a : 0);
     });
   });
-  const key = r => [r.points, r.for - r.against, r.for], less = (a, b) => { const x = key(a), y = key(b), i = x.findIndex((v, j) => v !== y[j]); return i < 0 ? 0 : y[i] - x[i]; };
+  const key = r => [...(firstBy(lg) === 'match' ? [r.for, r.points] : [r.points, r.for]), r.for - r.against], less = (a, b) => { const x = key(a), y = key(b), i = x.findIndex((v, j) => v !== y[j]); return i < 0 ? 0 : y[i] - x[i]; };
   rows.sort((a, b) => less(a, b) || a.club.name.localeCompare(b.club.name));
   rows.forEach((r, i) => { const level = i && !less(rows[i - 1], r); r.pos = level ? rows[i - 1].pos : i + 1; r.diff = r.for - r.against; });
   rows.forEach(r => { r.tied = rows.filter(q => q.pos === r.pos).length > 1; });
@@ -129,13 +132,15 @@ export function table(lg, got) {
 }
 
 // ── Players ──────────────────────────────────────────────────────
-/** Everyone who has played a finished match in an app-scored fixture, best first. The same name in one club is one player. */
+// The same as digest() gives for a player, from a result typed in by hand. team is 'home' or 'away' here.
+const typedPlayers = f => (f.result.matches ?? []).flatMap(m => ['home', 'away'].flatMap(k => m[k].map(name => ({ team: k, name, round: 1, game: f.games[0], with: m[k].filter(n => n !== name), against: m[k === 'home' ? 'away' : 'home'], won: m.side === k ? 1 : 0, halved: m.side ? 0 : 1, text: '' }))));
+/** Everyone who has played a finished match, best first. One typed in by hand counts when it says who played. The same name in one club is one player. */
 export function players(lg, got) {
   const by = new Map();
   inOrder(lg.fixtures).forEach(f => {
-    const d = !f.result && f.code && got[f.id]; if (!d || d.state === 'none') return;
-    d.players.forEach(x => {
-      const club = clubAt(lg, f, d, x.team), key = playerKey(club, x.name), p = by.get(key) ?? { key, club, name: x.name, played: 0, won: 0, halved: 0, lost: 0, points: 0, birdies: 0, best: null, gross: null, games: [] };
+    const d = f.result ? null : f.code && got[f.id]; if (!f.result && (!d || d.state === 'none')) return;
+    (d ? d.players : typedPlayers(f)).forEach(x => {
+      const club = d ? clubAt(lg, f, d, x.team) : f[x.team], key = playerKey(club, x.name), p = by.get(key) ?? { key, club, name: x.name, played: 0, won: 0, halved: 0, lost: 0, points: 0, birdies: 0, best: null, gross: null, games: [] };
       by.set(key, p);
       p.played++; p.won += x.won; p.halved += x.halved; p.lost += x.won || x.halved ? 0 : 1; p.points += x.won + x.halved / 2; p.birdies += x.birdies ?? 0;
       if (x.points != null && (!p.best || x.points > p.best.points)) p.best = { points: x.points, holes: x.holes, fixture: f.id };

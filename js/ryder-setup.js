@@ -4,16 +4,17 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101n';
-import { openRules } from './setup.js?v=20270101n';
-import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101n';
-import { holesOf } from './standings.js?v=20270101n';
-import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101n';
-import { pickFromTeam, teamButtons } from './my-team.js?v=20270101n';
-import { teamsOf, teamNamed, keepLogo, sameName, captainOf } from './team-store.js?v=20270101n';
-import { clubsPart, clubsWhy, setClub, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270101n';
-import { clubCourse } from './course-sync.js?v=20270101n';
-import { snapCourse, label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101n';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101o';
+import { openRules } from './setup.js?v=20270101o';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101o';
+import { holesOf } from './standings.js?v=20270101o';
+import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101o';
+import { pickFromTeam, teamButtons } from './my-team.js?v=20270101o';
+import { teamsOf, teamNamed, keepLogo, sameName, captainOf } from './team-store.js?v=20270101o';
+import { clubsPart, clubsWhy, setClub, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270101o';
+import { clubCourse } from './course-sync.js?v=20270101o';
+import { swapSides, venueOf } from './club-copy.js?v=20270101o';
+import { snapCourse, label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101o';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -364,14 +365,14 @@ export function startCupWizard(ctx, { draft, club = false }) {
     };
     page({
       back: d.league?.fixture || d.league?.from ? () => ctx.toLeague(d.league) : ctx.choose, segs: lg.segs,
-      body: `<p class="su-lead">Two clubs. Captains bring in their own players and pick in secret, and every match is worth a point.</p>${lg.html}${myTeams.length > 1 ? `${label('Use one of my teams')}${teamButtons(myTeams, teamNamed(myTeams, x.teams.blue.name)?.id, 'useTeam')}` : ''}${part.html}
+      body: `<p class="su-lead">Two clubs. Captains bring in their own players and pick in secret, and every match is worth a point.</p>${d.copied ? `<div class="su-note"><b>${d.copied.reverse ? 'Return fixture of' : 'Copied from'} ${esc(d.copied.name)}</b><span>${d.copied.people ? 'Players and captains came too. ' : ''}No scores were copied. Set the date and change anything else you need.</span></div>` : ''}${lg.html}${myTeams.length > 1 ? `${label('Use one of my teams')}${teamButtons(myTeams, teamNamed(myTeams, x.teams.blue.name)?.id, 'useTeam')}` : ''}${part.html}${!d.league?.fixture && TEAMS.every(k => x.teams[k].name.trim()) ? '<button type="button" class="su-second tn-wide" data-a="swapSides">Swap home and away</button>' : ''}
         <label class="su-field"><span>Name of the match</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
         <label class="su-field"><span>Date, optional</span><input id="tw-starts" type="date" value="${esc(d.starts ?? '')}"></label>
         <label class="su-field"><span>Description, optional</span><input id="tw-desc" type="text" maxlength="300" autocomplete="off" placeholder="Anything players should know" value="${esc(d.desc)}"></label>
         ${label('Players for each club')}${sizeCard(d.cup.min)}${part.sponsor}
         <button type="button" class="tn-link" data-a="rules">How a Club Match works</button>`,
       foot: footer(ahead('Next: course and format'), { why: why() }),
-      on: { ...part.on, ...lg.on, useTeam, rules: () => openRules(CLUB_RULES), size: v => { d.cup.min = sizeStep(d.cup.min, Number(v)); redraw(); },
+      on: { ...part.on, ...lg.on, useTeam, swapSides: () => { swapSides(d, venueOf(app, x.teams.red.name)); redraw(); app.toast(`${x.teams.blue.name} are at home${d.rounds[0].course ? `, at ${d.rounds[0].course.name}` : ''}`); fill(); }, rules: () => openRules(CLUB_RULES), size: v => { d.cup.min = sizeStep(d.cup.min, Number(v)); redraw(); },
         next: () => { if (why()) return; if (d.starts) d.rounds[0].date ??= d.starts; TEAMS.forEach(k => { const t = x.teams[k]; t.name = t.name.trim(); t.short ||= shortOf(t.name); }); onward(2); } },
       wire: el => { part.wire(el); el.querySelector('#tw-lg')?.addEventListener('input', e => { d.league.name = e.target.value; save(); gate(el, why()); }); ['name', 'desc', 'starts'].forEach(k => el.querySelector(`#tw-${k}`).addEventListener('input', e => { d[k] = k === 'starts' ? e.target.value || null : e.target.value; if (k === 'starts') d.rounds[0].date = d[k]; save(); gate(el, why()); })); },
     });
@@ -510,7 +511,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
   }
   function draw() {
     dress(d.cup);
-    if (d.step > 2 && !d.rounds[0].course) d.step = 2;
+    if (d.step > 2 && !d.rounds[0].course) { d.step = 2; if (d.copied) d.back = true; }
     ({ 1: details, 2: rounds, 3: options, 4: captains, 5: players, 6: review }[d.step] ?? details)();
   }
   // Started from a league, or from the leagues page
