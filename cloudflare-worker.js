@@ -1464,7 +1464,7 @@ async function t2live(env, code, t, who = null) {
     });
   }));
   const live = { t: safe, players: [...players, ...added], joined: Object.keys(joined ?? {}), scores, claims, ...(dual ? { seats } : {}), ...(t.cup ? { picks: picks ?? {} } : {}), at: Date.now(), ...(env.live?.rev != null ? { rev: env.live.rev } : {}) };
-  return people ? { ...cupHide(live, who), view: { org: !!who?.org, team: who?.team ?? null, id: who?.id ?? null, sees: who?.sees ?? null, ...(who?.asst ? { asst: true } : {}) }, messages: await cupMessages(env, code, who), ...(t.cup.club ? { log: await clubNews(env, code, who, t) } : {}) } : live;
+  return people ? { ...cupHide(live, who), view: { org: !!who?.org, team: who?.team ?? null, id: who?.id ?? null, sees: who?.sees ?? null, ...(who?.asst ? { asst: true } : {}) }, messages: await cupMessages(env, code, who), ...(t.cup.club ? { log: await clubNews(env, code, who, t), ...await clubMore(env, code) } : {}) } : live;
 }
 
 // Deleted by an organiser: nobody can open, join or score it until an organiser restores it
@@ -1874,6 +1874,12 @@ async function clubNews(env, code, who, t) {
   const secret = x => x.kind === 'swap' && !x.open && x.team !== who?.team && !t.rounds.find(r => r.n === Number(/^Round (\d+)/.exec(x.lines.slice(2))?.[1]))?.groups.length;
   return rows.reverse().map(x => ({ id: x.id, team: x.team, kind: x.kind, by: x.by_name, lines: secret(x) ? ['A swap in picks that are still secret'] : JSON.parse(x.lines), at: x.at, ...(x.open ? { open: true, ...((who?.id && JSON.parse(x.people).includes(who.id)) || (who?.team && who.team !== x.team) ? { tell: true } : {}) } : {}) }));
 }
+// The key moments captains have added, and the league this match is in
+async function clubMore(env, code) {
+  if (!await leagueReady(env)) return {};
+  const [notes, row] = await Promise.all([leagueNotes(env, code), cupRun(env, 'SELECT l.code, l.body FROM league_games g JOIN leagues l ON l.code = g.league WHERE g.code = ? AND l.deleted_at IS NULL', code).first()]);
+  return { notes, ...(row ? { league: { code: row.code, name: JSON.parse(row.body).name } } : {}) };
+}
 // A scoring phone must have the players who are in the match now: one may have been swapped since it started
 const cupLineUp = (t, g, card) => !t.cup?.club || !Array.isArray(card.players) || (card.players.length === g.players.length && card.players.every(p => g.players.includes(p?.id)));
 
@@ -1889,8 +1895,8 @@ async function clubActor(request, env, code, t, body) {
 }
 
 async function clubArt(env, code, slot, ver) {
-  if (![...T2_TEAMS, 'sponsor'].includes(slot) || !/^[0-9a-f]{12}$/.test(ver ?? '')) return err('Not found', 404);
-  const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(await env.GAMES.get(`t2art:${code}:${slot}:${ver}`) ?? '');
+  if (![...T2_TEAMS, 'sponsor'].includes(slot) && !/^c[a-z0-9]{1,8}$/.test(slot) || !/^[0-9a-f]{12}$/.test(ver ?? '')) return err('Not found', 404);
+  const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(await env.GAMES.get(`t2art:${code}:${slot}:${ver}`) ?? await leagueArt(env, code, slot, ver) ?? '');
   if (!m) return err('Not found', 404);
   return new Response(Uint8Array.from(atob(m[2]), c => c.charCodeAt(0)), { headers: { ...CORS, 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" } });
 }
@@ -1907,10 +1913,23 @@ const clubBegun = async (env, code, n, groups) => {
 };
 
 async function handleClub(request, env, code, t, method, what, a, b) {
-  if (!['art', 'roster', 'swap', 'assist'].includes(what) || b != null) return null;
+  if (!['art', 'roster', 'swap', 'assist', 'note'].includes(what) || b != null) return null;
   const body = await t2body(request, what === 'art' ? CLUB_ART + 2000 : 60000), me = body && await clubActor(request, env, code, t, body);
   if (!body) return t2fail('invalid', what === 'art' ? 'That picture is too big' : 'That could not be read');
   if (!me) return t2fail('not_captain', 'Only the organiser or this team’s captain can do that', 401);
+  // A key moment, from a captain or the organiser. It can still be added once the match is over.
+  if (what === 'note') {
+    if (!await leagueReady(env)) return t2fail('not_configured', 'Key moments are not ready on the server yet', 503);
+    if (a && method === 'DELETE') await cupRun(env, 'DELETE FROM club_notes WHERE code = ?1 AND id = ?2 AND (?3 OR team = ?4)', code, Number(a) || 0, me.org ? 1 : 0, me.team ?? '').run();
+    else if (!a && method === 'POST') {
+      const text = t2text(body.text, 80), player = t.people.find(p => p.id === body.player && p.team === me.team);
+      if (!me.team) return t2fail('invalid', 'Which team?');
+      if (!text) return t2fail('invalid', 'Say what happened');
+      if ((await cupRun(env, 'SELECT COUNT(*) AS n FROM club_notes WHERE code = ? AND team = ?', code, me.team).first()).n >= LEAGUE_NOTES) return t2fail('too_many', `A club can add ${LEAGUE_NOTES} key moments to a match`, 409);
+      await cupRun(env, 'INSERT INTO club_notes (code, team, body, player, by_name, at) VALUES (?, ?, ?, ?, ?, ?)', code, me.team, text, player?.name ?? null, me.name, Date.now()).run();
+    } else return err('Not found', 404);
+    return json({ live: await t2live(env, code, t, await cupWho(request, env, code, t)) });
+  }
   if (t.status === 'finished') return t2fail('finished', 'This match has finished', 409);
   const live = async (next = t2bare(t), more = {}) => json({ ...more, live: await t2live(env, code, await t2reveal(env, code, next), await cupWho(request, env, code, t)) });
   const save = async next => { const x = { ...t2bare(t), ...next, updatedAt: Date.now() }; await t2put(env, code, x); return x; };
@@ -1997,8 +2016,156 @@ async function handleClub(request, env, code, t, method, what, a, b) {
   return live(next);
 }
 
+// ── Leagues ───────────────────────────────────────────────────────
+// A season of Club Matches between several clubs. All in D1, so it has no second copy in KV:
+//   leagues        one row each: body = { name, clubs, fixtures, points, games, min, sponsor, status }, rev goes up by one with each save
+//   league_games   which Club Match belongs to which fixture, so a match can say what league it is in
+//   league_kept    a finished match as it was last seen, so the table still adds up once the match itself has expired
+//   league_art     the clubs' crests and the sponsor's logo
+//   club_notes     key moments a captain has added to a Club Match. Used whether or not it is in a league
+// The table and the stats are added up in the app (js/league.js). This only says which matches have changed since, and
+// hands them over as anyone may see them: never picks that are still secret, messages or CDH numbers.
+const LEAGUE_TABLES = [
+  `CREATE TABLE IF NOT EXISTS leagues (code TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, body TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1, made_at INTEGER NOT NULL, at INTEGER NOT NULL, deleted_at INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS league_games (league TEXT NOT NULL, fixture TEXT NOT NULL, code TEXT NOT NULL, PRIMARY KEY (league, fixture))`,
+  `CREATE INDEX IF NOT EXISTS idx_league_games_code ON league_games (code)`,
+  `CREATE TABLE IF NOT EXISTS league_kept (code TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS league_art (code TEXT NOT NULL, slot TEXT NOT NULL, ver TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (code, slot))`,
+  `CREATE TABLE IF NOT EXISTS club_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, team TEXT NOT NULL, body TEXT NOT NULL, player TEXT, by_name TEXT NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_club_notes_code ON club_notes (code, id)`,
+];
+const LEAGUE_CLUBS = 16, LEAGUE_FIXTURES = 240, LEAGUE_NOTES = 20, LEAGUE_KEEP = 800 * 864e5;
+let leagueMade = false;
+async function leagueReady(env) {
+  if (!env.DB) return false;
+  if (!leagueMade) try { await env.DB.batch(LEAGUE_TABLES.map(s => env.DB.prepare(s))); leagueMade = true; } catch (e) { console.error('league tables', e); }
+  return leagueMade;
+}
+const leagueOf = async (env, code) => (env.DB ? cupRun(env, 'SELECT * FROM leagues WHERE code = ?', code).first().catch(() => null) : null);
+
+// What a phone sent, with only what belongs in it, or a sentence that says what is wrong
+function leagueBody(b) {
+  const num = (v, max) => Math.min(max, Math.max(0, Math.round((Number(v) || 0) * 2) / 2)), name = t2text(b.name, 60), clubs = [], fixtures = [], ids = new Set(), names = new Set();
+  if (!name) return 'Give the league a name';
+  for (const c of (Array.isArray(b.clubs) ? b.clubs : []).slice(0, LEAGUE_CLUBS + 1)) {
+    const n = t2text(c?.name, 24), id = String(c?.id ?? '');
+    if (!n || !/^c[a-z0-9]{1,8}$/.test(id) || ids.has(id) || names.has(t2same(n))) return 'Every club needs its own name';
+    ids.add(id); names.add(t2same(n));
+    clubs.push({ id, name: n, short: t2text(c.short, 4).toUpperCase() || n.slice(0, 3).toUpperCase(), colour: /^#[0-9a-f]{6}$/i.test(c.colour ?? '') ? c.colour.toLowerCase() : '#1b4fa3' });
+  }
+  if (clubs.length < 2 || clubs.length > LEAGUE_CLUBS) return `A league has 2 to ${LEAGUE_CLUBS} clubs`;
+  const games = v => { const g = (Array.isArray(v) ? v : []).filter(x => T2_CUP_GAMES[x]).slice(0, 4); return g.length ? g : ['betterball']; }, used = new Set(), codes = new Set();
+  for (const f of (Array.isArray(b.fixtures) ? b.fixtures : []).slice(0, LEAGUE_FIXTURES + 1)) {
+    const id = String(f?.id ?? ''), code = /^[A-Z0-9]{6}$/.test(f?.code ?? '') ? f.code : null, r = f?.result;
+    if (!/^f[a-z0-9]{1,8}$/.test(id) || used.has(id) || !ids.has(f.home) || !ids.has(f.away) || f.home === f.away) return 'A fixture is between two different clubs in the league';
+    if (code && codes.has(code)) return 'That Club Match is already another fixture';
+    used.add(id); if (code) codes.add(code);
+    fixtures.push({ id, home: f.home, away: f.away, date: /^\d{4}-\d\d-\d\d$/.test(f.date ?? '') ? f.date : null, course: f.course?.name ? { id: t2text(f.course.id, 60), name: t2text(f.course.name, 80) } : null, games: games(f.games), code, result: r && !code ? { home: num(r.home, 99), away: num(r.away, 99) } : null });
+  }
+  if (fixtures.length > LEAGUE_FIXTURES) return `A league has up to ${LEAGUE_FIXTURES} fixtures`;
+  const p = b.points ?? {};
+  return { name, clubs, fixtures, points: { win: num(p.win ?? 2, 20), draw: num(p.draw ?? 1, 20), loss: num(p.loss, 20), match: !!p.match }, games: games(b.games), min: Math.min(T2_MAX_PEOPLE / 2, Math.max(1, Math.round(Number(b.min)) || 12)), sponsor: { name: t2text(b.sponsor?.name, 40) }, status: b.status === 'finished' ? 'finished' : 'open' };
+}
+
+// The league, and for each match in it the number of its last change. A phone fetches the ones whose number is new to it.
+async function leagueLive(env, row) {
+  const body = JSON.parse(row.body), codes = [...new Set(body.fixtures.map(f => f.code).filter(Boolean))], [art, ...parts] = await Promise.all([
+    cupAll(env, 'SELECT slot, ver FROM league_art WHERE code = ?', row.code),
+    ...Array.from({ length: Math.ceil(codes.length / 80) }, (_, i) => codes.slice(i * 80, (i + 1) * 80)).map(some => cupAll(env, `SELECT code, MAX(id) AS id FROM t2_changes WHERE code IN (${some.map(() => '?').join(',')}) GROUP BY code`, ...some))]);
+  const ver = Object.fromEntries(art.map(a => [a.slot, a.ver])), mark = Object.fromEntries(parts.flat().map(r => [r.code, r.id]));
+  body.clubs.forEach(c => { if (ver[c.id]) c.crest = ver[c.id]; });
+  if (ver.sponsor) body.sponsor.art = ver.sponsor;
+  return { league: { ...body, code: row.code, rev: row.rev, createdAt: row.made_at, updatedAt: row.at }, marks: Object.fromEntries(body.fixtures.filter(f => f.code).map(f => [f.id, mark[f.code] ?? 0])) };
+}
+
+const leagueNotes = async (env, code) => (await leagueReady(env) ? cupAll(env, 'SELECT id, team, body AS text, player, by_name AS by, at FROM club_notes WHERE code = ? ORDER BY id', code) : []);
+// A Club Match as anyone may see it, with the holes of every card, which is where the moments come from
+async function leagueMatch(env, code) {
+  const mark = await env.GAMES.all?.(code) ?? 0, saved = await t2get(env, code);
+  if (saved && !saved.deletedAt && saved.cup?.club) {
+    const t = await t2reveal(env, code, saved), live = await t2live(env, code, t, null), cards = Object.fromEntries(await Promise.all(t.rounds.map(async r => [r.n, await t2cards(env, code, t, r.n, true)]))), in_ = new Set(t.rounds.flatMap(r => r.groups.flatMap(g => g.players)));
+    Object.entries(live.scores).forEach(([n, groups]) => Object.entries(groups).forEach(([g, c]) => { const s = cards[n]?.[g]?.state; if (s) c.state = { start: s.start, log: s.log.map(e => ({ g: e.g, ...(e.p ? { p: e.p } : {}), ...(e.pp ? { pp: e.pp } : {}) })) }; }));
+    const { name, status, starts, settings, rounds, cup } = live.t, out = { live: { t: { name, status, starts, settings, rounds, cup: { club: true, min: cup.min, out: [], teams: Object.fromEntries(T2_TEAMS.map(k => [k, { name: cup.teams[k].name, players: cup.teams[k].players.filter(id => in_.has(id)) }])) } }, players: live.players.filter(p => in_.has(p.id)).map(({ id, name, hcp, adj }) => ({ id, name, hcp, adj })), scores: live.scores }, notes: await leagueNotes(env, code) };
+    if (status === 'finished') await cupRun(env, 'INSERT INTO league_kept (code, body, at) VALUES (?1, ?2, ?3) ON CONFLICT (code) DO UPDATE SET body = excluded.body, at = excluded.at', code, JSON.stringify(out), Date.now()).run().catch(e => console.error('league kept', e && e.message));
+    return { mark, ...out };
+  }
+  const kept = await cupRun(env, 'SELECT body FROM league_kept WHERE code = ?', code).first();
+  return kept ? { mark, ...JSON.parse(kept.body), kept: true } : { mark, gone: true };
+}
+
+async function leagueArt(env, code, slot, ver) {
+  const row = await leagueReady(env) ? await cupRun(env, 'SELECT ver, data FROM league_art WHERE code = ? AND slot = ?', code, slot).first() : null;
+  return row?.ver === ver ? row.data : null;
+}
+async function leagueTidy(env) {
+  if (!await leagueReady(env)) return;
+  const due = await cupAll(env, 'SELECT code FROM leagues WHERE deleted_at < ?1 OR at < ?2 LIMIT 3', Date.now() - T2_DELETED * 1000, Date.now() - LEAGUE_KEEP);
+  for (const { code } of due) await env.DB.batch(['DELETE FROM league_kept WHERE code IN (SELECT code FROM league_games WHERE league = ?1) AND code NOT IN (SELECT code FROM league_games WHERE league <> ?1)', 'DELETE FROM league_games WHERE league = ?1', 'DELETE FROM league_art WHERE code = ?1', 'DELETE FROM leagues WHERE code = ?1'].map(s => cupRun(env, s, code)));
+}
+
+async function leagueMake(request, env, ctx) {
+  if (!await leagueReady(env) || !await cupReady(env) || !await liveReady(env)) return t2fail('not_configured', 'Leagues are not ready on the server yet', 503);
+  const body = await t2body(request, T2_MAX_BODY), lg = body && leagueBody(body);
+  if (!lg || typeof lg === 'string') return t2fail('invalid', lg || 'Some details are missing');
+  if (!/^[0-9a-f]{64}$/.test(body.organiserHash ?? '')) return t2fail('invalid', 'organiserHash required');
+  const bad = await leagueLinks(env, lg, []); if (bad) return bad;
+  const code = await t2newCode(env);
+  if (!code) return t2fail('busy', 'Could not make a code. Try again.', 503);
+  ctx?.waitUntil?.(leagueTidy(env).catch(e => console.error('league tidy', e)));
+  await env.DB.batch([cupRun(env, 'INSERT INTO leagues (code, secret_hash, body, made_at, at) VALUES (?1, ?2, ?3, ?4, ?4)', code, body.organiserHash, JSON.stringify(lg), Date.now()), ...leagueGames(env, code, lg)]);
+  return json({ code }, 201);
+}
+const leagueGames = (env, code, lg) => [cupRun(env, 'DELETE FROM league_games WHERE league = ?', code), ...lg.fixtures.filter(f => f.code).map(f => cupRun(env, 'INSERT INTO league_games (league, fixture, code) VALUES (?, ?, ?)', code, f.id, f.code))];
+// A match that is new to the league has to be a Club Match that is there
+async function leagueLinks(env, lg, had) {
+  for (const code of lg.fixtures.map(f => f.code).filter(c => c && !had.includes(c)).slice(0, 20)) {
+    const t = await t2get(env, code);
+    if (!t || t.deletedAt) return t2fail('no_match', `There is no Club Match with the code ${code}`, 404);
+    if (!t.cup?.club) return t2fail('no_match', `${code} is not a Club Match`, 400);
+  }
+  return null;
+}
+
+async function handleLeague(request, env, ctx, row, method, what, a) {
+  const { code } = row, org = await isOrganiser(request, { organiserHash: row.secret_hash }), no = () => t2fail('not_organiser', 'Only an organiser of this league can change it', 401);
+  await leagueReady(env);
+  if (what === 'restore' && a == null && method === 'POST') {
+    if (!org) return no();
+    await cupRun(env, 'UPDATE leagues SET deleted_at = NULL, at = ? WHERE code = ?', Date.now(), code).run();
+    return json(await leagueLive(env, row));
+  }
+  if (row.deleted_at) return t2fail('deleted', 'The organiser has deleted this league', 410, { at: row.deleted_at });
+  if (!what && method === 'GET') return json(await leagueLive(env, row));
+  if (what === 'organiser' && method === 'GET') return org ? json({ ok: true, league: true }) : t2fail('not_organiser', 'This link is not for an organiser of this league', 401);
+  // One fixture's Club Match, for the table and the stats
+  if (what === 'match' && a && method === 'GET') { const f = JSON.parse(row.body).fixtures.find(x => x.id === a); return f?.code ? json(await leagueMatch(env, f.code)) : t2fail('no_match', 'That fixture has no match yet', 404); }
+  if (!org) return method === 'GET' ? err('Not found', 404) : no();
+  if (!what && method === 'DELETE') { const at = Date.now(); await cupRun(env, 'UPDATE leagues SET deleted_at = ? WHERE code = ?', at, code).run(); return json({ ok: true, deletedAt: at }); }
+  if (!what && method === 'PUT') {
+    const body = await t2body(request, T2_MAX_BODY), lg = body && leagueBody(body);
+    if (!lg || typeof lg === 'string') return t2fail('invalid', lg || 'Those changes are not valid');
+    const bad = await leagueLinks(env, lg, JSON.parse(row.body).fixtures.map(f => f.code)); if (bad) return bad;
+    // Two organisers: whoever saves from an older copy is told, and starts again from the newer one
+    const got = await cupRun(env, 'UPDATE leagues SET body = ?, rev = rev + 1, at = ? WHERE code = ? AND rev = ?', JSON.stringify(lg), Date.now(), code, Number(body.rev) || 0).run();
+    const now = await leagueOf(env, code);
+    if (!got.meta.changes) return t2fail('changed', 'Another organiser has just changed this league. Check it and try again.', 409, await leagueLive(env, now));
+    await env.DB.batch(leagueGames(env, code, lg));
+    return json(await leagueLive(env, now));
+  }
+  if (what === 'art' && a && method === 'PUT') {
+    if (a !== 'sponsor' && !JSON.parse(row.body).clubs.some(c => c.id === a)) return err('Not found', 404);
+    const body = await t2body(request, CLUB_ART + 2000);
+    if (!body) return t2fail('invalid', 'That picture is too big');
+    if (body.data != null && !clubPicture(body.data)) return t2fail('invalid', 'Use a PNG, JPG or WebP picture');
+    if (body.data) await cupRun(env, 'INSERT INTO league_art (code, slot, ver, data) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (code, slot) DO UPDATE SET ver = excluded.ver, data = excluded.data', code, a, (await sha256Hex(body.data)).slice(0, 12), body.data).run();
+    else await cupRun(env, 'DELETE FROM league_art WHERE code = ? AND slot = ?', code, a).run();
+    return json(await leagueLive(env, row));
+  }
+  return err('Not found', 404);
+}
+
 // Each on its own: the tables for one of the two may never have been made
-const cupWipe = async (env, codes) => { if (env.DB && codes.length) await Promise.all(codes.map(c => liveWipe(env, c))); if (env.DB && codes.length) await Promise.all([CUP_ALL, CLUB_ALL, ['dual_cards', 'dual_fixes']].map(all => env.DB.batch(codes.flatMap(c => all.map(x => cupRun(env, `DELETE FROM ${x} WHERE code = ?`, c)))).catch(() => {}))); };
+const cupWipe = async (env, codes) => { if (env.DB && codes.length) await Promise.all(codes.map(c => liveWipe(env, c))); if (env.DB && codes.length) await Promise.all([CUP_ALL, CLUB_ALL, ['club_notes'], ['dual_cards', 'dual_fixes']].map(all => env.DB.batch(codes.flatMap(c => all.map(x => cupRun(env, `DELETE FROM ${x} WHERE code = ?`, c)))).catch(() => {}))); };
 // Tournaments that have run out of time in KV
 async function cupTidy(env) {
   const old = Date.now() - (T2_TTL + 7 * 86400) * 1000;
@@ -2438,13 +2605,23 @@ async function handleT2(request, env, ctx, method, path) {
   return res;
 }
 
+// Six characters nothing else uses: tournaments, leagues, invites and shared rounds are all opened by one
+async function t2newCode(env) {
+  for (let i = 0; i < 6; i++) {
+    const c = makeCode(6), used = await Promise.all(['t2:', 'tourn:', 'game:'].map(k => env.GAMES.get(k + c)));
+    if (!used.some(Boolean) && !(await kvKeys(env, `t2del:${c}:`, 1)).length && !await cupInviteOf(env, c) && !await leagueOf(env, c)) return c;
+  }
+  return null;
+}
+
 async function routeT2(request, env, ctx, method, path) {
   const [, , rawCode, what, a, b, extra] = path.split('/');
   if (extra != null) return err('Not found', 404);
 
   // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once. fast: and saving a score does not wait for KV
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, ...(await leagueReady(env) ? { league: 1 } : {}) } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
+  if (rawCode === 'league' && !what && method === 'POST') return leagueMake(request, env, ctx);
 
   if (!rawCode) {
     if (method !== 'POST') return err('Not found', 404);
@@ -2455,12 +2632,7 @@ async function routeT2(request, env, ctx, method, path) {
     if (!/^[0-9a-f]{64}$/.test(body.organiserHash ?? '')) return t2fail('invalid', 'organiserHash required');
     if (squads(f) && !await cupReady(env)) return t2fail('not_configured', 'The Ryder Cup is not ready on the server yet', 503);
     if (f.settings.dual && !await dualReady(env)) f.settings.dual = false;
-    let code = null;
-    for (let i = 0; i < 6 && !code; i++) {
-      const c = makeCode(6);
-      const used = await Promise.all(['t2:', 'tourn:', 'game:'].map(k => env.GAMES.get(k + c)));
-      if (!used.some(Boolean) && !(await kvKeys(env, `t2del:${c}:`, 1)).length && !await cupInviteOf(env, c)) code = c;
-    }
+    const code = await t2newCode(env);
     if (!code) return t2fail('busy', 'Could not make a code. Try again.', 503);
     await env.GAMES.fresh?.(code);
     t2tidySoon(env, ctx);
@@ -2486,7 +2658,8 @@ async function routeT2(request, env, ctx, method, path) {
   const saved = await t2get(env, code);
   if (saved && env.live) env.live.code = code;
   if (!saved) {
-    const inv = await cupInviteOf(env, code);
+    const inv = await cupInviteOf(env, code), league = inv ? null : await leagueOf(env, code);
+    if (league && b == null) return handleLeague(request, env, ctx, league, method, what, a);
     return inv && a == null ? handleCupInvite(request, env, ctx, inv, method, what) : t2fail('not_found', 'That code did not work', 404);
   }
 

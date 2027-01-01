@@ -4,13 +4,13 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101a';
-import { openRules } from './setup.js?v=20270101a';
-import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101a';
-import { holesOf } from './standings.js?v=20270101a';
-import { TEAMS, COLOURS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101a';
-import { clubsPart, clubsWhy, listPage, editPerson, dress, picture } from './club.js?v=20270101a';
-import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101a';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101b';
+import { openRules } from './setup.js?v=20270101b';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101b';
+import { holesOf } from './standings.js?v=20270101b';
+import { TEAMS, COLOURS, CUP_GAMES, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101b';
+import { clubsPart, clubsWhy, listPage, editPerson, dress, picture } from './club.js?v=20270101b';
+import { label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101b';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -223,6 +223,11 @@ export function startCupWizard(ctx, { draft, club = false }) {
       const side = colour => ({ ...team('', ''), colour: COLOURS.find(c => c[0] === colour)[1] });
       Object.assign(d, { auto: d.name || '', cup: { ...d.cup, club: true, teams: { blue: side('Navy'), red: side('Maroon') }, sponsor: { name: '' } }, rounds: [{ ...d.rounds[0], game: 'betterball' }] });
       d.settings.game = 'club';
+      // A league's fixture comes with its clubs, format, course and date
+      if (d.league) {
+        const x = d.league, r = { ...d.rounds[0], ...(x.course ? { course: x.course } : {}), date: x.date ?? null };
+        Object.assign(d, { auto: null, cup: { ...d.cup, min: Math.max(2, x.min), teams: Object.fromEntries(TEAMS.map(k => [k, { ...d.cup.teams[k], ...x.teams[k] }])), sponsor: x.sponsor }, rounds: x.games.map((game, i) => ({ ...r, n: i + 1, game, turns: { blue: 0, red: 0 } })), league: { code: x.code, fixture: x.fixture } });
+      }
     }
   }
   const isClub = !!d.cup.club, NEW = isClub ? 'New Club Match' : 'New Ryder Cup', PUBLISH = isClub ? 'Publish Club Match' : 'Publish Ryder Cup';
@@ -249,7 +254,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
       renamed: el => { if (d.name === d.auto) { d.name = auto(); el.querySelector('#tw-name').value = d.name; } d.auto = auto(); },
     });
     page({
-      back: ctx.choose,
+      back: d.league ? () => ctx.toLeague(d.league) : ctx.choose,
       body: `<p class="su-lead">Two clubs. Captains bring in their own players and pick in secret, and every match is worth a point.</p>${part.html}
         <label class="su-field"><span>Name of the match</span><input id="tw-name" type="text" maxlength="60" autocapitalize="words" autocomplete="off" value="${esc(d.name)}"></label>
         <label class="su-field"><span>Date, optional</span><input id="tw-starts" type="date" value="${esc(d.starts ?? '')}"></label>
@@ -375,7 +380,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
     const bare = !isClub ? d.cup : { ...d.cup, sponsor: { name: d.cup.sponsor.name.trim() }, teams: Object.fromEntries(TEAMS.map(k => { const { art: _a, ...x } = d.cup.teams[k]; return [k, x]; })) };
     publishing = true; btn.disabled = true; btn.textContent = 'Publishing…';
     try {
-      await ctx.create({ name: d.name.trim(), desc: d.desc.trim(), starts: d.starts, ends: d.ends, settings: d.settings, rounds: d.rounds.map((r, i) => ({ ...r, n: i + 1, groups: [] })), players: d.players, cup: bare }, d.me, !!d.second, arts);
+      await ctx.create({ name: d.name.trim(), desc: d.desc.trim(), starts: d.starts, ends: d.ends, settings: d.settings, rounds: d.rounds.map((r, i) => ({ ...r, n: i + 1, groups: [] })), players: d.players, cup: bare }, d.me, !!d.second, arts, d.league ?? null);
       clearDraft();
     } catch (e) {
       const el = document.getElementById('tw-pub');

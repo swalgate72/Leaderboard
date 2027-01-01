@@ -72,6 +72,38 @@ export async function resultPicture({ title, sub, word, clubs, lines, sponsor })
   return done(c);
 }
 
+/** rows: { pos, name, colour, url, cells: [5], points }. lines: the latest results, { home, away, text, side, colours }. */
+export async function tablePicture({ title, sub, rows, lines, sponsor }) {
+  const ROW = 84, LINE = 62, top = 236, mid = top + rows.length * ROW + 34, high = mid + (lines.length ? 62 + lines.length * LINE : 0) + 196, p = pen(high), { c, x, text, box, fit } = p, cols = [596, 666, 736, 806, 886], end = W - PAD - 24;
+  x.fillStyle = '#0d3d24'; x.fillRect(0, 0, W, high);
+  text(title, W / 2, 74, { size: 50, weight: 900, colour: '#fff', align: 'center' }); text(sub, W / 2, 128, { size: 29, weight: 600, colour: '#cfe5d6', align: 'center' });
+  ['P', 'W', 'D', 'L', '+/−'].forEach((h, i) => text(h, cols[i], top - 30, { size: 25, colour: '#cfe5d6', align: 'center' })); text('Pts', end, top - 30, { size: 25, colour: '#cfe5d6', align: 'right' });
+  const crests = await Promise.all(rows.map(r => load(r.url)));
+  rows.forEach((r, i) => {
+    const y = top + i * ROW, m = y + (ROW - 8) / 2;
+    box(PAD, y, W - PAD * 2, ROW - 8, 16, '#fff'); box(PAD, y, 14, ROW - 8, 7, r.colour);
+    text(r.pos, PAD + 52, m, { size: 32, weight: 900, align: 'center' });
+    if (crests[i]) fit(crests[i], PAD + 88, y + 8, 60, 60); else { x.fillStyle = r.colour; x.beginPath(); x.arc(PAD + 118, m, 18, 0, 7); x.fill(); }
+    text(r.name, PAD + 164, m, { size: 34, weight: 800, most: cols[0] - PAD - 204 });
+    r.cells.forEach((v, k) => text(v, cols[k], m, { size: 28, weight: 600, align: 'center', most: 74 })); text(r.points, end, m, { size: 40, weight: 900, align: 'right', most: 90 });
+  });
+  if (lines.length) text('Latest results', W / 2, mid + 22, { size: 29, weight: 800, colour: '#d9ff62', align: 'center' });
+  lines.forEach((q, i) => {
+    const y = mid + 56 + i * LINE, m = y + LINE / 2, side = (W - PAD * 2 - 170) / 2, r = W - PAD - side, tone = k => (q.side === k ? '#fff' : '#10182a');
+    box(PAD, y + 3, side, LINE - 6, 12, q.side === 0 ? q.colours[0] : '#fff'); box(r, y + 3, side, LINE - 6, 12, q.side === 1 ? q.colours[1] : '#fff');
+    text(q.home, PAD + side - 16, m, { size: 27, colour: tone(0), align: 'right', most: side - 30 }); text(q.away, r + 16, m, { size: 27, colour: tone(1), most: side - 30 }); text(q.text, W / 2, m, { size: 28, weight: 900, colour: '#fff', align: 'center', most: 160 });
+  });
+  await foot(p, high - 166, sponsor);
+  return done(c);
+}
+
+/** A picture on the server as a data URL, to send on with something else. */
+export async function asData(url) {
+  const r = await fetch(url); if (!r.ok) throw new Error('No picture');
+  const b = await r.blob();
+  return new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(b); });
+}
+
 /** The phone's own share menu, or a download where there is none. True once it has gone somewhere. */
 export async function sharePicture(blob, name, text) {
   const file = new File([blob], name.replace(/[\\/:*?"<>|]+/g, ' '), { type: 'image/png' });

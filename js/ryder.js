@@ -8,21 +8,21 @@
 // Blue is on the left on every page.
 // ================================================================
 
-import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20270101a';
-import { shortNames } from '../scoring.js?v=20270101a';
-import { teeTag } from './tee-pill.js?v=20270101a';
-import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor, matchRun } from './standings.js?v=20270101a';
+import { esc, plural, list, chevron, openRules, pairStats } from './setup.js?v=20270101b';
+import { shortNames } from '../scoring.js?v=20270101b';
+import { teeTag } from './tee-pill.js?v=20270101b';
+import { currentRound, roundClosed, groupStates, groupOf, holesOf, handicapFor, matchRun } from './standings.js?v=20270101b';
 import {
   TEAMS, other, cupGame, cupSettings, cupPoints, cupScore, cupWinner, matchState, matchCount, need, teamIds, teamOf, isClub, cupKind, styleOf, shortOf, sideIds, missedTwice, picksIn, pickRound, half, captainKey, matches, teeGroupAt, teeGroup, teeGroupNo,
-} from './cup.js?v=20270101a';
-import { dualOn, markHtml, markKey, slotOf, slotsOf } from './dual.js?v=20270101a';
-import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20270101a';
-import { createLineup, fitted, membersOf } from './lineup.js?v=20270101a';
-import { createClub, picture } from './club.js?v=20270101a';
-import { resultPicture, sharePicture } from './club-picture.js?v=20270101a';
-import { createCaptain, isSquad } from './captain.js?v=20270101a';
-import { isHidden } from './tourn-history.js?v=20270101a';
-import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, rulesOf } from './ryder-setup.js?v=20270101a';
+} from './cup.js?v=20270101b';
+import { dualOn, markHtml, markKey, slotOf, slotsOf } from './dual.js?v=20270101b';
+import { label, seg, footer, newId, dayText, holesText, firstNames, addPage } from './tourn-setup.js?v=20270101b';
+import { createLineup, fitted, membersOf } from './lineup.js?v=20270101b';
+import { createClub, picture } from './club.js?v=20270101b';
+import { resultPicture, sharePicture } from './club-picture.js?v=20270101b';
+import { createCaptain, isSquad } from './captain.js?v=20270101b';
+import { isHidden } from './tourn-history.js?v=20270101b';
+import { teamsPart, cupRounds, cupOptions, pointsCard, startCupWizard, captBadge, pickCaptain, sizeCard, sizeStep, rulesOf } from './ryder-setup.js?v=20270101b';
 
 export function createCup(T) {
   const { app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, show, isOrg, dual } = T;
@@ -207,12 +207,13 @@ export function createCup(T) {
         ${label('Rounds', `${half(cupPoints(t).total)} points in all`)}<div class="su-card">${t.rounds.map(x => sessionRow(rec, x)).join('')}</div>
         ${label('Teams')}<div class="cup-names">${TEAMS.map(k => `<div class="is-${k}">${isClub(t) ? club.crest(rec, k) : ''}<b>${esc(team(rec, k).name)}</b><small>${squad && !org && sees !== k ? 'Players show here once they are in a match' : esc(teamIds(t, k).map(name).join(', ')) || 'Nobody yet'}${squad && org ? `<br>${teamIds(t, k).length} of minimum ${t.cup.min}` : ''}${team(rec, k).captain ? `<br>${captBadge()} ${esc(team(rec, k).captain.name)}` : ''}</small></div>`).join('')}</div>
         ${cap.inbox(rec)}${cap.liveCap(rec) && !isClub(t) ? second('captain', 'Captain’s page') : ''}
+        ${isClub(t) ? club.extras(rec) : ''}
         ${t.desc ? `<p class="su-lead su-gap">${esc(t.desc)}</p>` : ''}
         <div class="su-two"><button type="button" class="su-pill" data-a="share">Share code</button>${org ? '<button type="button" class="su-pill" data-a="controls">Organiser controls</button>' : '<button type="button" class="su-pill" data-a="rules">Rules</button>'}</div>
         ${!rec.me ? '<button type="button" class="tn-link" data-a="joinNow">Join as a player</button>' : ''}<button type="button" class="tn-link" data-a="leave">Remove from this device</button>`,
       on: {
         one: v => match(rec, r.n, v, () => home(rec)), captain: () => T.enterCaptain(rec), teams: () => teams(rec), captains: () => captains(rec), pick: v => { T.mark(); pick(rec, v, 'captain'); }, approve: () => T.closePage(rec), rounds: () => rounds(rec), carry: () => T.carryOn(rec, r.n), start: v => T.startPage(rec, v), match: v => T.startPage(rec, v),
-        session: v => session(rec, Number(v)), share: () => T.published(rec.code), controls: () => controls(rec), rules: () => openRules(rulesOf(t)), joinNow: () => T.check(rec), leave: () => T.leave(rec),
+        session: v => session(rec, Number(v)), share: () => T.published(rec.code), controls: () => controls(rec), rules: () => openRules(rulesOf(t)), joinNow: () => T.check(rec), leave: () => T.leave(rec), league: () => T.openLeague(rec.live.league.code),
       },
     });
   }
@@ -570,9 +571,9 @@ export function createCup(T) {
     page({
       key: `final-${rec.code}`, title: 'Final result', meta: `${t.name}, ${plural(t.rounds.length, 'round')}`, pill: 'FINAL', back: ctx.hub,
       body: `<div class="sky is-top">${boardTop(rec)}${club.sponsorLine(rec)}</div><div class="cup-won is-${won === 'draw' ? 'half' : won}"><b>${won !== 'draw' && isClub(t) ? club.crest(rec, won) : ''}${won === 'draw' ? 'Match drawn' : `${esc(team(rec, won).name)} win`}</b><span>${half(score.blue)} – ${half(score.red)}</span></div>
-        ${label('Rounds')}<div class="su-card">${t.rounds.map(x => sessionRow(rec, x)).join('')}</div>${isClub(t) && rec.live.log?.length ? '<button type="button" class="su-second tn-wide" data-a="log">Record of changes</button>' : ''}<button type="button" class="tn-link" data-a="leave">Remove from this device</button>${isOrg(rec) ? '<button type="button" class="tn-red" data-a="wipe">Delete for everyone</button>' : ''}`,
+        ${label('Rounds')}<div class="su-card">${t.rounds.map(x => sessionRow(rec, x)).join('')}</div>${isClub(t) ? club.extras(rec) : ''}${isClub(t) && rec.live.notes && (isOrg(rec) || cap.liveCap(rec) || rec.cap) ? '<button type="button" class="su-second tn-wide" data-a="notes">Add a key moment</button>' : ''}${isClub(t) && rec.live.log?.length ? '<button type="button" class="su-second tn-wide" data-a="log">Record of changes</button>' : ''}<button type="button" class="tn-link" data-a="leave">Remove from this device</button>${isOrg(rec) ? '<button type="button" class="tn-red" data-a="wipe">Delete for everyone</button>' : ''}`,
       foot: footer(isClub(t) ? 'Share the result picture' : 'Share result', { note: 'Saved in History for every player who joined' }),
-      on: { next: () => shareResult(rec), session: v => session(rec, Number(v)), leave: () => T.leave(rec), wipe: () => T.wipe(rec), log: () => club.record(rec, () => final(rec)) },
+      on: { next: () => shareResult(rec), session: v => session(rec, Number(v)), leave: () => T.leave(rec), wipe: () => T.wipe(rec), log: () => club.record(rec, () => final(rec)), league: () => T.openLeague(rec.live.league.code), notes: () => { const back = () => final(T.all.get(rec.code) ?? rec); if (rec.cap) club.notes(rec, rec.cap.team, 'captain', back); else club.which(rec, 'A key moment for which club?', k => club.notes(rec, k, 'org', back)); } },
     });
     // Drawn ahead, because a phone only opens its share menu straight after a tap
     if (isClub(t)) drawResult(rec).catch(() => {});
