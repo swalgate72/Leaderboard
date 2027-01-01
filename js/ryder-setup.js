@@ -4,16 +4,16 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101j';
-import { openRules } from './setup.js?v=20270101j';
-import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101j';
-import { holesOf } from './standings.js?v=20270101j';
-import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101j';
-import { pickFromTeam, teamButtons } from './my-team.js?v=20270101j';
-import { teamsOf, teamNamed, keepLogo, sameName } from './team-store.js?v=20270101j';
-import { clubsPart, clubsWhy, setClub, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270101j';
-import { clubCourse } from './course-sync.js?v=20270101j';
-import { snapCourse, label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101j';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270101k';
+import { openRules } from './setup.js?v=20270101k';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270101k';
+import { holesOf } from './standings.js?v=20270101k';
+import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270101k';
+import { pickFromTeam, teamButtons } from './my-team.js?v=20270101k';
+import { teamsOf, teamNamed, keepLogo, sameName } from './team-store.js?v=20270101k';
+import { clubsPart, clubsWhy, setClub, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270101k';
+import { clubCourse } from './course-sync.js?v=20270101k';
+import { snapCourse, label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270101k';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
