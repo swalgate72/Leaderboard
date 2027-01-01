@@ -2,7 +2,7 @@
 // Run: node tests/my-team.test.mjs
 import assert from 'node:assert/strict';
 import { mergeTeam, spread, mailTo } from '../js/my-team.js';
-import { teamsOf, keepTeams, teamNamed, nameOf, logoOf, keepLogo, sameName } from '../js/team-store.js';
+import { teamsOf, keepTeams, teamNamed, nameOf, logoOf, keepLogo, sameName, captainOf, assistantsOf, setCaptainOf, setAssistant } from '../js/team-store.js';
 import { fillLogos } from '../js/club.js';
 
 let held = null, told = 0, last = null;
@@ -37,4 +37,11 @@ const fill = async name => { const x = { blue: { name }, red: { name: 'Them' } }
 await keepTeams(app, []); assert.deepEqual(await teamsOf(app), [], 'deleting the last one stays deleted');
 assert.ok(sameName(' Una  bell', 'una Bell'));
 const m = mailTo(['a+b@example.com', 'c@example.com'], 'A & B', 'One\nTwo?'); assert.equal(m, 'mailto:?bcc=a%2Bb%40example.com,c%40example.com&subject=A%20%26%20B&body=One%0ATwo%3F');
+// Who runs a team: kept with it, one main captain, never an assistant as well, and not carried into another team
+const run = { id: 'r', name: 'Seniors', players: [{ id: '1', name: 'Ann', hcp: 1 }, { id: '2', name: 'Bob', hcp: 2 }] }; assert.equal(captainOf(run), null);
+setAssistant(run, '1', true); setAssistant(run, '2', true); setCaptainOf(run, '1'); await keepTeams(app, [run]);
+let back = (await teamsOf(app))[0]; assert.deepEqual([captainOf(back).name, assistantsOf(back).map(p => p.name), back.players[0].asst], ['Ann', ['Bob'], undefined]);
+setAssistant(back, '1', true); assert.equal(captainOf(back), null, 'made an assistant, so no longer main captain'); setCaptainOf(back, '2'); setCaptainOf(back, null); assert.deepEqual([captainOf(back), assistantsOf(back).map(p => p.name)], [null, ['Ann']]);
+back.captain = 'gone'; await keepTeams(app, [back]); back = (await teamsOf(app))[0]; assert.ok(!('captain' in back), 'somebody no longer in the team');
+const copy = { id: 'c', name: 'Juniors', players: [] }; mergeTeam(copy, back.players.map(({ id: _i, ...p }) => p)); assert.deepEqual(assistantsOf(copy), []);
 console.log('my team: ok');
