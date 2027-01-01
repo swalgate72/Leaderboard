@@ -5,13 +5,13 @@
 // groups and options are used again by the organiser controls.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20270101d';
-import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20270101d';
-import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20270101d';
-import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20270101d';
-import { teePicker, teeTag } from './tee-pill.js?v=20270101d';
-import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20270101d';
-import { shortNames } from '../scoring.js?v=20270101d';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT, MODE_LABELS, RELIEF, gameById, isPairsGame, isScramble, isShamble, driveChoices, usualDrives, mostDrives } from './formats.js?v=20270101e';
+import { pairStats, gameDefaults, shotsByHole, cardProblem, openRules, courseCard, teeFacts } from './setup.js?v=20270101e';
+import { esc, plural, list, label, seg, footer, gate, personRow, answer, gameList, ticked, shotStrip, pairTone, PAIR_NAMES } from './setup-ui.js?v=20270101e';
+import { tourneyGames, tourneyModes, makeGroups, groupNotes, addGroup, dropGroup, roomiest, laterBy, MAX_ON_PHONE, isTeamGame, ownBall, holesOf, handicapFor, gameName, pairsOf, minInGroup } from './standings.js?v=20270101e';
+import { teePicker, teeTag } from './tee-pill.js?v=20270101e';
+import { createPairer, sectionOf, membersOf, whyNot } from './pairs.js?v=20270101e';
+import { shortNames } from '../scoring.js?v=20270101e';
 
 export const newId = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(8));
@@ -225,7 +225,7 @@ export function quickAdd(ctx, taken, add) {
 
 // ── Adding players: friends or a guest ───────────────────────────
 // done(players) gets the people picked, as { name, hcp, cid? }
-export function addPage(ctx, { taken, back, done, title = 'Add players', one = false, guest = false }) {
+export function addPage(ctx, { taken, back, done, title = 'Add players', meta = 'Add everyone who is playing', one = false, guest = false }) {
   const { app } = ctx, st = { tab: app.friends().length && !guest ? 'friends' : 'guest', q: '', name: '', index: '', picked: new Set() };
   const has = n => taken().some(t => t.trim().toLowerCase() === String(n).trim().toLowerCase());
   const friends = byPlays(app);
@@ -238,7 +238,7 @@ export function addPage(ctx, { taken, back, done, title = 'Add players', one = f
   const draw = () => {
     const guest = st.tab === 'guest';
     ctx.page({
-      key: 'add', title, meta: guest ? 'A guest needs no account' : 'Add everyone who is playing', back,
+      key: 'add', title, meta: guest ? 'A guest needs no account' : meta, back,
       body: `${seg('tab', [['friends', 'Friends'], ['guest', 'Guest']], st.tab)}<div class="su-panel" data-flip="tab:${st.tab}">
         ${guest ? `<label class="su-field"><span>Guest name</span><input id="tg-name" type="text" autocomplete="off" autocapitalize="words" maxlength="40" value="${esc(st.name)}"></label>
           <label class="su-field"><span>Handicap index</span><input id="tg-index" type="text" inputmode="decimal" autocomplete="off" value="${esc(st.index)}"></label>`

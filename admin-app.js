@@ -11,19 +11,19 @@
 // lives in a cookie that no script on the page can read. What each kind of session may do is decided there (ADMIN_ROUTES).
 // ================================================================
 
-import * as Tee from './js/tee-pill.js?v=20270101d';
-import { courseList } from './js/course-list.js?v=20270101d';
-import { agoText } from './js/live.js?v=20270101d';
-import { browserKind } from './js/install.js?v=20270101d';
-import { createUpdater } from './js/update.js?v=20270101d';
-import { shrinkPicture } from './js/club-picture.js?v=20270101d';
-import * as store from './admin-store.js?v=20270101d';
+import * as Tee from './js/tee-pill.js?v=20270101e';
+import { courseList } from './js/course-list.js?v=20270101e';
+import { agoText } from './js/live.js?v=20270101e';
+import { browserKind } from './js/install.js?v=20270101e';
+import { createUpdater } from './js/update.js?v=20270101e';
+import { shrinkPicture } from './js/club-picture.js?v=20270101e';
+import * as store from './admin-store.js?v=20270101e';
 import {
   needs, plural, isOpenRequest, hasCard, teeProblems, holeCount, totalYards, oldTee, cardChanges, cardProblems, mergeCourses,
   tournState, byState, board, scoreLine, readyRound, adminMayApprove, flagText, recheck, seenCourse,
-} from './admin-rules.js?v=20270101d';
+} from './admin-rules.js?v=20270101e';
 
-const ADMIN_BUILD = '20270101d';
+const ADMIN_BUILD = '20270101e';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = v => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
