@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="same-origin">
+<meta name="theme-color" content="#061a38">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Club Admin">
+<title>Club Admin · Leaderboard</title>
+<link rel="manifest" href="/club-manifest.json">
+<link rel="icon" href="/admin-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/admin-icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/club-admin.css?v=20270102a">
+</head>
+<body>
+
+<div id="gate">
+  <div id="gate-box">
+    <div data-logo="56"></div>
+    <h1>Club Admin</h1>
+    <p id="gate-intro">Loading…</p>
+    <form id="f-login" hidden>
+      <label>Email<input id="g-email" type="email" autocomplete="username" required></label>
+      <label>Password<input id="g-password" type="password" autocomplete="current-password" required></label>
+      <button class="main">Sign in</button>
+      <button type="button" class="link" data-gate="forgot">Forgot password, or first time here?</button>
+    </form>
+    <form id="f-code" hidden>
+      <label>6-digit code<input id="g-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+      <button class="main">Continue</button>
+      <button type="button" class="link" id="g-resend">Send another code</button>
+      <button type="button" class="link" data-gate="login">Start again</button>
+    </form>
+    <form id="f-forgot" hidden>
+      <label>Email<input id="g-forgot" type="email" autocomplete="username" required></label>
+      <button class="main">Email me a link</button>
+      <button type="button" class="link" data-gate="login">Back</button>
+    </form>
+    <form id="f-password" hidden>
+      <label>New password, 12 characters or more<input id="g-new" type="password" autocomplete="new-password" minlength="12" maxlength="200" required></label>
+      <label>The same again<input id="g-new2" type="password" autocomplete="new-password" maxlength="200" required></label>
+      <button class="main">Save password</button>
+    </form>
+    <div id="gate-clubs" hidden></div>
+    <p id="gate-note" role="status"></p>
+    <p id="gate-error" role="alert"></p>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <div id="support" role="status" hidden></div>
+  <header id="bar">
+    <button type="button" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <b id="bar-title"></b>
+  </header>
+  <nav id="side" aria-label="Club Admin">
+    <div id="club-name"></div>
+    <div id="links"></div>
+    <div id="who"></div>
+  </nav>
+  <main id="main" tabindex="-1"></main>
+  <iframe id="comps" title="Competition" hidden></iframe>
+</div>
+<dialog id="ask"></dialog>
+<div id="toast" role="status"></div>
+<noscript>Club Admin needs JavaScript.</noscript>
+<script type="module" src="/club-admin.js?v=20270102a"></script>
+</body>
+</html>

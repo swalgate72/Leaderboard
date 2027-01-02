@@ -32,7 +32,7 @@
 
 // ── Version — bump this string on every deployment ───────────────────
 // Must match the build tag used in app.js, index.html and the ?v= tags.
-const CACHE_NAME = 'leaderboard-v20270101o';
+const CACHE_NAME = 'leaderboard-v20270102a';
 
 // ── App shell — URLs listed in ESSENTIAL_URLS and OPTIONAL_URLS below ─
 // All versioned ?v= query strings must exactly match index.html and
@@ -50,6 +50,7 @@ const CLOUDFLARE_ORIGIN = 'https://leaderboardsync.sw-77d.workers.dev';
 const PASSTHROUGH_PREFIXES = [
   '/api/',          // Vercel serverless functions (push, guest, invite)
   '/admin',         // the admin app, which has its own worker (admin-sw.js), and /admin-api
+  '/club',          // Club Admin, which has its own worker (club-sw.js), and /club-api
   '/live',          // live.html — depends on Cloudflare, useless offline
   '/view',          // view.html — a shared round, opened from a link
   '/onboard',       // onboard.html — Supabase-dependent, useless offline
@@ -70,49 +71,49 @@ const ESSENTIAL_URLS = [
   '/',
   '/index.html',
   '/privacy.html',
-  '/styles.css?v=20270101o',
+  '/styles.css?v=20270102a',
   '/jsQR.min.js?v=1.4.0',
-  '/js/app.js?v=20270101o',
-  '/js/board.js?v=20270101o',
-  '/js/round-link.js?v=20270101o',
-  '/js/formats.js?v=20270101o',
-  '/js/setup.js?v=20270101o',
-  '/js/setup-ui.js?v=20270101o',
-  '/js/pairs.js?v=20270101o',
-  '/js/standings.js?v=20270101o',
-  '/js/tourn-setup.js?v=20270101o',
-  '/js/tournament.js?v=20270101o',
-  '/js/tourn-history.js?v=20270101o',
-  '/js/live.js?v=20270101o',
-  '/js/cup.js?v=20270101o',
-  '/js/dual.js?v=20270101o',
-  '/js/ryder.js?v=20270101o',
-  '/js/ryder-setup.js?v=20270101o',
-  '/js/lineup.js?v=20270101o',
-  '/js/captain.js?v=20270101o',
-  '/js/club.js?v=20270101o',
-  '/js/club-copy.js?v=20270101o',
-  '/js/my-team.js?v=20270101o',
-  '/js/team-store.js?v=20270101o',
-  '/js/club-picture.js?v=20270101o',
-  '/js/club-file.js?v=20270101o',
-  '/js/league.js?v=20270101o',
-  '/js/league-pages.js?v=20270101o',
-  '/js/handicap-file.js?v=20270101o',
-  '/js/scan.js?v=20270101o',
-  '/js/update.js?v=20270101o',
-  '/js/install.js?v=20270101o',
-  '/js/cloud.js?v=20270101o',
-  '/js/course-sync.js?v=20270101o',
-  '/js/course-list.js?v=20270101o',
-  '/js/tee-pill.js?v=20270101o',
-  '/js/course-check.js?v=20270101o',
-  '/js/cloud-backup.js?v=20270101o',
-  '/scoring.js?v=20270101o',
+  '/js/app.js?v=20270102a',
+  '/js/board.js?v=20270102a',
+  '/js/round-link.js?v=20270102a',
+  '/js/formats.js?v=20270102a',
+  '/js/setup.js?v=20270102a',
+  '/js/setup-ui.js?v=20270102a',
+  '/js/pairs.js?v=20270102a',
+  '/js/standings.js?v=20270102a',
+  '/js/tourn-setup.js?v=20270102a',
+  '/js/tournament.js?v=20270102a',
+  '/js/tourn-history.js?v=20270102a',
+  '/js/live.js?v=20270102a',
+  '/js/cup.js?v=20270102a',
+  '/js/dual.js?v=20270102a',
+  '/js/ryder.js?v=20270102a',
+  '/js/ryder-setup.js?v=20270102a',
+  '/js/lineup.js?v=20270102a',
+  '/js/captain.js?v=20270102a',
+  '/js/club.js?v=20270102a',
+  '/js/club-copy.js?v=20270102a',
+  '/js/my-team.js?v=20270102a',
+  '/js/team-store.js?v=20270102a',
+  '/js/club-picture.js?v=20270102a',
+  '/js/club-file.js?v=20270102a',
+  '/js/league.js?v=20270102a',
+  '/js/league-pages.js?v=20270102a',
+  '/js/handicap-file.js?v=20270102a',
+  '/js/scan.js?v=20270102a',
+  '/js/update.js?v=20270102a',
+  '/js/install.js?v=20270102a',
+  '/js/cloud.js?v=20270102a',
+  '/js/course-sync.js?v=20270102a',
+  '/js/course-list.js?v=20270102a',
+  '/js/tee-pill.js?v=20270102a',
+  '/js/course-check.js?v=20270102a',
+  '/js/cloud-backup.js?v=20270102a',
+  '/scoring.js?v=20270102a',
   '/game.js?v=20260704l',
-  '/db.js?v=20270101o',
-  '/provider.js?v=20270101o',
-  '/local.js?v=20270101o',
+  '/db.js?v=20270102a',
+  '/provider.js?v=20270102a',
+  '/local.js?v=20270102a',
 ];
 
 // Optional assets — cached if available, but a fetch failure does not

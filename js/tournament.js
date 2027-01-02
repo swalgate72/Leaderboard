@@ -9,30 +9,30 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270101o';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270101o';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270101o';
-import { teeTag } from './tee-pill.js?v=20270101o';
-import { isTwoMatches, matchParts } from '../scoring.js?v=20270101o';
-import { boardHtml, signed } from './board.js?v=20270101o';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270102a';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270102a';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270102a';
+import { teeTag } from './tee-pill.js?v=20270102a';
+import { isTwoMatches, matchParts } from '../scoring.js?v=20270102a';
+import { boardHtml, signed } from './board.js?v=20270102a';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20270101o';
-import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, TEAMS, teeGroup, teeGroupNo } from './cup.js?v=20270101o';
-import { createCup } from './ryder.js?v=20270101o';
-import { isSquad } from './captain.js?v=20270101o';
-import { RYDER_RULES } from './ryder-setup.js?v=20270101o';
-import { teamPage, teamsPage } from './my-team.js?v=20270101o';
-import { teamsOf, nameOf } from './team-store.js?v=20270101o';
-import { dress, picture, courseLogoUrl } from './club.js?v=20270101o';
-import { clubNameOf, clubsFrom } from './course-sync.js?v=20270101o';
-import { createLeagues } from './league-pages.js?v=20270101o';
-import { createCopy } from './club-copy.js?v=20270101o';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270101o';
-import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270101o';
-import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270101o';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270101o';
+} from './standings.js?v=20270102a';
+import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, TEAMS, teeGroup, teeGroupNo } from './cup.js?v=20270102a';
+import { createCup } from './ryder.js?v=20270102a';
+import { isSquad } from './captain.js?v=20270102a';
+import { RYDER_RULES } from './ryder-setup.js?v=20270102a';
+import { teamPage, teamsPage } from './my-team.js?v=20270102a';
+import { teamsOf, nameOf } from './team-store.js?v=20270102a';
+import { dress, picture, courseLogoUrl } from './club.js?v=20270102a';
+import { clubNameOf, clubsFrom } from './course-sync.js?v=20270102a';
+import { createLeagues } from './league-pages.js?v=20270102a';
+import { createCopy } from './club-copy.js?v=20270102a';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270102a';
+import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270102a';
+import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270102a';
+import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270102a';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
@@ -348,6 +348,7 @@ export function createTournaments(app) {
   // ================================================================
   const tabs = () => `<div class="th-tabs">${seg('tab', [['now', 'Current'], ['past', 'History']], tab)}</div>`, tabSegs = { tab: v => hub(v) };
   async function hub(to = tab) {
+    if (app.hub) { view = null; backTo = leagueBack = null; dress(null); app.hub(to); return; }   // Club Admin has its own list (club-comps.js)
     tab = to; view = null; backTo = leagueBack = null; dress(null);
     const rows = await loadAll(), own = await teamsOf(app), older = rows.filter(r => r.v !== 2), draft = readDraft();
     if (tab !== to) return;   // the other tab was tapped meanwhile
@@ -941,6 +942,7 @@ export function createTournaments(app) {
   // STARTING A GROUP
   // ================================================================
   function startPage(rec, gid) {
+    if (app.scoreElsewhere) { app.scoreElsewhere(rec, gid); return; }   // Club Admin: scoring is done in the app
     const two = dualOn(rec), { t, players } = rec.live, r = currentRound(t), cupT = isCup(t), s = cupT ? cupSettings(t, r) : t.settings, game = gameById(s.game), solo = !cupT && !isPairsGame(game) && !isTeamGame(game), word = cupT ? 'Match' : 'Group';
     const group = r.groups.find(g => g.id === gid), mate = mateFor(rec, r, gid), pair = mate ? teeGroup(r, gid) : [group], unit = mate ? 'group' : word.toLowerCase(), byId = new Map(players.map(p => [p.id, p])), { offset, count } = holesOf(r);
     // With two scorers, whoever starts first settles the players and the starting hole for both
@@ -2092,7 +2094,7 @@ export function createTournaments(app) {
   }
 
   return {
-    place, back, hub: () => hub('now'), open, join, arrive, exists, peek, screenChanged: () => { dressScreen(); cup.paintButton(); lookSoon(); }, start, unsent, flush, saved, send, tell, atHome, dropped, forRound, club, finishing, finished, get,
+    place, back, hub: () => hub('now'), choose: () => choose(), open, join, arrive, exists, peek, screenChanged: () => { dressScreen(); cup.paintButton(); lookSoon(); }, start, unsent, flush, saved, send, tell, atHome, dropped, forRound, club, finishing, finished, get,
     // A singles group shows the hole that needs the most attention in either match, and is only out of it when both are
     marks: gs => (isTwoMatches(gs) ? worst(matchParts(gs).map(p => dual.marks(p))) : dual.marks(gs)), locked: (gs, j) => { if (!isTwoMatches(gs)) return dual.locked(gs, j); const x = matchParts(gs).map(p => dual.locked(p, j)); return x.every(Boolean) ? x[0] : ''; }, touched: (gs, j) => (isTwoMatches(gs) ? matchParts(gs) : [gs]).forEach(p => dual.touched(p, j)), stopped: shutMatches,
     out: gs => { if (!isTwoMatches(gs)) return dual.out(gs); const x = matchParts(gs).map(p => dual.out(p)); return x.every(Boolean) ? x[0] : ''; },

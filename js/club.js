@@ -6,15 +6,15 @@
 // given what it needs as T by js/ryder.js. The server decides who may do what: see Club Match in cloudflare-worker.js.
 // ================================================================
 
-import { esc, plural, list, gate } from './setup-ui.js?v=20270101o';
-import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270101o';
-import { currentRound, roundClosed } from './standings.js?v=20270101o';
-import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270101o';
-import { resultFiles, giveFile, base64 } from './club-file.js?v=20270101o';
-import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270101o';
-import { shrinkPicture, asData } from './club-picture.js?v=20270101o';
-import { clubCourse } from './course-sync.js?v=20270101o';
-import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270101o';
+import { esc, plural, list, gate } from './setup-ui.js?v=20270102a';
+import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270102a';
+import { currentRound, roundClosed } from './standings.js?v=20270102a';
+import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270102a';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270102a';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270102a';
+import { shrinkPicture, asData } from './club-picture.js?v=20270102a';
+import { clubCourse } from './course-sync.js?v=20270102a';
+import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270102a';
 
 const $ = id => document.getElementById(id);
 const tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -158,14 +158,14 @@ export function listPage(ctx, { key = 'list', team, squad, others = [], note = '
   }
   const begin = () => ctx.page({
     key: `${key}-start`, title: 'Handicap list', meta: team, back,
-    body: `<p class="su-lead">Export your players from Intelligent Golf or your handicap system as a CSV file, then choose it here. Nothing changes until you have checked it.</p>
+    body: `${app.membersList ? '<button type="button" class="tn-dark" data-a="members">Pick from our members</button><div class="su-vs">or</div>' : ''}<p class="su-lead">Export your players from Intelligent Golf or your handicap system as a CSV file, then choose it here. Nothing changes until you have checked it.</p>
       ${st.err ? `<div class="su-note is-red" role="alert"><b>That list can’t be used</b><span>${esc(st.err)}</span></div>` : ''}
       <label class="su-field"><span>CSV file</span><input id="cb-file" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain,text/tab-separated-values"></label>
       <div class="su-vs">or</div>
       <label class="su-field"><span>Paste the rows from your spreadsheet</span><textarea id="cb-text" rows="6" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Name, CDH number, Handicap index">${esc(st.text && st.from === 'paste' ? st.text : '')}</textarea></label>
       <p class="su-lead">It needs a name and a handicap index. CDH numbers help to match the right person.</p>`,
     foot: footer('Check the list', { why: st.from === 'paste' && st.text.trim() ? '' : 'Choose a file, or paste your rows' }),
-    on: { next: () => { use($('cb-text').value, 'paste'); draw(); } },
+    on: { next: () => { use($('cb-text').value, 'paste'); draw(); }, members: () => { use(app.membersList(), 'members'); draw(); } },   // in Club Admin the club's list is already there
     wire: el => {
       el.querySelector('#cb-text').addEventListener('input', e => { st.text = e.target.value; st.from = 'paste'; gate(el, e.target.value.trim() ? '' : 'Choose a file, or paste your rows'); });
       el.querySelector('#cb-file').addEventListener('change', async e => {

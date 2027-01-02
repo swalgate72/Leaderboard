@@ -2,10 +2,10 @@
  * club-copy.js: a new Club Match setup made from one there is already, the same again or as the return fixture.
  * No scores, pairings or dates come with it. createCopy() is called once by js/tournament.js.
  */
-import { TEAMS, isClub } from './cup.js?v=20270101o';
-import { asData } from './club-picture.js?v=20270101o';
-import { clubCourse } from './course-sync.js?v=20270101o';
-import { newId, snapCourse } from './tourn-setup.js?v=20270101o';
+import { TEAMS, isClub } from './cup.js?v=20270102a';
+import { asData } from './club-picture.js?v=20270102a';
+import { clubCourse } from './course-sync.js?v=20270102a';
+import { newId, snapCourse } from './tourn-setup.js?v=20270102a';
 
 const other = k => (k === 'blue' ? 'red' : 'blue'), low = s => String(s ?? '').trim().toLowerCase();
 const versus = teams => TEAMS.map(k => teams[k].name.trim()).filter(Boolean).join(' v ').slice(0, 60);

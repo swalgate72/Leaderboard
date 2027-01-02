@@ -4,9 +4,9 @@
 // Tested in tests/admin-rules.test.mjs. The pages are in admin-app.js.
 // ================================================================
 
-import { colourProblem } from './js/tee-pill.js?v=20270101o';
-import { currentRound, roundClosed, groupStates, standings, gameName, isLow } from './js/standings.js?v=20270101o';
-import { TEAMS, isCup, cupGame, cupScore, cupPoints, cupWinner, matchState, matchCount, half, sideIds, teamIds, picksIn } from './js/cup.js?v=20270101o';
+import { colourProblem } from './js/tee-pill.js?v=20270102a';
+import { currentRound, roundClosed, groupStates, standings, gameName, isLow } from './js/standings.js?v=20270102a';
+import { TEAMS, isCup, cupGame, cupScore, cupPoints, cupWinner, matchState, matchCount, half, sideIds, teamIds, picksIn } from './js/cup.js?v=20270102a';
 
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const REQ_OPEN = ['new', 'researching', 'provisional', 'awaiting-validation'];
@@ -196,6 +196,7 @@ export function needs(data, admin = true) {
   const out = [], add = (kind, id, x) => out.push({ kind, id, ...x });
   const flags = admin ? (data.flags ?? []).filter(f => f.at > (data.flagsRead ?? '')) : [];
   if (flags.length) add('flags', 'flags', { flags });
+  const byClubs = admin ? (data.clubs?.changes ?? []).filter(x => x.id > (data.clubsRead ?? 0)) : [];
   const open = (data.requests ?? []).filter(isOpenRequest), old = (a, b) => (a.createdAt < b.createdAt ? -1 : 1);
   open.filter(r => hasCard(r) && r.course.reports.length).sort(old).forEach(r => add('reported', r.id, { r }));
   if (admin) open.filter(r => hasCard(r) && !r.course.reports.length).sort((a, b) => !!b.course.checkedAt - !!a.course.checkedAt || old(a, b)).forEach(r => add('approve', r.id, { r }));
@@ -204,6 +205,7 @@ export function needs(data, admin = true) {
     (data.pending ?? []).forEach(c => add('pending', c.id, { c }));
     (data.tourns ?? []).forEach(({ row, live }) => { const r = readyRound(live); if (r) add('round', row.code, { row, live, r }); });
   }
+  if (byClubs.length) add('clubs', 'clubs', { changes: byClubs });
   const tees = (data.approved ?? []).filter(c => teeProblems(c).length);
   if (tees.length) add('tees', 'tees', { courses: tees });
   return out;
