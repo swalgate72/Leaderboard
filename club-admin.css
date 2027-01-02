@@ -169,7 +169,7 @@ dialog .bad { color: var(--red); font-weight: 600; } dialog .bad:empty { display
   .menu-open #side { transform: none; visibility: visible; box-shadow: 0 0 0 100vmax rgba(6,26,56,.5); }
   #main { margin-left: 0; padding: calc(70px + var(--top)) 14px 40px; }
   #comps { top: calc(54px + var(--top)); left: 0; width: 100%; height: calc(100% - 54px - var(--top)); }
-  #support i { display: none; } #support { justify-content: space-between; font-size: 13px; line-height: 1.2; }
+  #support i { display: none; } #support { justify-content: space-between; font-size: 12.5px; line-height: 1.25; }
   h1 { font-size: 23px; } .box { padding: 16px; } .split { grid-template-columns: minmax(0, 1fr); }
   input:not([type=checkbox], [type=radio], [type=file], [type=color]), select { font-size: 16px; }
   .time > div { grid-template-columns: minmax(0, 1fr); } .wide-only { display: none; }

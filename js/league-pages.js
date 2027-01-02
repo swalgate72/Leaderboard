@@ -8,14 +8,14 @@
 // played fixture as digest() left it, with the mark the server gave it, so only matches that have changed are fetched.
 // ================================================================
 
-import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270102a';
-import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270102a';
-import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270102a';
-import { picture, courseLogoUrl, clubButton } from './club.js?v=20270102a';
-import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270102a';
-import { clubCourse } from './course-sync.js?v=20270102a';
-import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270102a';
-import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, hasTable, firstBy, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270102a';
+import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270102b';
+import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270102b';
+import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270102b';
+import { picture, courseLogoUrl, clubButton } from './club.js?v=20270102b';
+import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270102b';
+import { clubCourse } from './course-sync.js?v=20270102b';
+import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270102b';
+import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, hasTable, firstBy, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270102b';
 
 const FORGOT = 'lb-league-forgot', DRAFT = 'lb-league-draft', MADE = 2;   // MADE goes up when digest() changes, so phones work the matches out again
 const $ = id => document.getElementById(id);
@@ -275,7 +275,7 @@ export function createLeagues(T) {
     const old = () => new Error('Leagues are not ready on the server yet. Your setup is saved, so try again later.');
     let ready; try { ready = await api('/cup'); } catch (e) { throw e.code === 'offline' ? e : old(); }
     if (!ready.league) throw old();
-    const secret = T.randomKey(), { code } = await api('/league', 'POST', { ...body, organiserHash: await T.sha256(secret) });
+    const secret = T.randomKey(), { code } = await api('/league', 'POST', { ...body, organiserHash: await T.sha256(secret) }, null, { account: true });
     sent();
     const rec = { code, v: 2, secret, got: {}, marks: {}, name: body.name, seenAt: Date.now(), league: { ...body, code, rev: 1, status: 'open', createdAt: Date.now() } };
     await keep(rec); app.changed();
@@ -324,6 +324,7 @@ export function createLeagues(T) {
   }
   // ── For the Club Match setup ───────────────────────────────────
   const choices = () => mine().filter(r => isOrg(r) && !isHidden(r) && r.league.status !== 'finished').map(r => choice(r.code));
+  const secretOf = code => all.get(code)?.secret ?? '';
   const choice = code => { const r = all.get(code); return r ? { code, name: r.name, clubs: r.league.clubs, games: r.league.games, min: r.league.min, sponsor: r.league.sponsor } : null; };
   // A club's crest, or the sponsor's logo, as a data URL. undefined when there is none or it can't be fetched
   const crestData = async (code, id) => { const r = all.get(code), ver = id === 'sponsor' ? r?.league.sponsor.art : clubOf(r?.league ?? { clubs: [] }, id)?.crest; return ver ? asData(artUrl(code, id, ver)).catch(() => undefined) : undefined; };
@@ -629,7 +630,7 @@ export function createLeagues(T) {
   const listOn = again => ({ league: v => { listBack = null; open(v); }, leagueDraft: () => start(), leagueBin: () => sheet({ title: 'Delete this setup?', text: 'It was never published, so nobody else has seen it.', buttons: [{ label: 'Delete', danger: true, run: () => { clear(); again(); } }, { label: 'Cancel', quiet: true }] }) });
 
   return {
-    loaded, listed, past, lookAll, listOn, listPage, choices, choice, crestData, open: code => { listBack = null; return open(code); }, arrived, start, drafting, made, tablePart, spot, has: code => all.has(code), fixture: ({ code, fixture }) => { const rec = all.get(code); if (rec && !fixture) home(rec); else if (rec) fixturePage(rec, fixture, () => home(rec)); else T.hub(); },
+    loaded, listed, past, lookAll, listOn, listPage, choices, choice, secretOf, crestData, open: code => { listBack = null; return open(code); }, arrived, start, drafting, made, tablePart, spot, has: code => all.has(code), fixture: ({ code, fixture }) => { const rec = all.get(code); if (rec && !fixture) home(rec); else if (rec) fixturePage(rec, fixture, () => home(rec)); else T.hub(); },
     // For an update that interrupts: a league's own pages open again at the league, and a setup carries on
     place: key => (/^lgnew/.test(key) ? { at: 'leagueDraft' } : /^lg[a-z0-9]{0,2}-[A-Z0-9]{6}$/.test(key) ? { at: 'league', code: key.slice(-6) } : null),
   };

@@ -11,19 +11,20 @@
 // lives in a cookie that no script on the page can read. What each kind of session may do is decided there (ADMIN_ROUTES).
 // ================================================================
 
-import * as Tee from './js/tee-pill.js?v=20270102a';
-import { courseList } from './js/course-list.js?v=20270102a';
-import { agoText } from './js/live.js?v=20270102a';
-import { browserKind } from './js/install.js?v=20270102a';
-import { createUpdater } from './js/update.js?v=20270102a';
-import { shrinkPicture } from './js/club-picture.js?v=20270102a';
-import * as store from './admin-store.js?v=20270102a';
+import * as Tee from './js/tee-pill.js?v=20270102b';
+import { courseList } from './js/course-list.js?v=20270102b';
+import { agoText } from './js/live.js?v=20270102b';
+import { browserKind } from './js/install.js?v=20270102b';
+import { createUpdater } from './js/update.js?v=20270102b';
+import { shrinkPicture } from './js/club-picture.js?v=20270102b';
+import * as store from './admin-store.js?v=20270102b';
 import {
   needs, plural, isOpenRequest, hasCard, teeProblems, holeCount, totalYards, oldTee, cardChanges, cardProblems, mergeCourses,
   tournState, byState, board, scoreLine, readyRound, adminMayApprove, flagText, recheck, seenCourse,
-} from './admin-rules.js?v=20270102a';
+} from './admin-rules.js?v=20270102b';
+import { createPlayers } from './admin-players.js?v=20270102b';
 
-const ADMIN_BUILD = '20270102a';
+const ADMIN_BUILD = '20270102b';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = v => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -222,9 +223,9 @@ function toast(text) { $('toast').textContent = text; $('toast').classList.add('
 const noSignal = what => tell('Not done', `The server didn’t answer. ${what} can’t be undone, so it isn’t saved up for later. When you have signal, check whether it went through before trying again.`);
 
 // ── Pages ────────────────────────────────────────────────────────
-const TABS = ['needs', 'tourns', 'courses'], TAB_KEY = 'lb-admin-tab';
+const TABS = ['needs', 'tourns', 'players', 'courses'], TAB_KEY = 'lb-admin-tab';
 let tab = 'needs', page = 'needs', editing = null, detail = null, tournCode = null;
-const TITLES = { needs: 'ADMIN', tourns: 'ADMIN', courses: 'ADMIN', submit: 'Add a course', settings: 'Settings' };
+const TITLES = { needs: 'ADMIN', tourns: 'ADMIN', players: 'ADMIN', courses: 'ADMIN', submit: 'Add a course', settings: 'Settings' };
 function show(name) {
   const same = page === name;
   page = name;
@@ -236,6 +237,7 @@ function show(name) {
   $('head-settings').hidden = name === 'settings';
   if (!same) window.scrollTo(0, 0);
   render(); updater?.screenChanged();
+  if (name === 'players') players.open();
 }
 /** A page on top of a tab. The phone's own Back goes back from it. */
 function openPage(name) { if (TABS.includes(page)) history.pushState({ page: name }, ''); show(name); }
@@ -478,6 +480,7 @@ function openCourse(id) {
   const old = approved ? null : data.approved.find(c => c.id === card.editOf) ?? data.approved.find(c => c.name?.toLowerCase() === card.name?.toLowerCase()) ?? null;
   detail = { card, old, state: approved ? 'approved' : 'pending', request: null };
   editing = null; openPage('course'); renderCourse();
+  if (approved) loadClub(id);
 }
 async function openRequest(id) {
   let r;
@@ -534,10 +537,43 @@ async function pickLogo(e) {
     fresh.set(logo, data); if (editing) redrawEdit(() => { editing.logo = logo; }); toast('Save the course to keep it');
   } catch (x) { e.target.value = ''; if (SESSION) tell('The logo was not added', x.noAnswer ? 'Adding a logo needs signal. Try again when there is some.' : x.code === 'not_found' || x.status === 404 ? 'The server needs its new version first. Paste the latest Worker in Cloudflare, then try again.' : x.message); }
 }
-/** What the club that looks after this course has, for an admin. */
-function clubLine(id) {
-  const c = isAdmin() && data.clubs?.clubs.find(x => x.courseId === id);
-  return c ? `<p class="small">${esc(c.name)} has ${c.staff === 1 ? '1 person' : c.staff ? `${c.staff} people` : 'nobody'} who can sign in, and ${plural(c.members, 'member')}.</p>` : '';
+// The golf club on a course: its Club Admin, or setting one up. What it has is asked for when the course is opened.
+const clubs = new Map();   // course id → the last answer
+const hasClub = id => (clubs.has(id) ? clubs.get(id).staff?.length > 0 : data.clubs?.clubs.find(x => x.courseId === id)?.staff > 0);
+async function loadClub(id) {
+  if (!isAdmin() || !data.clubs) return;
+  try { clubs.set(id, await api('/clubs/course/' + id)); } catch { return; }   // no signal, or an older server: the button still works
+  if (page === 'course' && !editing && detail?.card.id === id) put('club-card', clubCard(id));
+}
+const ACCESS_NAMES = { tournament: 'Tournaments', ryder: 'Ryder Cups', club: 'Club Matches', league: 'Leagues' };
+function clubCard(id) {
+  const c = clubs.get(id);
+  if (!hasClub(id)) return `<h2>Golf club</h2><p class="meta">This club has not signed up yet. Invite its first admin by email. They choose a password, and sign in with a code we email them each time.</p><div class="acts">${btn('club-setup', 'Set up Club Admin', id, 'btn-main')}${btn('club-open', 'Open it without inviting anyone', id, 'btn-quiet')}</div>`;
+  const line = (name, text) => `<div class="fact"><dt>${name}</dt><dd>${text}</dd></div>`, waiting = c?.staff?.filter(s => !s.ready) ?? [], unread = c?.changes?.filter(x => x.id > (Number(local.get(CLUBS_READ)) || 0)) ?? [];
+  return `<h2>Golf club</h2><div class="acts" style="margin-top:10px">${btn('club-open', 'Club Admin', id, 'btn-main')}</div>${!c?.club ? '' : `<dl class="facts">
+    ${line('Admins', c.staff.map(s => `<b>${esc(s.name)}</b>${s.title ? `, ${esc(s.title)}` : ''}<br><small>${esc(s.email)}. ${s.ready ? (s.lastIn ? `Last signed in ${fmtDate(s.lastIn)}` : 'Has not signed in yet') : `Invited${s.invitedAt ? ` ${fmtDate(s.invitedAt)}` : ''}, has not chosen a password yet`}</small>`).join('<br>'))}
+    ${line('Access', c.access.length ? c.access.map(a => `${ACCESS_NAMES[a.kind] ?? esc(a.kind)}${a.endsAt ? ` until ${fmtDate(a.endsAt)}` : ''}`).join(', ') : 'No club access for members. Each player’s own ticks are in Players')}
+    ${line('Members list', c.imported ? `Last uploaded ${fmtWhen(c.imported.at)} by ${esc(c.imported.who)}. ${plural(c.members, 'active member')}` : `No CSV uploaded yet${c.members ? `. ${plural(c.members, 'active member')}` : ''}`)}
+    ${line('Competitions', c.comps ? plural(c.comps, 'competition') : 'None yet')}
+    ${line('Waiting', [waiting.length && `${plural(waiting.length, 'invitation')} not taken up`, unread.length && `${plural(unread.length, 'course change')} you haven’t marked as read. ${btn('club-open', 'See or undo', `${unread[0].courseId}/history`, 'btn-quiet')}`].filter(Boolean).join('<br>') || 'Nothing')}</dl>`}`;
+}
+/** Invites the first person. The server makes the club, and sends the email. */
+async function setUpClub(id) {
+  const c = course(id), box = (k, name, type, more = '') => `<label class="field" style="margin-top:12px">${name}<input id="club-${k}" type="${type}" autocomplete="off" ${more}></label>`;
+  const who = await ask({ title: `Set up Club Admin for ${c.name}`, text: 'The person you invite can do everything in their club, and can add others.', html: `${box('name', 'Name', 'text', 'maxlength="40" autocapitalize="words"')}${box('title', 'Title, such as Club Manager', 'text', 'maxlength="60"')}${box('email', 'Email', 'email', 'maxlength="200" autocapitalize="off"')}<p class="warn" id="club-err" role="alert"></p>`, buttons: [{ label: 'Send the invitation', main: true }],
+    wire: (el, close) => el.addEventListener('click', e => {
+      const b = e.target.closest('[data-i="0"]'); if (!b) return;
+      e.stopImmediatePropagation();
+      const v = Object.fromEntries(['name', 'title', 'email'].map(k => [k, el.querySelector(`#club-${k}`).value.trim()])), bad = !v.name ? 'Enter their name.' : !/^\S+@\S+\.\S+$/.test(v.email) ? 'Enter their email address.' : '';
+      if (bad) el.querySelector('#club-err').textContent = bad; else close(v);
+    }, true) });
+  if (!who) return;
+  try {
+    const { invited } = await api('/clubs/invite', 'POST', { courseId: id, ...who });
+    if (invited === false) tell('The email was not sent', `${who.name} is added, but the invitation could not be emailed. Open Club Admin, then Captains & admins, to send it again.`);
+    else toast(invited ? `Invitation sent to ${who.name}` : `${who.name} can sign in already, with the password they have`);
+  } catch (e) { if (e.noAnswer) { noSignal('Sending an invitation'); return; } throw e; }
+  await Promise.all([loadClub(id), load('flags')]);
 }
 // Opens the club's own pages as support. The server writes it in both lists: this one's and the club's
 async function openClub(id) {
@@ -557,10 +593,12 @@ function renderCourse() {
       ${r ? `<p>${checkText(r.course)}.</p>${r.course.sourceNotes ? `<p class="small">Sources: ${esc(r.course.sourceNotes)}</p>` : ''}${r.course.reports.map(x => reportHtml(r, x)).join('')}` : ''}
       ${state === 'approved' ? '' : `<p>${state === 'request' ? 'Only the people who asked for it can see it.' : 'Nobody can see it until it is approved.'}${isAssistant() ? ' You can correct it. Only an admin can approve it.' : ''}</p>`}
       ${held && !held.stuck ? `<p class="warn">Waiting for signal: ${esc(held.label)}</p>` : ''}
-      <div class="acts">${state !== 'approved' && isAdmin() && !held ? btn('approve-open', 'Approve', '', 'btn-main') : ''}${held && !/^save/.test(held.kind) ? '' : btn('edit', state === 'approved' ? 'Edit this course' : 'Correct it')}${state === 'approved' && isAdmin() && data.clubs ? btn('club-open', 'Open Club Admin', card.id) : ''}</div>${clubLine(card.id)}</div>
+      <div class="acts">${state !== 'approved' && isAdmin() && !held ? btn('approve-open', 'Approve', '', 'btn-main') : ''}${held && !/^save/.test(held.kind) ? '' : btn('edit', state === 'approved' ? 'Edit this course' : 'Correct it')}</div></div>
+    ${state === 'approved' && isAdmin() && data.clubs ? '<div class="card" id="club-card"></div>' : ''}
     ${old ? `<div class="label"><span>${state === 'request' ? `Changed since version ${esc(detail.from)}` : 'Different from the approved course'}</span><span>${changes.length || ''}</span></div><div class="card is-amber"><ul class="changes">${changes.slice(0, 40).map(x => `<li>${esc(x)}</li>`).join('') || '<li>Nothing</li>'}${changes.length > 40 ? `<li>And ${changes.length - 40} more, shown in amber below</li>` : ''}</ul></div>` : ''}`}
     ${position}${editing ? logoEdit(card) : ''}<div id="tees">${(card.tees ?? []).map((t, i) => teeHtml(t, i, card)).join('')}</div>
     ${editing ? `${btn('add-tee', 'Add a tee', '', 'btn-quiet wide')}<div class="save-bar">${btn('cancel-edit', 'Cancel')}${btn('save', 'Save changes', '', 'btn-main')}</div>` : isAdmin() && !r ? `<div class="acts">${btn('delete-course', state === 'pending' ? 'Discard this submission' : 'Delete course', '', 'btn-danger')}</div>` : ''}`;
+  if ($('club-card')) put('club-card', clubCard(card.id));
   $('logo-file')?.addEventListener('change', pickLogo);
   const lat = $('pos-lat');
   lat?.addEventListener('input', () => { const m = lat.value.match(/^\s*\(?(-?[\d.]+)\s*,\s*(-?[\d.]+)\)?\s*$/); if (m) { lat.value = m[1]; $('pos-lng').value = m[2]; } });
@@ -652,6 +690,7 @@ async function submitJson() {
 }
 
 // ── Every button on the pages ────────────────────────────────────
+const players = createPlayers({ api, ask, tell, toast, esc, btn, plural, fmtDate, put });
 const DO = {
   review: id => openRequest(id), 'approve-request': id => approveRequest(request(id)), 
   'ready-email': async id => {
@@ -680,6 +719,7 @@ const DO = {
   colour: (k, b) => redrawEdit(() => { const t = editing.tees[b.dataset.t], two = splitColour(t)[1]; t.color = [k, k && two !== k ? two : ''].filter(Boolean).join('/'); }),
   'add-tee': () => redrawEdit(open => { const none = () => Array(holeCount(editing)).fill(null); open.clear(); open.add(editing.tees.length); editing.tees.push({ name: 'New Tee', color: '', par: none(), si: none(), yards: none(), courseRating: null, slopeRating: null }); }),
   'submit-page': () => openPage('submit'), 'submit-json': submitJson, 'clear-json': () => { $('course-json').value = ''; $('submit-msg').textContent = ''; },
+  ...players.DO, 'club-setup': setUpClub,
   install: () => installHelp(), 'install-later': () => { local.set(INSTALL_KEY, String(Date.now())); render(); }, badge: allowBadge, 'sign-out': logout,
 };
 document.addEventListener('click', async e => {
@@ -720,14 +760,14 @@ async function enter(session) {
   document.body.classList.toggle('is-assistant', isAssistant());
   const same = lastWho === session.role + session.name;
   if (!same) {   // someone else's lists must not show, but an edit survives signing in again
-    editing = null; detail = null; marks = null; loaded = false;
+    editing = null; detail = null; marks = null; loaded = false; players.forget(); clubs.clear();
     const kept = await store.read('data').catch(() => null);
     data = kept?.who === session.name && kept.role === session.role ? { ...empty(), ...kept } : empty();
     outbox = await store.read('outbox').catch(() => null) ?? [];
   }
   lastWho = session.role + session.name;
   $('auth-gate').style.display = 'none'; $('app').style.display = 'block'; $('app').classList.add('is-shown');
-  if (!same) { let t = tab; try { t = sessionStorage.getItem(TAB_KEY) ?? 'needs'; } catch { /* private window */ } if (/^#requests/.test(location.hash)) t = 'needs'; show(isAssistant() && t === 'tourns' || !TABS.includes(t) ? 'needs' : t); }
+  if (!same) { let t = tab; try { t = sessionStorage.getItem(TAB_KEY) ?? 'needs'; } catch { /* private window */ } if (/^#requests/.test(location.hash)) t = 'needs'; show(isAssistant() && ['tourns', 'players'].includes(t) || !TABS.includes(t) ? 'needs' : t); }
   render(); pulse();
 }
 /** Runs one of the sign-in forms, with its button off until the answer is back. */
