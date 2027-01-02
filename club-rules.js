@@ -3,8 +3,8 @@
 // What the Club Admin pages work out for themselves. Pure functions: no DOM, no storage, no network.
 // Tested in tests/club-rules.test.mjs. The pages are in club-admin.js, and the server checks everything again.
 // ================================================================
-import { gameById } from './js/formats.js?v=20270102b';
-import { CUP_GAMES } from './js/cup.js?v=20270102b';
+import { gameById } from './js/formats.js?v=20270102c';
+import { CUP_GAMES } from './js/cup.js?v=20270102c';
 
 export const PERMS = [
   ['comps', 'Set up competitions', 'Make and change Club Matches, leagues and tournaments, with pairings, captains and who sees the scores'],
@@ -15,6 +15,10 @@ export const PERMS = [
   ['brand', 'Club look', 'Change the club’s name, crest, colours and sponsor'],
   ['reports', 'Reports and data', 'See participation and formats played, and download the club’s data'],
 ];
+/** The same for a golf society, which has no course. */
+export const SOCIETY_PERMS = PERMS.filter(p => p[0] !== 'course').map(([p, t, d]) => (p === 'brand' ? [p, 'Society look', 'Change the society’s name, logo, colours and sponsor'] : p === 'members' ? [p, t, 'Upload the members list, change members, and see their email addresses and CDH numbers'] : [p, t, d.replace('the club’s', 'the society’s')]));
+/** What a society’s access covers, as in Course Admin. */
+export const STARTS = { tournament: 'Tournaments', ryder: 'Ryder Cups', club: 'Club Matches', league: 'Leagues' };
 export const fmtIndex = h => (h == null || h === '' ? '–' : Number(h) < 0 ? `+${Math.abs(h).toFixed(1)}` : Number(h).toFixed(1));
 export const plural = (n, word, many = `${word}s`) => `${Number(n).toLocaleString('en-GB')} ${n === 1 ? word : many}`;
 export const gameTitle = id => gameById(id)?.title ?? CUP_GAMES.find(g => g.id === id)?.title ?? ({ ryder: 'Ryder Cup', club: 'Club Match' })[id] ?? 'Other';

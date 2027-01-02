@@ -11,20 +11,21 @@
 // lives in a cookie that no script on the page can read. What each kind of session may do is decided there (ADMIN_ROUTES).
 // ================================================================
 
-import * as Tee from './js/tee-pill.js?v=20270102b';
-import { courseList } from './js/course-list.js?v=20270102b';
-import { agoText } from './js/live.js?v=20270102b';
-import { browserKind } from './js/install.js?v=20270102b';
-import { createUpdater } from './js/update.js?v=20270102b';
-import { shrinkPicture } from './js/club-picture.js?v=20270102b';
-import * as store from './admin-store.js?v=20270102b';
+import * as Tee from './js/tee-pill.js?v=20270102c';
+import { courseList } from './js/course-list.js?v=20270102c';
+import { agoText } from './js/live.js?v=20270102c';
+import { browserKind } from './js/install.js?v=20270102c';
+import { createUpdater } from './js/update.js?v=20270102c';
+import { shrinkPicture } from './js/club-picture.js?v=20270102c';
+import * as store from './admin-store.js?v=20270102c';
 import {
   needs, plural, isOpenRequest, hasCard, teeProblems, holeCount, totalYards, oldTee, cardChanges, cardProblems, mergeCourses,
   tournState, byState, board, scoreLine, readyRound, adminMayApprove, flagText, recheck, seenCourse,
-} from './admin-rules.js?v=20270102b';
-import { createPlayers } from './admin-players.js?v=20270102b';
+} from './admin-rules.js?v=20270102c';
+import { createPlayers } from './admin-players.js?v=20270102c';
+import { createSocieties } from './admin-societies.js?v=20270102c';
 
-const ADMIN_BUILD = '20270102b';
+const ADMIN_BUILD = '20270102c';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = v => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -223,9 +224,9 @@ function toast(text) { $('toast').textContent = text; $('toast').classList.add('
 const noSignal = what => tell('Not done', `The server didn’t answer. ${what} can’t be undone, so it isn’t saved up for later. When you have signal, check whether it went through before trying again.`);
 
 // ── Pages ────────────────────────────────────────────────────────
-const TABS = ['needs', 'tourns', 'players', 'courses'], TAB_KEY = 'lb-admin-tab';
+const TABS = ['needs', 'tourns', 'societies', 'players', 'courses'], TAB_KEY = 'lb-admin-tab';
 let tab = 'needs', page = 'needs', editing = null, detail = null, tournCode = null;
-const TITLES = { needs: 'ADMIN', tourns: 'ADMIN', players: 'ADMIN', courses: 'ADMIN', submit: 'Add a course', settings: 'Settings' };
+const TITLES = { needs: 'ADMIN', tourns: 'ADMIN', societies: 'ADMIN', players: 'ADMIN', courses: 'ADMIN', submit: 'Add a course', settings: 'Settings' };
 function show(name) {
   const same = page === name;
   page = name;
@@ -238,6 +239,7 @@ function show(name) {
   if (!same) window.scrollTo(0, 0);
   render(); updater?.screenChanged();
   if (name === 'players') players.open();
+  if (name === 'societies') societies.open();
 }
 /** A page on top of a tab. The phone's own Back goes back from it. */
 function openPage(name) { if (TABS.includes(page)) history.pushState({ page: name }, ''); show(name); }
@@ -691,6 +693,7 @@ async function submitJson() {
 
 // ── Every button on the pages ────────────────────────────────────
 const players = createPlayers({ api, ask, tell, toast, esc, btn, plural, fmtDate, put });
+const societies = createSocieties({ api, ask, tell, toast, esc, btn, pill, plural, fmtDate, put, noSignal });
 const DO = {
   review: id => openRequest(id), 'approve-request': id => approveRequest(request(id)), 
   'ready-email': async id => {
@@ -719,7 +722,7 @@ const DO = {
   colour: (k, b) => redrawEdit(() => { const t = editing.tees[b.dataset.t], two = splitColour(t)[1]; t.color = [k, k && two !== k ? two : ''].filter(Boolean).join('/'); }),
   'add-tee': () => redrawEdit(open => { const none = () => Array(holeCount(editing)).fill(null); open.clear(); open.add(editing.tees.length); editing.tees.push({ name: 'New Tee', color: '', par: none(), si: none(), yards: none(), courseRating: null, slopeRating: null }); }),
   'submit-page': () => openPage('submit'), 'submit-json': submitJson, 'clear-json': () => { $('course-json').value = ''; $('submit-msg').textContent = ''; },
-  ...players.DO, 'club-setup': setUpClub,
+  ...players.DO, ...societies.DO, 'club-setup': setUpClub,
   install: () => installHelp(), 'install-later': () => { local.set(INSTALL_KEY, String(Date.now())); render(); }, badge: allowBadge, 'sign-out': logout,
 };
 document.addEventListener('click', async e => {
@@ -760,14 +763,14 @@ async function enter(session) {
   document.body.classList.toggle('is-assistant', isAssistant());
   const same = lastWho === session.role + session.name;
   if (!same) {   // someone else's lists must not show, but an edit survives signing in again
-    editing = null; detail = null; marks = null; loaded = false; players.forget(); clubs.clear();
+    editing = null; detail = null; marks = null; loaded = false; players.forget(); societies.forget(); clubs.clear();
     const kept = await store.read('data').catch(() => null);
     data = kept?.who === session.name && kept.role === session.role ? { ...empty(), ...kept } : empty();
     outbox = await store.read('outbox').catch(() => null) ?? [];
   }
   lastWho = session.role + session.name;
   $('auth-gate').style.display = 'none'; $('app').style.display = 'block'; $('app').classList.add('is-shown');
-  if (!same) { let t = tab; try { t = sessionStorage.getItem(TAB_KEY) ?? 'needs'; } catch { /* private window */ } if (/^#requests/.test(location.hash)) t = 'needs'; show(isAssistant() && ['tourns', 'players'].includes(t) || !TABS.includes(t) ? 'needs' : t); }
+  if (!same) { let t = tab; try { t = sessionStorage.getItem(TAB_KEY) ?? 'needs'; } catch { /* private window */ } if (/^#requests/.test(location.hash)) t = 'needs'; show(isAssistant() && ['tourns', 'societies', 'players'].includes(t) || !TABS.includes(t) ? 'needs' : t); }
   render(); pulse();
 }
 /** Runs one of the sign-in forms, with its button off until the answer is back. */

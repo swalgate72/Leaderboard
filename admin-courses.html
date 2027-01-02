@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/admin.css?v=20270102b">
+<link rel="stylesheet" href="/admin.css?v=20270102c">
 </head>
 <body>
 
@@ -78,6 +78,8 @@
     <section data-page="needs"><div id="outbox"></div><div id="needs"></div></section>
 
     <section data-page="tourns" hidden><div id="tourns"></div></section>
+
+    <section data-page="societies" hidden><div id="societies-list"></div></section>
 
     <section data-page="players" hidden>
       <div id="players-rule"></div>
@@ -210,12 +212,13 @@
   <nav class="tabs" aria-label="Main">
     <button type="button" data-tab="needs"><i><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/></svg><em id="needs-badge" hidden></em></i>Needs you</button>
     <button type="button" data-tab="tourns" class="admin-only"><i><svg viewBox="0 0 24 24"><path d="M6 21V4M6 4l12 3.5L6 11"/></svg></i>Tournaments</button>
+    <button type="button" data-tab="societies" class="admin-only"><i><svg viewBox="0 0 24 24"><path d="M12 3l7.5 2.8v5.4c0 4.6-3 8-7.5 9.8-4.5-1.8-7.5-5.2-7.5-9.8V5.8z"/><path d="M10 16V8l5 2-5 2"/></svg></i>Societies</button>
     <button type="button" data-tab="players" class="admin-only"><i><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.6"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.6 3.6 0 0 1 0 6.4M18.5 14.3A6.5 6.5 0 0 1 21.5 20"/></svg></i>Players</button>
     <button type="button" data-tab="courses"><i><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></i>Courses</button>
   </nav>
 </div>
 <div id="toast" role="status"></div>
 
-<script type="module" src="/admin-app.js?v=20270102b"></script>
+<script type="module" src="/admin-app.js?v=20270102c"></script>
 </body>
 </html>

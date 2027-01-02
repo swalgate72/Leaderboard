@@ -3,8 +3,8 @@
 // The Players tab: who may start a tournament, Ryder Cup, Club Match or league. Each tick is saved as it is made.
 // The rule itself is on the server (WHO MAY START WHAT in cloudflare-worker.js). Names are never kept on this phone.
 // ================================================================
-const KINDS = [['tournament', 'Tournament Admin'], ['ryder', 'Ryder Cup Admin'], ['club', 'Club Match Admin', 'Captain'], ['league', 'League Admin']];
-const FROM = { club: 'their club', paid: 'a purchase' };
+export const KINDS = [['tournament', 'Tournament Admin', '', 'Tournaments'], ['ryder', 'Ryder Cup Admin', '', 'Ryder Cups'], ['club', 'Club Match Admin', 'Captain', 'Club Matches'], ['league', 'League Admin', '', 'Leagues']];
+const FROM = { paid: 'a purchase' };
 
 /** what it needs from admin-app.js: { api, ask, tell, toast, esc, btn, plural, fmtDate, put } */
 export function createPlayers({ api, ask, tell, toast, esc, btn, plural, fmtDate, put }) {
@@ -29,12 +29,12 @@ export function createPlayers({ api, ask, tell, toast, esc, btn, plural, fmtDate
     const other = p.access.filter(a => a.source !== 'manual');
     return `<div class="card player" data-player="${esc(p.id)}"><h2>${esc(p.name)}</h2><p class="meta">${esc([p.hcp == null ? 'No index' : `Index ${p.hcp < 0 ? `+${-p.hcp}` : p.hcp}`, p.seen ? `last used ${fmtDate(p.seen)}` : `joined ${fmtDate(p.since)}`].join(', '))}</p>
       <div class="ticks">${KINDS.map(([k, title, what]) => `<label><input type="checkbox" data-kind="${k}"${has(p, k) ? ' checked' : ''}><span><b>${title}</b>${what ? `<small>${what}</small>` : ''}</span></label>`).join('')}</div>
-      ${other.length ? `<p class="small">${other.map(a => `${KINDS.find(k => k[0] === a.kind)?.[1] ?? esc(a.kind)} also comes from ${FROM[a.source] ?? esc(a.source)}${a.endsAt ? `, until ${fmtDate(a.endsAt)}` : ''}.`).join(' ')}</p>` : ''}</div>`;
+      ${other.length ? `<p class="small">${other.map(a => `${KINDS.find(k => k[0] === a.kind)?.[1] ?? esc(a.kind)} also comes from ${a.from ? `their society, ${esc(a.from)}` : FROM[a.source] ?? esc(a.source)}${a.endsAt ? `, until ${fmtDate(a.endsAt)}` : ''}.`).join(' ')}</p>` : ''}</div>`;
   };
   function draw() {
     if (!got) { put('players-rule', ''); put('players-list', fault ? `<div class="card is-amber"><b>${esc(fault)}</b></div>` : '<p class="meta">Loading…</p>'); return; }
     put('players-rule', got.on
-      ? `<div class="card"><h2>Access is switched on</h2><p class="meta">Only players with a tick can start a competition. Everyone else only sees “Join a tournament”.</p><div class="acts">${btn('players-rule', 'Switch off')}</div></div>`
+      ? `<div class="card"><h2>Access is switched on</h2><p class="meta">Only players with a tick, and members of societies that have one, can start a competition. Everyone else only sees “Join a tournament”.</p><div class="acts">${btn('players-rule', 'Switch off')}</div></div>`
       : `<div class="card is-amber"><h2>Access is not switched on yet</h2><p>Anyone can still start any competition. Tick yourself and your organisers first, then switch it on.</p><div class="acts">${btn('players-rule', 'Switch on', '', 'btn-main')}</div></div>`);
     put('players-count', `<span>${q ? 'Found' : ticked ? 'With access' : 'Players'}</span><span>${q ? '' : `${got.ticked} of ${got.players} ${got.ticked === 1 ? 'has' : 'have'} access`}</span>`);
     put('players-list', `${fault ? `<div class="card is-amber"><b>${esc(fault)}</b></div>` : ''}<div class="cards">${got.list.map(card).join('')}</div>${got.list.length ? '' : `<div class="empty"><b>${q ? 'Nobody found' : 'Nobody yet'}</b><p>${q ? 'Players show here once they have made their profile in the app.' : ticked ? 'Nobody has a tick.' : ''}</p></div>`}${got.more ? btn('players-more', 'Show more', '', 'btn-quiet wide') : ''}`);

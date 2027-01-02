@@ -88,7 +88,7 @@
 //   /admin-api/account/*  — settings: password, sessions, assistant tokens, audit list
 //   /admin-api/courses, /course-requests, /tournaments, /live, /flags, /clubs, /kv-list, /kv-get — see ADMIN_ROUTES for each one and who may use it
 //
-// Club Admin, for golf clubs (see CLUB ADMIN at the end; its tables are made by themselves). Called by ldrbd.app/club:
+// Club Admin and Society Admin (see CLUB ADMIN at the end; its tables are made by themselves). Called by ldrbd.app/club and /society:
 //   /club-api/auth/*      — sign in (email, password, emailed code), invitation and reset links, sign out
 //   /club-api/clubs/:id/* — members, staff, courses, comps, t (the tournament routes), teams, brand, reports, activity
 // ================================================================
@@ -2854,7 +2854,7 @@ async function routeT2(request, env, ctx, method, path) {
   if (extra != null) return err('Not found', 404);
 
   // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once. fast: and saving a score does not wait for KV
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1, leagueOrder: 1 } : {}), approve: 1, clubAdmin: 1, access: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1, leagueOrder: 1 } : {}), approve: 1, clubAdmin: 1, access: 1, societies: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
   if (rawCode === 'league' && !what && method === 'POST') return leagueMake(request, env, ctx);
   if (rawCode === 'access' && !what && method === 'GET') return accessMine(request, env, ctx);
@@ -4439,12 +4439,12 @@ function emailHint(e) {
   return `${user[0]}•••@${host[0]}•••${tld}`;
 }
 
-async function emailHash(env, email) {
+async function emailHashes(env, emails) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.EMAIL_HASH_KEY),
     { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('lb-email:' + email));
-  return Array.from(new Uint8Array(sig), b => b.toString(16).padStart(2, '0')).join('');
+  return Promise.all(emails.map(async email => Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('lb-email:' + email))), b => b.toString(16).padStart(2, '0')).join('')));
 }
+const emailHash = async (env, email) => (await emailHashes(env, [email]))[0];
 
 /** Send through Resend. Returns true on success. Never logs the address or body. */
 /** Shape of a secret, never its value: length, prefix and stray characters. */
@@ -4783,7 +4783,7 @@ async function apiExportAccount(env, auth) {
     recoveryEmail: email ? { hint: email.hint, addedAt: email.created_at, confirmedAt: email.verified_at } : null,
     recoveryEmailMoves: moves.map(m => ({ at: m.at, moved: m.to_player_id === me ? 'to this profile' : 'to another profile' })),
     recoveryCodes: codes.map(c => ({ createdAt: c.created_at, usedAt: c.last_used_at, replacedOrUsedAt: c.revoked_at })),
-    mayStart: (await accessOf(env, 'player', me)).map(g => ({ what: ACCESS[g.kind]?.title ?? g.kind, from: g.source, since: g.at, until: g.endsAt })),
+    mayStart: (await accessOf(env, 'player', me)).map(g => ({ what: ACCESS[g.kind]?.title ?? g.kind, from: g.from ? `society, ${g.from}` : g.source, since: g.at, until: g.endsAt })),
     friends: friends.map(f => ({ id: f.id, displayName: f.display_name, since: f.created_at })),
     invitesCreated: invites,
     cloudBackup: backup ? { revision: backup.revision, sizeBytes: backup.size_bytes, createdAt: backup.updated_at, versionsKept: versions.length } : null,
@@ -5777,6 +5777,11 @@ const ADMIN_ROUTES = [
   ['GET',    /^\/clubs\/course\/([\w-]{1,60})$/,  'admin', null, caAdminStatus],
   ['POST',   /^\/clubs\/invite$/,                 'admin', null, caAdminInvite],   // caClub() writes it down
   ['POST',   /^\/clubs\/open$/,                   'admin', null, caOpen],   // opening the club's page is what is written down: see caHome()
+  ['GET',    /^\/societies$/,                     'admin', null, caSocieties],
+  ['POST',   /^\/societies$/,                     'admin', 'Created a society', caSocietyNew, async (env, m, request) => t2text((await request.clone().json().catch(() => null))?.name, 60) || null],
+  ['POST',   /^\/societies\/(k_\w{1,20})\/invite$/, 'admin', null, caSocietyInvite],   // caClub() writes it down
+  ['PUT',    /^\/societies\/(k_\w{1,20})\/access$/, 'admin', 'Changed a society’s access', caSocietyAccess,
+    async (env, [id], request) => { const b = await request.clone().json().catch(() => null), c = await caReady(env) && await caSociety(env, id); return `${c?.name ?? 'Unknown society'}: ${ACCESS[b?.kind]?.title ?? '?'} ${b?.on ? 'on' : 'off'}`; }],
   ['GET',    /^\/kv-list$/,                        'admin', null, c => handleAdminKvList(c.request, c.env, c.url)],
   ['GET',    /^\/kv-get$/,                         'admin', null, c => handleAdminKvGet(c.request, c.env, c.url)],
   ['GET',    /^\/live$/,                           'both',  null, adminLive],
@@ -5924,9 +5929,9 @@ async function adminRevokeToken({ env, m }) {
 // Course Admin, under Players. Anything already set up is run with its organiser's and captains' keys, as ever.
 //   access_grants  one row for each thing somebody has been given. source says how they came by it:
 //                    manual  ticked by an admin
-//                    club    from their club's own access (source_ref = the club). Nothing writes these yet
+//                    society from a society's own access. Worked out each time and never written for a player: see accessFromSocieties()
 //                    paid    bought (source_ref = the purchase, ends_at = when it runs out). Nothing writes these yet
-//                  holder is 'player' or 'club'. A row with an ends_at in the past gives nothing.
+//                  holder is 'player' or 'club' (a society: see CLUB ADMIN). A row with an ends_at in the past gives nothing.
 //   access_rule    'on' = the rule counts. Off until an admin switches it on, so that organisers can be ticked first
 // ================================================================
 const ACCESS = {
@@ -5937,14 +5942,20 @@ const ACCESS_TABLES = [
   `CREATE TABLE IF NOT EXISTS access_grants (holder TEXT NOT NULL, holder_id TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL, source_ref TEXT NOT NULL DEFAULT '', given_by TEXT, at TEXT NOT NULL, ends_at TEXT, PRIMARY KEY (holder, holder_id, kind, source, source_ref))`,
   `CREATE TABLE IF NOT EXISTS access_rule (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
 ];
-const accessMade = new WeakSet(), accessFree = new WeakSet();   // accessFree: requests made for a golf club
+const accessMade = new WeakSet(), accessFree = new WeakSet(), accessOwn = new WeakMap();   // accessFree: requests made for a golf club. accessOwn: for a society, { may, clubId }
 async function accessReady(env) {
   if (!env.DB) return false;
   if (!accessMade.has(env.DB)) try { await env.DB.batch(ACCESS_TABLES.map(s => env.DB.prepare(s))); accessMade.add(env.DB); } catch (e) { console.error('access tables', e && e.message); return false; }
-  return true;
+  return caReady(env);
 }
 const accessOn = async env => (await cupRun(env, `SELECT v FROM access_rule WHERE k = 'on'`).first())?.v === '1';
-const accessOf = async (env, holder, id) => (await accessReady(env) ? cupAll(env, 'SELECT kind, source, at, given_by AS by, ends_at AS endsAt FROM access_grants WHERE holder = ? AND holder_id = ? AND (ends_at IS NULL OR ends_at > ?) ORDER BY at', holder, id, nowIso()) : []);
+const accessOf = async (env, holder, id) => (await accessReady(env) ? [...await cupAll(env, 'SELECT kind, source, at, given_by AS by, ends_at AS endsAt FROM access_grants WHERE holder = ? AND holder_id = ? AND (ends_at IS NULL OR ends_at > ?) ORDER BY at', holder, id, nowIso()), ...(holder === 'player' ? await accessFromSocieties(env, [id]) : [])] : []);
+// A society's ticks are its members' too. A member is the player whose recovery email, which they confirmed from that inbox, is
+// the one on the members list. A name or an address typed into a list proves nothing by itself. Nothing is kept for the player,
+// so it ends as soon as they are made inactive, the society loses the tick, or either side changes the address.
+const SOCIETY_MAY = `FROM recovery_emails e JOIN ca_members m ON m.email_hash = e.email_hash AND m.status = 'active' JOIN ca_clubs c ON c.id = m.club_id AND c.kind = 'society'
+  JOIN access_grants g ON g.holder = 'club' AND g.holder_id = c.id AND (g.ends_at IS NULL OR g.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
+const accessFromSocieties = async (env, ids) => (await cupAll(env, `SELECT DISTINCT e.player_id AS id, g.kind, g.at, g.ends_at AS endsAt, c.name AS "from" ${SOCIETY_MAY} WHERE e.player_id IN (SELECT value FROM json_each(?)) ORDER BY c.name`, JSON.stringify(ids))).map(x => ({ ...x, source: 'society' }));
 const accessKinds = rows => Object.keys(ACCESS).filter(k => rows.some(r => r.kind === k));
 
 /** GET /t/access: { on, may } for the app, which only shows what this player may start. */
@@ -5960,13 +5971,15 @@ async function accessStop(request, env, ctx, kind, inLeague = null) {
   if (accessFree.has(request) || !env.DB) return null;
   if (!await accessReady(env)) return t2fail('busy', 'The server is busy. Try again in a minute.', 503);
   if (!await accessOn(env)) return null;
-  const me = await cupAccount(request, env, ctx), may = me ? accessKinds(await accessOf(env, 'player', me.id)) : [];
+  const own = accessOwn.get(request), me = own ? null : await cupAccount(request, env, ctx), may = own ? own.may : me ? accessKinds(await accessOf(env, 'player', me.id)) : [];
   if (may.includes(kind)) return null;
   if (kind === 'club' && inLeague) {
     if (inLeague.fresh === true && may.includes('league')) return null;
+    if (own && await cupRun(env, `SELECT 1 AS y FROM ca_comps WHERE code = ? AND club_id = ? AND kind = 'league'`, String(inLeague.code ?? ''), own.clubId).first()) return null;
     const league = /^[A-Z0-9]{6}$/.test(inLeague.code ?? '') && typeof inLeague.secret === 'string' ? await leagueOf(env, inLeague.code) : null;
     if (league && !league.deleted_at && JSON.parse(league.body).status !== 'finished' && sameText(await sha256Hex(inLeague.secret), league.secret_hash)) return null;
   }
+  if (own) return t2fail('no_access', `Your society doesn’t have access to start ${ACCESS[kind].a}. Ask Leaderboard to switch it on.`, 403);
   // An app from before this sends no account with a tournament
   if (!request.headers.get('Authorization')) return t2fail('no_access', 'The server could not tell who you are. Close the app, open it again and try once more.', 403);
   return t2fail('no_access', `You don’t have access to start ${ACCESS[kind].a}. Ask Leaderboard to switch it on for you.`, 403);
@@ -5979,10 +5992,10 @@ async function accessPlayers({ env, url }) {
   if (!await accessReady(env)) return apiErr('not_configured', 'The access tables could not be made.', 503);
   const q = creqText(url.searchParams.get('q'), 60)?.toLowerCase() ?? '', ticked = url.searchParams.get('ticked') === '1' ? 1 : 0, from = Math.max(0, parseInt(url.searchParams.get('from'), 10) || 0);
   const rows = await cupAll(env, `SELECT * FROM (SELECT p.id, p.display_name AS name, p.handicap_index AS hcp, p.created_at AS since, (SELECT MAX(d.last_seen_at) FROM devices d WHERE d.player_id = p.id) AS seen,
-      EXISTS (SELECT 1 FROM access_grants g WHERE g.holder = 'player' AND g.holder_id = p.id) AS has FROM players p WHERE p.status = 'active' AND (?1 = '' OR instr(lower(p.display_name), ?1) > 0))
+      (EXISTS (SELECT 1 FROM access_grants g WHERE g.holder = 'player' AND g.holder_id = p.id) OR p.id IN (SELECT e.player_id ${SOCIETY_MAY})) AS has FROM players p WHERE p.status = 'active' AND (?1 = '' OR instr(lower(p.display_name), ?1) > 0))
     WHERE ?2 = 0 OR has = 1 ORDER BY has DESC, COALESCE(seen, since) DESC, id LIMIT ?3 OFFSET ?4`, q, ticked, ACCESS_PAGE + 1, from), list = rows.slice(0, ACCESS_PAGE);
-  const given = await cupAll(env, `SELECT holder_id AS id, kind, source, at, ends_at AS endsAt FROM access_grants WHERE holder = 'player' AND holder_id IN (SELECT value FROM json_each(?)) ORDER BY at`, JSON.stringify(list.map(p => p.id)));
-  const n = await cupRun(env, `SELECT (SELECT COUNT(*) FROM players WHERE status = 'active') AS players, (SELECT COUNT(DISTINCT g.holder_id) FROM access_grants g JOIN players p ON p.id = g.holder_id WHERE g.holder = 'player' AND p.status = 'active') AS ticked`).first();
+  const given = [...await cupAll(env, `SELECT holder_id AS id, kind, source, at, ends_at AS endsAt FROM access_grants WHERE holder = 'player' AND holder_id IN (SELECT value FROM json_each(?)) ORDER BY at`, JSON.stringify(list.map(p => p.id))), ...await accessFromSocieties(env, list.map(p => p.id))];
+  const n = await cupRun(env, `SELECT (SELECT COUNT(*) FROM players WHERE status = 'active') AS players, (SELECT COUNT(*) FROM players p WHERE p.status = 'active' AND (p.id IN (SELECT holder_id FROM access_grants WHERE holder = 'player') OR p.id IN (SELECT e.player_id ${SOCIETY_MAY}))) AS ticked`).first();
   return apiOk({ on: await accessOn(env), ...n, more: rows.length > ACCESS_PAGE, list: list.map(({ has: _h, ...p }) => ({ ...p, access: given.filter(g => g.id === p.id).map(({ id: _i, ...g }) => g) })) });
 }
 /** PUT /admin-api/players/:id/access { kind, on }: one tick. Access from a club or a purchase is not touched by it. */
@@ -6024,6 +6037,10 @@ async function accessRule({ request, env }) {
 // One club never sees another's. Every query about a club has its id in it, and the id only gets there after clubWho()
 // has found that this account is on that club's staff. A club that isn't yours gives the same answer as none at all.
 // Steve opens any club with a Course Admin session and the header X-Club-Support, which is written in both lists.
+//
+// A golf society is a row in ca_clubs with kind 'society', and its pages are at /society (Society Admin). It has everything above
+// but a course: caClub() answers none of the course routes for one, and nobody in it can hold the 'course' tick. What it may
+// start is its ticks in access_grants (holder 'club'), which its members have too (accessFromSocieties). Steve makes societies.
 // ================================================================
 const CA_COOKIE   = '__Host-lb_club';
 const CA_PERMS    = ['comps', 'results', 'members', 'course', 'staff', 'brand', 'reports'];
@@ -6034,7 +6051,7 @@ const CA_MAILS    = 60;            // invites, resets and course notices in a da
 const CA_NOTICES  = 20;
 const CA_ROWS     = 4000;
 const CA_TABLES = [
-  `CREATE TABLE IF NOT EXISTS ca_clubs (id TEXT PRIMARY KEY, name TEXT NOT NULL, colour TEXT, colour2 TEXT, sponsor TEXT, sponsor_art TEXT, crest TEXT, members_rev INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS ca_clubs (id TEXT PRIMARY KEY, name TEXT NOT NULL, colour TEXT, colour2 TEXT, sponsor TEXT, sponsor_art TEXT, crest TEXT, members_rev INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'club')`,
   `CREATE TABLE IF NOT EXISTS ca_courses (course_id TEXT PRIMARY KEY, club_id TEXT NOT NULL, added_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_ca_courses_club ON ca_courses (club_id)`,
   `CREATE TABLE IF NOT EXISTS ca_accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, password_changed_at TEXT NOT NULL)`,
@@ -6044,7 +6061,7 @@ const CA_TABLES = [
   `CREATE TABLE IF NOT EXISTS ca_logins (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, account_id TEXT NOT NULL, code_hash TEXT NOT NULL, code_expires_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, sends INTEGER NOT NULL DEFAULT 1, last_sent_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS ca_links (token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS ca_sessions (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, account_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT)`,
-  `CREATE TABLE IF NOT EXISTS ca_members (club_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, hcp REAL, cdh TEXT, email TEXT, category TEXT, status TEXT NOT NULL DEFAULT 'active', added_at TEXT NOT NULL, changed_at TEXT NOT NULL, hcp_at TEXT, left_at TEXT, PRIMARY KEY (club_id, id))`,
+  `CREATE TABLE IF NOT EXISTS ca_members (club_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, hcp REAL, cdh TEXT, email TEXT, category TEXT, status TEXT NOT NULL DEFAULT 'active', added_at TEXT NOT NULL, changed_at TEXT NOT NULL, hcp_at TEXT, left_at TEXT, email_hash TEXT, PRIMARY KEY (club_id, id))`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_ca_members_cdh ON ca_members (club_id, cdh) WHERE cdh IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS ca_imports (id TEXT PRIMARY KEY, club_id TEXT NOT NULL, at TEXT NOT NULL, who TEXT NOT NULL, file TEXT, counts TEXT NOT NULL, lines TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_ca_imports_club ON ca_imports (club_id, at)`,
@@ -6056,8 +6073,10 @@ const CA_TABLES = [
   `CREATE TABLE IF NOT EXISTS ca_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, club_id TEXT, at TEXT NOT NULL, who TEXT NOT NULL, support INTEGER NOT NULL DEFAULT 0, action TEXT NOT NULL, target TEXT)`,
   `CREATE INDEX IF NOT EXISTS idx_ca_audit_club ON ca_audit (club_id, id)`,
   `CREATE TABLE IF NOT EXISTS ca_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
-  `INSERT OR REPLACE INTO ca_meta (k, v) VALUES ('tables', '1')`,
 ];
+// What tables made before societies need as well. email_hash is the member's address as recovery_emails keeps it, for societies only
+const CA_ADDED = [`ALTER TABLE ca_clubs ADD COLUMN kind TEXT NOT NULL DEFAULT 'club'`, 'ALTER TABLE ca_members ADD COLUMN email_hash TEXT'];
+const CA_LAST = ['CREATE INDEX IF NOT EXISTS idx_ca_members_email ON ca_members (email_hash) WHERE email_hash IS NOT NULL', `INSERT OR REPLACE INTO ca_meta (k, v) VALUES ('tables', '2')`];
 // D1 allows 50 queries in one request on the free plan, so one that finds them there asks once and no more
 const caMade = new WeakSet();
 async function caReady(env) {
@@ -6065,7 +6084,11 @@ async function caReady(env) {
   if (!db) return false;
   if (caMade.has(db)) return true;
   const there = await db.prepare(`SELECT v FROM ca_meta WHERE k = 'tables'`).first().catch(() => null);
-  if (there?.v !== '1') try { await db.batch(CA_TABLES.map(s => db.prepare(s))); } catch (e) { console.error('club admin tables', e && e.message); return false; }
+  if (there?.v !== '2') try {
+    if (!there) await db.batch(CA_TABLES.map(s => db.prepare(s)));
+    for (const s of CA_ADDED) await db.prepare(s).run().catch(e => { if (!/duplicate column/i.test(e?.message)) throw e; });
+    await db.batch(CA_LAST.map(s => db.prepare(s)));
+  } catch (e) { console.error('club admin tables', e && e.message); return false; }
   caMade.add(db);
   return true;
 }
@@ -6073,7 +6096,9 @@ const caId = p => `${p}_` + Array.from(crypto.getRandomValues(new Uint8Array(10)
 const caColour = v => (/^#[0-9a-f]{6}$/i.test(v ?? '') ? v.toLowerCase() : null);
 const caPerms = v => { try { const p = Array.isArray(v) ? v : JSON.parse(v ?? '[]'); return CA_PERMS.filter(x => p.includes(x)); } catch { return []; } };
 const caLog = (env, clubId, me, action, target = null) => cupRun(env, 'INSERT INTO ca_audit (club_id, at, who, support, action, target) VALUES (?, ?, ?, ?, ?, ?)', clubId, nowIso(), me.name, me.support ? 1 : 0, action, target && creqText(target, 200));
-const caRefuse = msg => apiErr('not_allowed', msg ?? 'Your club has not given you permission to do that.', 403);
+const caRefuse = msg => apiErr('not_allowed', msg ?? 'You have not been given permission to do that. Ask one of your admins.', 403);
+const caWord = club => (club.kind === 'society' ? 'society' : 'club'), caPage = society => (society ? { name: 'Society Admin', url: `${APP_ORIGIN}/society` } : { name: 'Club Admin', url: `${APP_ORIGIN}/club` });
+const caPermsIn = club => CA_PERMS.filter(p => p !== 'course' || club.kind !== 'society');
 const caNone = () => apiErr('not_found', 'Not found.', 404);
 const caBad = msg => apiErr('invalid', msg, 422);
 
@@ -6086,9 +6111,9 @@ function caPrivate(res) {
 }
 
 async function handleClubApi(request, env, ctx, url, path, method) {
-  if (!env.DB || !adminReady(env) || !await caReady(env)) return apiErr('not_configured', 'Club Admin needs the database and email settings on the server.', 503);
+  if (!env.DB || !adminReady(env) || !await caReady(env)) return apiErr('not_configured', 'These pages need the database and email settings on the server.', 503);
   // Another site can make a browser send a form here, but never with this header
-  if (method !== 'GET' && request.headers.get('X-Club-Request') !== '1') return apiErr('bad_request', 'This request did not come from the Club Admin page.', 403);
+  if (method !== 'GET' && request.headers.get('X-Club-Request') !== '1') return apiErr('bad_request', 'This request did not come from the right page.', 403);
   const seg = path.split('/').filter(Boolean).slice(1);
   if (seg[0] === 'auth') return caPrivate(await caAuth(request, env, ctx, seg.slice(1).join('/'), method));
   if (seg[0] === 'clubs' && /^k_[a-z0-9]{10}$/.test(seg[1] ?? '')) return caPrivate(await caClub(request, env, ctx, url, seg[1], seg.slice(2), method));
@@ -6103,7 +6128,7 @@ async function caSession(request, env) {
   return cupRun(env, 'SELECT s.id, s.account_id, s.expires_at, a.email FROM ca_sessions s JOIN ca_accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?', await sha256Hex(token), nowIso()).first();
 }
 const caEnd = (env, accountId, except = '') => cupRun(env, 'UPDATE ca_sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL AND id <> ?', nowIso(), accountId, except);
-const caClubsOf = async (env, email) => (await cupAll(env, `SELECT c.id, c.name, c.colour, c.crest, s.title, s.perms FROM ca_staff s JOIN ca_clubs c ON c.id = s.club_id WHERE s.email = ? AND s.removed_at IS NULL AND s.perms <> '[]' ORDER BY c.name`, email)).map(c => ({ ...c, perms: caPerms(c.perms) }));
+const caClubsOf = async (env, email) => (await cupAll(env, `SELECT c.id, c.name, c.kind, c.colour, c.crest, s.title, s.perms FROM ca_staff s JOIN ca_clubs c ON c.id = s.club_id WHERE s.email = ? AND s.removed_at IS NULL AND s.perms <> '[]' ORDER BY c.name`, email)).map(c => ({ ...c, perms: caPerms(c.perms) }));
 const caTidy = env => env.DB.batch([
   ...['ca_logins', 'ca_links', 'ca_sessions'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE expires_at < ?`).bind(inMs(-ADMIN_SESSION_MS))),
   env.DB.prepare('DELETE FROM ca_audit WHERE at < ?').bind(inMs(-ADMIN_KEEP_MS)),
@@ -6137,7 +6162,7 @@ async function caAuth(request, env, ctx, route, method) {
     const id = crypto.randomUUID(), login = newDeviceToken(), code = newAdminCode();
     await cupRun(env, 'INSERT INTO ca_logins (id, token_hash, account_id, code_hash, code_expires_at, last_sent_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, await sha256Hex(login), a.id, await adminCodeHash(env, id, code), inMs(ADMIN_CODE_MS), nowIso(), inMs(ADMIN_LOGIN_MS)).run();
     await later(ctx, caTidy(env), 'club admin tidy');
-    return await caSendCode(env, a.email, code) ? apiOk({ login }) : codeNotSent();
+    return await caSendCode(env, a.email, code, body.society === true) ? apiOk({ login }) : codeNotSent();
   }
   if (route === 'resend') {
     const row = await cupRun(env, 'SELECT l.*, a.email FROM ca_logins l JOIN ca_accounts a ON a.id = l.account_id WHERE l.token_hash = ?', await sha256Hex(String(body.login ?? ''))).first(), code = newAdminCode();
@@ -6146,7 +6171,7 @@ async function caAuth(request, env, ctx, route, method) {
     const won = await cupRun(env, 'UPDATE ca_logins SET code_hash = ?, code_expires_at = ?, sends = sends + 1, last_sent_at = ? WHERE id = ? AND sends = ? AND last_sent_at <= ? AND used_at IS NULL RETURNING id',
       await adminCodeHash(env, row.id, code), inMs(ADMIN_CODE_MS), nowIso(), row.id, row.sends, inMs(-60 * 1000)).first();
     if (!won) return apiErr('rate_limited', 'Please wait a minute before asking for another code.', 429);
-    return await caSendCode(env, row.email, code) ? apiOk({ sent: true }) : codeNotSent();
+    return await caSendCode(env, row.email, code, body.society === true) ? apiOk({ sent: true }) : codeNotSent();
   }
   if (route === 'code') {
     // The try is counted before the code is looked at, so guesses sent together can't share one
@@ -6174,7 +6199,7 @@ async function caAuth(request, env, ctx, route, method) {
     await later(ctx, (async () => {
       const a = email && await cupRun(env, 'SELECT 1 AS y FROM ca_accounts WHERE email = ?', email).first(), staff = email && !a && (await caClubsOf(env, email))[0];
       if ((!a && !staff) || !await rateLimit(env, 'ca_forgot_acct:' + (await sha256Hex('lb-rl:' + email)).slice(0, 32), 3, 3600)) return;
-      await caSendLink(env, email, a ? null : staff.name);
+      await caSendLink(env, email, a ? null : staff.name, a ? body.society === true : staff.kind === 'society');
     })(), 'club admin reset');
     return apiOk({ sent: true });
   }
@@ -6198,15 +6223,15 @@ async function caAuth(request, env, ctx, route, method) {
   return caNone();
 }
 const caAgain = () => apiErr('start_again', 'Please enter your email and password again.', 410);
-const caSendCode = async (env, to, code) => (await sendEmail(env, { to, subject: `${code} is your Club Admin code`, text: `Your Leaderboard Club Admin code is ${code}. It expires in 10 minutes.\n\nIf you didn't try to sign in, someone else knows your password. Please choose a new one at ${APP_ORIGIN}/club.` })).ok;
+const caSendCode = async (env, to, code, society = false) => { const p = caPage(society); return (await sendEmail(env, { to, subject: `${code} is your ${p.name} code`, text: `Your Leaderboard ${p.name} code is ${code}. It expires in 10 minutes.\n\nIf you didn't try to sign in, someone else knows your password. Please choose a new one at ${p.url}.` })).ok; };
 /** An invitation (club = its name) or a new password. Both are a link that sets the password for that address. */
-async function caSendLink(env, email, club = null) {
+async function caSendLink(env, email, club = null, society = false) {
   if (!await rateLimit(env, 'ca_mail_day', CA_MAILS, 86400)) return false;
-  const token = newDeviceToken();
+  const token = newDeviceToken(), p = caPage(society);
   await cupRun(env, 'INSERT INTO ca_links (token_hash, email, expires_at) VALUES (?, ?, ?)', await sha256Hex(token), email, inMs(club ? CA_JOIN_MS : ADMIN_LINK_MS)).run();
-  return (await sendEmail(env, { to: email, subject: club ? `Your Club Admin sign-in for ${club}` : 'Reset your Club Admin password',
-    text: club ? `${club} has given you access to its Club Admin on Leaderboard.\n\nChoose your password here:\n\n${APP_ORIGIN}/club#join=${token}\n\nThe link works once, for 7 days. After that you sign in at ${APP_ORIGIN}/club with this email address, your password and a code we email you.\n\nIf you weren't expecting this, ignore this email.\n\nLeaderboard`
-      : `Choose a new password for Leaderboard Club Admin:\n\n${APP_ORIGIN}/club#reset=${token}\n\nThe link works once, for 30 minutes. If you didn't ask for this, ignore this email.\n\nLeaderboard` })).ok;
+  return (await sendEmail(env, { to: email, subject: club ? `Your ${p.name} sign-in for ${club}` : `Reset your ${p.name} password`,
+    text: club ? `${club} has given you access to its ${p.name} on Leaderboard.\n\nChoose your password here:\n\n${p.url}#join=${token}\n\nThe link works once, for 7 days. After that you sign in at ${p.url} with this email address, your password and a code we email you.\n\nIf you weren't expecting this, ignore this email.\n\nLeaderboard`
+      : `Choose a new password for Leaderboard ${p.name}:\n\n${p.url}#reset=${token}\n\nThe link works once, for 30 minutes. If you didn't ask for this, ignore this email.\n\nLeaderboard` })).ok;
 }
 
 // ── One club ─────────────────────────────────────────────────────
@@ -6227,16 +6252,18 @@ async function caClub(request, env, ctx, url, clubId, seg, method) {
   if (me?.signedOut) return apiErr('signed_out', 'Please sign in.', 401);
   const club = me && await cupRun(env, 'SELECT * FROM ca_clubs WHERE id = ?', clubId).first();
   if (!club) return caNone();
+  me.perms = me.perms.filter(p => caPermsIn(club).includes(p));
   const may = (...p) => p.some(x => me.perms.includes(x)), [what, id, more] = seg;
+  if (club.kind === 'society' && what === 'courses') return caNone();   // a society never looks after a course
   const c = { request, env, ctx, url, club, me, may, method, id, more, seg,
     body: async (max = 64 * 1024) => { const { body, tooLarge } = await readJson(request, max); return tooLarge ? null : body; },
     /** Writes what was done in the club's own list, and in Course Admin's when it was done from there. */
-    log: async (action, target = null) => { await caLog(env, club.id, me, action, target).run(); if (me.support) await audit(env, request, { kind: 'admin', who: me.account, action: `Club Admin: ${action}`, target: target ? `${club.name}: ${target}` : club.name, result: 'ok' }); } };
+    log: async (action, target = null) => { await caLog(env, club.id, me, action, target).run(); if (me.support) await audit(env, request, { kind: 'admin', who: me.account, action: `${caPage(club.kind === 'society').name}: ${action}`, target: target ? `${club.name}: ${target}` : club.name, result: 'ok' }); } };
   if (what === undefined) return caHome(c);
   const run = { members: caMembers, staff: caStaff, courses: caCourses, comps: caComps, t: caProxy, teams: caTeams, brand: caBrand, reports: caReports, activity: caActivity, exported: caExported }[what];
   return run ? run(c) : caNone();
 }
-const caClubView = c => ({ id: c.id, name: c.name, colour: c.colour, colour2: c.colour2, sponsor: c.sponsor, sponsorArt: c.sponsor_art, crest: c.crest, membersRev: c.members_rev });
+const caClubView = c => ({ id: c.id, name: c.name, kind: c.kind, colour: c.colour, colour2: c.colour2, sponsor: c.sponsor, sponsorArt: c.sponsor_art, crest: c.crest, membersRev: c.members_rev });
 
 async function caHome({ env, club, me, method, log }) {
   if (method !== 'GET') return caNone();
@@ -6244,7 +6271,8 @@ async function caHome({ env, club, me, method, log }) {
   if (me.support && await rateLimit(env, `ca_support:${club.id}`, 1, 1800)) await log('Opened by Leaderboard support');
   const [courses, n] = await Promise.all([cupAll(env, 'SELECT course_id FROM ca_courses WHERE club_id = ? ORDER BY added_at', club.id),
     cupRun(env, `SELECT (SELECT COUNT(*) FROM ca_members WHERE club_id = ?1 AND status = 'active') AS members, (SELECT COUNT(*) FROM ca_staff WHERE club_id = ?1 AND removed_at IS NULL) AS staff, (SELECT MAX(at) FROM ca_imports WHERE club_id = ?1) AS imported`, club.id).first()]);
-  return apiOk({ club: caClubView(club), me: { id: me.id, name: me.name, title: me.title ?? null, perms: me.perms, support: !!me.support }, courses: courses.map(x => x.course_id), counts: n });
+  return apiOk({ club: caClubView(club), me: { id: me.id, name: me.name, title: me.title ?? null, perms: me.perms, support: !!me.support }, courses: courses.map(x => x.course_id), counts: n,
+    ...(club.kind === 'society' ? { access: { on: await accessReady(env) && await accessOn(env), may: accessKinds(await accessOf(env, 'club', club.id)) } } : {}) });
 }
 
 // ── Members ──────────────────────────────────────────────────────
@@ -6292,6 +6320,13 @@ const CA_MEMBER_PUT = `INSERT INTO ca_members (club_id, id, name, hcp, cdh, emai
   ON CONFLICT (club_id, id) DO UPDATE SET name = excluded.name, cdh = excluded.cdh, email = excluded.email, category = excluded.category, status = 'active', left_at = NULL, changed_at = excluded.changed_at,
     hcp_at = CASE WHEN excluded.hcp IS ca_members.hcp THEN ca_members.hcp_at ELSE excluded.hcp_at END, hcp = excluded.hcp`;
 
+/** For a society: each member's address, as the app keeps a confirmed recovery email, so that the two can be matched. */
+async function caMailKeys(env, club, list) {
+  if (club.kind !== 'society' || !list.length || !env.EMAIL_HASH_KEY) return [];
+  const has = list.filter(m => m.email), hashes = await emailHashes(env, has.map(m => m.email)), by = new Map(has.map((m, i) => [m.id, hashes[i]])), keys = list.map(m => ({ id: m.id, h: by.get(m.id) ?? null }));
+  return [cupRun(env, `UPDATE ca_members SET email_hash = j.h FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.h') AS h FROM json_each(?2)) AS j WHERE ca_members.club_id = ?1 AND ca_members.id = j.id`, club.id, JSON.stringify(keys))];
+}
+
 async function caMembers({ env, club, me, may, method, id, more, body, log, url }) {
   const all = () => cupAll(env, 'SELECT * FROM ca_members WHERE club_id = ? ORDER BY name COLLATE NOCASE', club.id), full = may('members');
   if (method === 'GET' && id === undefined) return apiOk({ rev: club.members_rev, members: (await all()).filter(m => full || m.status === 'active').map(m => caMember(m, full)) });
@@ -6322,7 +6357,8 @@ async function caMembers({ env, club, me, may, method, id, more, body, log, url 
     const file = t2text(b.file, 80) || null;
     await env.DB.batch([
       // Numbers that move from one person to another in the same list must not trip over each other
-      ...(put.length ? [cupRun(env, `UPDATE ca_members SET cdh = NULL WHERE club_id = ?1 AND id IN (SELECT json_extract(value, '$.id') FROM json_each(?2))`, club.id, JSON.stringify(put.map(({ id: x }) => ({ id: x })))), cupRun(env, CA_MEMBER_PUT, club.id, JSON.stringify(put.map(({ id: x, name, hcp, cdh, email, category }) => ({ id: x, name, hcp, cdh, email, category }))), ts)] : []),
+      ...(put.length ? [cupRun(env, `UPDATE ca_members SET cdh = NULL WHERE club_id = ?1 AND id IN (SELECT json_extract(value, '$.id') FROM json_each(?2))`, club.id, JSON.stringify(put.map(({ id: x }) => ({ id: x })))), cupRun(env, CA_MEMBER_PUT, club.id, JSON.stringify(put.map(({ id: x, name, hcp, cdh, email, category }) => ({ id: x, name, hcp, cdh, email, category }))), ts),
+        ...await caMailKeys(env, club, put.filter(d => d.kind === 'new' ? d.email : d.what?.includes('email')))] : []),
       ...(gone.length ? [cupRun(env, `UPDATE ca_members SET status = 'inactive', left_at = ?1, changed_at = ?1 WHERE club_id = ?2 AND id IN (SELECT value FROM json_each(?3))`, ts, club.id, JSON.stringify(gone))] : []),
       cupRun(env, 'INSERT INTO ca_imports (id, club_id, at, who, file, counts, lines) VALUES (?, ?, ?, ?, ?, ?, ?)', caId('i'), club.id, ts, me.name, file, JSON.stringify(counts), JSON.stringify(lines)),
     ]);
@@ -6341,7 +6377,7 @@ async function caMembers({ env, club, me, may, method, id, more, body, log, url 
     const clash = r.cdh && await cupRun(env, 'SELECT name FROM ca_members WHERE club_id = ? AND cdh = ? AND id <> ?', club.id, r.cdh, id ?? '').first();
     if (clash) return apiErr('cdh_taken', `${clash.name} already has that CDH number.`, 409);
     const mid = id ?? caId('m');
-    await env.DB.batch([cupRun(env, CA_MEMBER_PUT, club.id, JSON.stringify([{ id: mid, ...r }]), ts),
+    await env.DB.batch([cupRun(env, CA_MEMBER_PUT, club.id, JSON.stringify([{ id: mid, ...r }]), ts), ...await caMailKeys(env, club, [{ id: mid, email: r.email }]),
       cupRun(env, 'UPDATE ca_members SET status = ?1, left_at = ?2 WHERE club_id = ?3 AND id = ?4', status, status === 'inactive' ? old?.left_at ?? ts : null, club.id, mid),
       cupRun(env, 'UPDATE ca_clubs SET members_rev = members_rev + 1 WHERE id = ?', club.id)]);
     await log(!old ? 'Added a member' : status !== old.status ? (status === 'inactive' ? 'Made a member inactive' : 'Made a member active again') : 'Changed a member', `${r.name}${old && old.hcp !== r.hcp ? `: ${caIdx(old.hcp)} to ${caIdx(r.hcp)}` : ''}`);
@@ -6360,7 +6396,7 @@ async function caStaff({ env, club, me, may, method, id, more, body, log }) {
   if (id && !old) return caNone();
   // Nobody can change what someone with more than them may do, or take over their sign-in
   const above = old && caPerms(old.perms).some(p => !has.has(p)), tooHigh = () => caRefuse(`${old.name} has permissions that you don’t have, so you can’t change that.`);
-  const invite = async s => { const ok = await caSendLink(env, s.email, club.name); if (ok) await cupRun(env, 'UPDATE ca_staff SET invited_at = ? WHERE id = ?', nowIso(), s.id).run(); return ok; };
+  const invite = async s => { const ok = await caSendLink(env, s.email, club.name, club.kind === 'society'); if (ok) await cupRun(env, 'UPDATE ca_staff SET invited_at = ? WHERE id = ?', nowIso(), s.id).run(); return ok; };
 
   if (method === 'POST' && old && more === 'invite') {
     if (!old.email || !caPerms(old.perms).length) return caBad('Give them an email address and something they may do first.');
@@ -6380,7 +6416,7 @@ async function caStaff({ env, club, me, may, method, id, more, body, log }) {
   if ((method === 'POST' && !id) || (method === 'PATCH' && old && !more)) {
     const b = await body();
     if (!b) return caBad('That could not be read.');
-    const name = 'name' in b || !old ? t2text(b.name, 40) : old.name, title = 'title' in b || !old ? t2text(b.title, 60) || null : old.title, was = caPerms(old?.perms), perms = 'perms' in b || !old ? caPerms(b.perms ?? []) : was;
+    const name = 'name' in b || !old ? t2text(b.name, 40) : old.name, title = 'title' in b || !old ? t2text(b.title, 60) || null : old.title, was = caPerms(old?.perms), perms = ('perms' in b || !old ? caPerms(b.perms ?? []) : was).filter(p => caPermsIn(club).includes(p));
     const email = 'email' in b || !old ? (b.email ? cleanEmail(b.email) : null) : old.email;
     if (!name) return caBad('Enter a name.');
     if (b.email && !email) return caBad('That email address is not right.');
@@ -6523,10 +6559,10 @@ async function caBrand(c) {
   const keep = async () => { const b = await body(CLUB_ART + 2000); if (!b) return [apiErr('payload_too_large', 'That picture is too big.', 413)]; if (b.data === null) return [null, null]; if (!clubPicture(b.data)) return [apiErr('invalid_picture', 'Use a PNG, JPG or WebP picture.', 422)]; const ver = (await sha256Hex(b.data)).slice(0, 12); await env.COURSE_LIBRARY.put('course-logo:' + ver, b.data); return [null, ver]; };
   if (method === 'PATCH' && !id) {
     const b = await body(), name = b && ('name' in b ? t2text(b.name, 60) : club.name);
-    if (!name) return caBad('Enter the club’s name.');
+    if (!name) return caBad(`Enter the ${caWord(club)}’s name.`);
     const next = { name, colour: 'colour' in b ? caColour(b.colour) : club.colour, colour2: 'colour2' in b ? caColour(b.colour2) : club.colour2, sponsor: 'sponsor' in b ? t2text(b.sponsor, 40) || null : club.sponsor };
     await cupRun(env, 'UPDATE ca_clubs SET name = ?, colour = ?, colour2 = ?, sponsor = ? WHERE id = ?', next.name, next.colour, next.colour2, next.sponsor, club.id).run();
-    await log('Changed the club’s look', Object.keys(next).filter(k => next[k] !== club[k]).map(k => ({ name: 'name', colour: 'main colour', colour2: 'second colour', sponsor: 'sponsor' })[k]).join(', ') || null);
+    await log(`Changed the ${caWord(club)}’s look`, Object.keys(next).filter(k => next[k] !== club[k]).map(k => ({ name: 'name', colour: 'main colour', colour2: 'second colour', sponsor: 'sponsor' })[k]).join(', ') || null);
     return apiOk({ club: { ...caClubView(club), ...next } });
   }
   if (method === 'PUT' && id === 'sponsor') {
@@ -6535,7 +6571,7 @@ async function caBrand(c) {
     await log(ver ? 'Changed the sponsor’s logo' : 'Took the sponsor’s logo off');
     return apiOk({ sponsorArt: ver });
   }
-  // The crest is the logo on the club's courses, which is where every phone takes it from
+  // The crest is the logo on the club's courses, which is where every phone takes it from. A society has none, so it only has the crest
   if (method === 'PUT' && id === 'crest') {
     const [bad, ver] = await keep(); if (bad) return bad;
     await cupRun(env, 'UPDATE ca_clubs SET crest = ? WHERE id = ?', ver, club.id).run();
@@ -6543,7 +6579,7 @@ async function caBrand(c) {
       const course = await env.COURSE_LIBRARY.get('course:approved:' + course_id, { type: 'json' });
       if (course && (course.logo ?? null) !== ver) { const res = await caSaveCourse({ ...c, request }, course_id, { name: course.name, logo: ver }); if (!res.ok) return res; }
     }
-    await log(ver ? 'Changed the club’s crest' : 'Took the club’s crest off');
+    await log(club.kind === 'society' ? (ver ? 'Changed the society’s logo' : 'Took the society’s logo off') : ver ? 'Changed the club’s crest' : 'Took the club’s crest off');
     return apiOk({ crest: ver });
   }
   return caNone();
@@ -6554,10 +6590,10 @@ async function caBrand(c) {
 // row in ca_comps. A request about one of those, from someone with the tick for it, is passed on as its organiser's (caTrust).
 // Nobody holds an organiser's secret for one made here, so taking away the tick takes away the access.
 const caTrust = new WeakSet();
-const caT2 = (env, ctx, from, method, path, body, trusted) => {
+const caT2 = (env, ctx, from, method, path, body, trusted, own = null) => {
   const req = new Request('https://club.invalid' + path, { method, headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': from.headers.get('CF-Connecting-IP') || 'unknown' }, ...(method === 'GET' || body == null ? {} : { body }) });
   if (trusted) caTrust.add(req);
-  accessFree.add(req);   // what a club may start is its own staff's ticks, which caProxy() has looked at
+  if (own) accessOwn.set(req, own); else accessFree.add(req);   // what a club may start is its own staff's ticks, which caProxy() has looked at. A society needs its own as well
   return handleT2(req, env, ctx, method, new URL(req.url).pathname);
 };
 /** What a change to a whole tournament needs: closing and awarding is 'results', anything else is 'comps'. */
@@ -6581,7 +6617,7 @@ const CA_RESULTS = ['result', 'approve', 'note', 'fix', 'check', 'scorer'], CA_E
 const CA_DID = { '': 'Changed a competition', restore: 'Brought a competition back', result: 'Entered or sent a result', approve: 'Approved a round', note: 'Changed a key moment', fix: 'Settled a hole', pick: 'Changed the picks', swap: 'Swapped a player', roster: 'Changed players or handicaps', assist: 'Changed an assistant captain', art: 'Changed a picture', message: 'Sent a team message', seat: 'Changed a captain or invite link', invite: 'Changed a captain or invite link', squad: 'Changed a team' };
 
 async function caProxy({ request, env, ctx, club, may, method, seg, log }) {
-  const [, raw, what, a, b, extra] = seg, no = () => t2fail('not_allowed', 'Your club has not given you permission to do that.', 403);
+  const [, raw, what, a, b, extra] = seg, no = () => t2fail('not_allowed', 'You have not been given permission to do that. Ask one of your admins.', 403);
   if (extra != null) return caNone();
   const make = method === 'POST' && (raw === undefined || (raw === 'league' && !what));
   if (make) {
@@ -6591,7 +6627,7 @@ async function caProxy({ request, env, ctx, club, may, method, seg, log }) {
     if (body.cup && !body.cup.min) return t2fail('invalid', 'Those teams are not valid');
     body.organiserHash = await sha256Hex(newDeviceToken());   // nobody has ever seen what this is the hash of
     if (!raw && !t2text(body.organiser, 40)) body.organiser = club.name;
-    const res = await caT2(env, ctx, request, 'POST', raw ? '/t/league' : '/t', JSON.stringify(body), false), made = res.ok ? await res.clone().json() : null;
+    const res = await caT2(env, ctx, request, 'POST', raw ? '/t/league' : '/t', JSON.stringify(body), false, club.kind === 'society' ? { clubId: club.id, may: accessKinds(await accessOf(env, 'club', club.id)) } : null), made = res.ok ? await res.clone().json() : null;
     if (made?.code) {
       const kind = raw ? 'league' : body.cup ? (body.cup.club ? 'club' : 'cup') : 't';
       await cupRun(env, 'INSERT OR IGNORE INTO ca_comps (code, club_id, kind, name, added_by, added_at) SELECT ?, ?, ?, ?, ?, ?', made.code, club.id, kind, t2text(body.name, 60), (await caWhoName(env, club, request)), nowIso()).run();
@@ -6604,7 +6640,7 @@ async function caProxy({ request, env, ctx, club, may, method, seg, log }) {
   if (!/^[A-Z0-9]{6}$/.test(code) || [what, a, b].some(x => x != null && !/^[\w~-]{1,60}$/.test(x))) return caNone();
   const row = await cupRun(env, 'SELECT kind, name FROM ca_comps WHERE code = ? AND club_id = ?', code, club.id).first(), path = '/t/' + [code, what, a, b].filter(x => x != null).join('/');
   // One that isn't this club's can be looked at, as anyone with its code can, and nothing more
-  if (!row) return method === 'GET' ? caT2(env, ctx, request, 'GET', path, null, false) : t2fail('not_organiser', 'This competition does not belong to your club', 401);
+  if (!row) return method === 'GET' ? caT2(env, ctx, request, 'GET', path, null, false) : t2fail('not_organiser', 'This competition is not one of yours', 401);
   if (method === 'GET') return caT2(env, ctx, request, 'GET', path, null, may('comps', 'results'));
   const text = await request.text();
   if (text.length > MAIL_FILE * 2 + 4000) return t2fail('invalid', 'That is too big');
@@ -6645,7 +6681,7 @@ async function caComps({ env, club, me, may, method, id, body, log }) {
     const t = await t2get(await t2env(env), code), league = t ? null : await leagueOf(env, code), hash = league?.secret_hash ?? t?.organiserHash;
     if (!hash || t?.deletedAt || league?.deleted_at || !sameText(await sha256Hex(secret), hash)) return caBad('That is not an organiser’s link, or the competition has been deleted.');
     const name = league ? JSON.parse(league.body).name : t.name, won = await cupRun(env, 'INSERT OR IGNORE INTO ca_comps (code, club_id, kind, name, added_by, added_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING code', code, club.id, league ? 'league' : t.cup ? (t.cup.club ? 'club' : 'cup') : 't', name, me.name, nowIso()).first();
-    if (!won) { const mine = await cupRun(env, 'SELECT 1 AS y FROM ca_comps WHERE code = ? AND club_id = ?', code, club.id).first(); return mine ? apiOk({ code, name }) : apiErr('has_club', 'That competition already belongs to another club.', 409); }
+    if (!won) { const mine = await cupRun(env, 'SELECT 1 AS y FROM ca_comps WHERE code = ? AND club_id = ?', code, club.id).first(); return mine ? apiOk({ code, name }) : apiErr('has_club', 'That competition already belongs to another club or society.', 409); }
     await log('Added a competition made on a phone', `${name} (${code})`);
     return apiOk({ code, name });
   }
@@ -6717,9 +6753,13 @@ async function caAdminInvite({ request, env, ctx, url }) {
   if (!email) return caBad('That email address is not right.');
   const club = await caClubOf(env, b.courseId);
   if (!club) return apiErr('not_found', 'There is no such course in the library.', 404);
-  const req = new Request('https://club.invalid/staff', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: request.headers.get('Cookie') ?? '', 'X-Admin-Request': '1', 'X-Club-Support': '1', 'CF-Connecting-IP': request.headers.get('CF-Connecting-IP') || 'unknown' }, body: JSON.stringify({ name: b.name, title: b.title, email, perms: CA_PERMS }) });
+  return caFirstAdmin({ request, env, ctx, url }, club, b);
+}
+/** Adds someone who may do everything, as support, which writes it in both lists and sends the invitation. */
+async function caFirstAdmin({ request, env, ctx, url }, club, b) {
+  const req = new Request('https://club.invalid/staff', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: request.headers.get('Cookie') ?? '', 'X-Admin-Request': '1', 'X-Club-Support': '1', 'CF-Connecting-IP': request.headers.get('CF-Connecting-IP') || 'unknown' }, body: JSON.stringify({ name: b.name, title: b.title, email: cleanEmail(b.email), perms: CA_PERMS }) });
   const res = await caClub(req, env, ctx, url, club.id, ['staff'], 'POST');
-  return res.ok ? apiOk({ club, invited: (await res.json()).data.invited }) : res;
+  return res.ok ? apiOk({ club: { id: club.id, name: club.name }, invited: (await res.json()).data.invited }) : res;
 }
 /** What Course Admin shows about the club on a course: who can sign in, its access, the last members list and what it changed. */
 async function caAdminStatus({ env, m }) {
@@ -6739,4 +6779,54 @@ async function caAdminList({ env }) {
   const clubs = await cupAll(env, `SELECT k.course_id AS courseId, c.id, c.name, (SELECT COUNT(*) FROM ca_staff s WHERE s.club_id = c.id AND s.removed_at IS NULL AND s.perms <> '[]') AS staff, (SELECT COUNT(*) FROM ca_members m WHERE m.club_id = c.id AND m.status = 'active') AS members FROM ca_courses k JOIN ca_clubs c ON c.id = k.club_id`);
   const changes = (await cupAll(env, `SELECT l.id, l.course_id AS courseId, l.at, l.who, l.kind, l.lines, c.name AS club FROM ca_course_log l JOIN ca_courses k ON k.course_id = l.course_id JOIN ca_clubs c ON c.id = k.club_id WHERE l.kind IN ('edit', 'restore') AND l.at > ? ORDER BY l.id DESC LIMIT 30`, inMs(-14 * 864e5))).map(x => ({ ...x, lines: JSON.parse(x.lines) }));
   return apiOk({ clubs, changes });
+}
+
+// ── Societies, from Course Admin ─────────────────────────────────
+// GET  /admin-api/societies              every society, with its members, admins, access and when it was last used
+// POST /admin-api/societies              { name, may: [kinds], admin: { name, title, email } }: makes one and invites its first admin
+// POST /admin-api/societies/:id/invite   { name, title, email }: another admin who may do everything
+// PUT  /admin-api/societies/:id/access   { kind, on }: one of its ticks, which its members have too
+// Opening one is /society?support=<id>, which caHome() writes down.
+const caSociety = (env, id) => cupRun(env, `SELECT * FROM ca_clubs WHERE id = ? AND kind = 'society'`, id).first();
+const caPersonWrong = b => (!t2text(b?.name, 40) ? 'Enter their name.' : !cleanEmail(b.email) ? 'That email address is not right.' : null);
+async function caSocieties({ env }) {
+  if (!await accessReady(env)) return apiErr('not_configured', 'The society tables could not be made.', 503);
+  const list = await cupAll(env, `SELECT c.id, c.name, c.crest, c.created_at AS createdAt, (SELECT COUNT(*) FROM ca_members m WHERE m.club_id = c.id AND m.status = 'active') AS members, (SELECT COUNT(*) FROM ca_comps x WHERE x.club_id = c.id) AS comps,
+      (SELECT COUNT(DISTINCT e.player_id) FROM ca_members m JOIN recovery_emails e ON e.email_hash = m.email_hash WHERE m.club_id = c.id AND m.status = 'active') AS linked,
+      (SELECT MAX(a.at) FROM ca_audit a WHERE a.club_id = c.id AND a.support = 0) AS lastAt FROM ca_clubs c WHERE c.kind = 'society' ORDER BY c.name COLLATE NOCASE`);
+  const staff = await cupAll(env, `SELECT s.club_id AS club, s.name, s.title, s.email, s.invited_at AS invitedAt, a.id IS NOT NULL AS ready, (SELECT MAX(created_at) FROM ca_sessions x WHERE x.account_id = a.id) AS lastIn FROM ca_staff s JOIN ca_clubs c ON c.id = s.club_id AND c.kind = 'society' LEFT JOIN ca_accounts a ON a.email = s.email WHERE s.removed_at IS NULL AND s.perms <> '[]' ORDER BY s.name COLLATE NOCASE`);
+  const access = await cupAll(env, `SELECT holder_id AS club, kind FROM access_grants WHERE holder = 'club' AND (ends_at IS NULL OR ends_at > ?)`, nowIso());
+  return apiOk({ on: await accessOn(env), societies: list.map(s => {
+    const admins = staff.filter(x => x.club === s.id).map(({ club: _c, ...x }) => ({ ...x, ready: !!x.ready }));
+    return { ...s, admins, access: accessKinds(access.filter(x => x.club === s.id)), status: admins.some(x => x.ready) ? 'active' : admins.length ? 'invited' : 'empty' };
+  }) });
+}
+async function caSocietyNew(c) {
+  const { request, env } = c;
+  if (!await accessReady(env)) return apiErr('not_configured', 'The society tables could not be made.', 503);
+  const { body: b } = await readJson(request), name = t2text(b?.name, 60), wrong = !name ? 'Enter the society’s name.' : caPersonWrong(b.admin);
+  if (wrong) return caBad(wrong);
+  const may = Object.keys(ACCESS).filter(k => Array.isArray(b.may) && b.may.includes(k)), id = caId('k');
+  // The name is looked at and taken in one step, so two presses can't make two
+  const made = await cupRun(env, `INSERT INTO ca_clubs (id, name, kind, created_at) SELECT ?1, ?2, 'society', ?3 WHERE NOT EXISTS (SELECT 1 FROM ca_clubs WHERE kind = 'society' AND lower(name) = lower(?2)) RETURNING id, name`, id, name, nowIso()).first();
+  if (!made) return apiErr('name_taken', 'There is already a society with that name.', 409);
+  await env.DB.batch([...may.map(k => caTick(env, id, k, c.session)), caLog(env, id, { name: 'Leaderboard support', support: true }, 'Set up this society')]);
+  const res = await caFirstAdmin(c, made, b.admin);
+  // The society is there whatever became of the invitation, which can be sent again
+  return res.ok ? res : apiOk({ club: made, invited: false });
+}
+const caTick = (env, id, kind, session) => cupRun(env, `INSERT OR IGNORE INTO access_grants (holder, holder_id, kind, source, given_by, at) VALUES ('club', ?, ?, 'manual', ?, ?)`, id, kind, session.who, nowIso());
+async function caSocietyInvite(c) {
+  const club = await caReady(c.env) && await caSociety(c.env, c.m[0]);
+  if (!club) return caNone();
+  const { body: b } = await readJson(c.request), wrong = caPersonWrong(b);
+  return wrong ? caBad(wrong) : caFirstAdmin(c, club, b);
+}
+async function caSocietyAccess({ request, env, m, session }) {
+  const { body: b } = await readJson(request), club = await accessReady(env) && await caSociety(env, m[0]);
+  if (!club) return caNone();
+  if (!Object.hasOwn(ACCESS, b?.kind ?? '') || typeof b.on !== 'boolean') return caBad('Send { kind, on }.');
+  await env.DB.batch([b.on ? caTick(env, club.id, b.kind, session) : cupRun(env, `DELETE FROM access_grants WHERE holder = 'club' AND holder_id = ? AND kind = ?`, club.id, b.kind),
+    caLog(env, club.id, { name: 'Leaderboard support', support: true }, 'Changed what the society may start', `${ACCESS[b.kind].title} ${b.on ? 'on' : 'off'}`)]);
+  return apiOk({ access: accessKinds(await accessOf(env, 'club', club.id)) });
 }

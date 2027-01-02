@@ -35,7 +35,7 @@ main { max-width: 1060px; margin: 0 auto; padding: 14px 14px calc(96px + var(--s
 .is-sub main { padding-bottom: calc(28px + var(--safe-b)); }
 .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: flex; padding: 6px 6px calc(6px + var(--safe-b)); background: var(--deep); }
 .is-sub .tabs { display: none; }
-.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 50px; padding: 5px 0; border: 0; border-radius: 12px; background: none; color: #9db6d6; font: 700 12px/1.1 var(--font-ui); }
+.tabs button { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 50px; padding: 5px 0; border: 0; border-radius: 12px; background: none; color: #9db6d6; font: 700 12px/1.1 var(--font-ui); }
 .tabs button.active { color: var(--sky); }
 .tabs i { position: relative; display: block; }
 .tabs svg { display: block; width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -225,7 +225,7 @@ a.btn-second { display: flex; align-items: center; justify-content: center; text
 @media (min-width: 800px) {
   .head { padding-left: max(14px, calc((100vw - 1060px) / 2 + 14px)); padding-right: max(14px, calc((100vw - 1060px) / 2 + 14px)); }
   .tabs { position: sticky; top: calc(64px + var(--safe-t)); bottom: auto; justify-content: center; gap: 8px; padding: 6px; order: 1; }
-  .tabs button { flex: 0 0 170px; flex-direction: row; justify-content: center; gap: 12px; min-height: 44px; font-size: 14px; }
+  .tabs button { flex: 0 0 150px; flex-direction: row; justify-content: center; gap: 12px; min-height: 44px; font-size: 14px; }
   #app.is-shown { display: flex !important; flex-direction: column; min-height: 100vh; }
   #app .head { order: 0; } #app main { order: 2; width: 100%; padding-bottom: 40px; }
   .cards, .cl-list > .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
@@ -244,7 +244,7 @@ a.btn-second { display: flex; align-items: center; justify-content: center; text
 #players-ticked { flex: none; height: 48px; }
 #players-ticked[aria-pressed=true] { background: var(--accent); color: #fff; }
 .ticks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-.card .ticks label { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 10px; border: 1px solid var(--border2); border-radius: 12px; background: #fff; color: var(--text); cursor: pointer; }
+:is(.card, .sheet) .ticks label { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 10px; border: 1px solid var(--border2); border-radius: 12px; background: #fff; color: var(--text); cursor: pointer; }
 .ticks label:has(:checked) { border-color: var(--accent); background: var(--tint, #eaf3ff); }
 .ticks input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
 .ticks b { display: block; font-size: 14px; font-weight: 800; line-height: 1.25; }
@@ -254,3 +254,7 @@ a.btn-second { display: flex; align-items: center; justify-content: center; text
 .fact dd { margin: 2px 0 0; font-size: 14.5px; }
 .fact dd small { color: var(--text-muted); font-size: 13.5px; }
 .fact dd .btn-quiet { min-height: 44px; }
+a.btn-main { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.society h2 a { color: inherit; text-decoration: none; }
+.society h2 a:hover { text-decoration: underline; }
+.society summary { display: flex; align-items: center; min-height: 44px; margin-top: 6px; color: var(--accent); font-size: 14.5px; font-weight: 700; cursor: pointer; }

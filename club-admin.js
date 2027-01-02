@@ -9,12 +9,14 @@
 // The server is reached through this site's own address (vercel.json passes /club-api on to the Worker), so the session is
 // in a cookie that no script can read. What each person may do is decided there (CLUB ADMIN in cloudflare-worker.js). The
 // pages only hide what would be refused. Steve opens a club with ?support=<club>, using the Course Admin session.
+//
+// /society is the same page for a golf society, as Society Admin. It has no course, and its words are in W below.
 // ================================================================
-import { readList, canRead, peopleIn } from './js/handicap-file.js?v=20270102b';
-import { shrinkPicture } from './js/club-picture.js?v=20270102b';
-import * as Tee from './js/tee-pill.js?v=20270102b';
-import { cardChanges, cardProblems } from './admin-rules.js?v=20270102b';
-import { PERMS, fmtIndex, plural, gameTitle, KIND, STATUS, toCsv, textOf, report, staleIn, organiserLink } from './club-rules.js?v=20270102b';
+import { readList, canRead, peopleIn } from './js/handicap-file.js?v=20270102c';
+import { shrinkPicture } from './js/club-picture.js?v=20270102c';
+import * as Tee from './js/tee-pill.js?v=20270102c';
+import { cardChanges, cardProblems } from './admin-rules.js?v=20270102c';
+import { PERMS as CLUB_PERMS, SOCIETY_PERMS, STARTS, fmtIndex, plural, gameTitle, KIND, STATUS, toCsv, textOf, report, staleIn, organiserLink } from './club-rules.js?v=20270102c';
 
 const $ = id => document.getElementById(id), LOGOS = 'https://leaderboardsync.sw-77d.workers.dev/courses/logo/', MINE = 'lbclub:';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,9 +25,18 @@ const when = v => new Date(v).toLocaleString('en-GB', { day: 'numeric', month: '
 const LOGO = '<svg viewBox="170 170 670 670" aria-hidden="true"><rect x="250" y="660" width="120" height="170" rx="28" fill="#fff"/><rect x="430" y="560" width="120" height="270" rx="28" fill="#b9deff"/><rect x="610" y="440" width="120" height="390" rx="28" fill="#6fbaff"/><rect x="313" y="180" width="34" height="490" rx="17" fill="#fff"/><path d="M347 205L760 302 347 405z" fill="#6fbaff"/></svg>';
 document.querySelectorAll('[data-logo]').forEach(el => { el.innerHTML = LOGO; el.firstChild.setAttribute('width', el.dataset.logo); el.firstChild.setAttribute('height', el.dataset.logo); });
 
+// ── A club or a society ──────────────────────────────────────────
+const SOC = /^\/society\b/i.test(location.pathname), PERMS = SOC ? SOCIETY_PERMS : CLUB_PERMS;
+const W = SOC ? { admin: 'Society Admin', path: '/society', one: 'society', Crest: 'Society logo' } : { admin: 'Club Admin', path: '/club', one: 'club', Crest: 'Club crest' };
+const ofKind = list => list.filter(c => (c.kind === 'society') === SOC);
+if (SOC) {
+  document.title = `${W.admin} · Leaderboard`; $('gate').querySelector('h1').textContent = W.admin; $('side').setAttribute('aria-label', W.admin);
+  document.querySelector('link[rel=manifest]').href = '/society-manifest.json'; document.querySelector('meta[name=apple-mobile-web-app-title]').content = W.admin;
+}
+
 // ── The server ───────────────────────────────────────────────────
 const support = /^k_[a-z0-9]{10}$/.test(new URLSearchParams(location.search).get('support') ?? '') ? new URLSearchParams(location.search).get('support') : null;
-let CLUB = null, ME = null, COUNTS = {}, courseIds = [], myClubs = [], inside = false;
+let CLUB = null, ME = null, COUNTS = {}, ACCESS = null, courseIds = [], myClubs = [], inside = false;
 const may = (...p) => p.some(x => ME?.perms.includes(x));
 async function ask(path, method = 'GET', body) {
   let r;
@@ -34,7 +45,7 @@ async function ask(path, method = 'GET', body) {
   if (r.ok && j) return j.data ?? j;
   if (r.status === 401 && inside) signedOut();
   const e = j?.error;
-  throw Object.assign(new Error(e?.message ?? (typeof e === 'string' ? e : r.status === 404 ? 'Club Admin is not on the server yet.' : 'Something went wrong. Please try again.')), { status: r.status, code: e?.code ?? j?.code, problems: e?.problems });
+  throw Object.assign(new Error(e?.message ?? (typeof e === 'string' ? e : r.status === 404 ? `${W.admin} is not on the server yet.` : 'Something went wrong. Please try again.')), { status: r.status, code: e?.code ?? j?.code, problems: e?.problems });
 }
 const api = (path = '', method, body) => ask(`/clubs/${CLUB?.id ?? support}${path}`, method, body);
 const signedOut = () => { inside = false; if ($('ask').open) $('ask').close(); $('comps').removeAttribute('src'); loadedFrame = null; if (support) gate('stop', 'Your Course Admin sign-in has ended.'); else gate('login', 'Your sign-in has ended. Please sign in again.'); };
@@ -71,13 +82,13 @@ const saveCsv = (what, rows) => { save(`${slug()}-${what}-${today()}.csv`, toCsv
 
 // ── Pages ────────────────────────────────────────────────────────
 // Each draws itself into #main. acts: what its buttons do. leave() answers false to stay, when something is not saved.
-const PAGES = [['home', 'Overview'], ['comps', 'Competitions'], ['members', 'Members'], ['course', 'Course'], ['staff', 'Captains & admins'], ['reports', 'Reports', 'reports'], ['scores', 'Scores for handicap'], ['settings', 'Club settings'], ['activity', 'Activity', 'staff']];
+const PAGES = [['home', 'Overview'], ['comps', 'Competitions'], ['members', 'Members'], ['course', 'Course'], ['staff', 'Captains & admins'], ['reports', 'Reports', 'reports'], ['scores', 'Scores for handicap'], ['settings', SOC ? 'Society settings' : 'Club settings'], ['activity', 'Activity', 'staff']].filter(p => !SOC || !['course', 'scores'].includes(p[0]));
 const draws = {}; let now = null, acts = {}, dirty = () => false, turn = 0;
 const show = (html, a = {}) => { $('main').innerHTML = html; acts = a; };
 function menu() {
   $('links').innerHTML = PAGES.filter(p => !p[2] || may(p[2])).map(([k, t]) => `<a href="#${k}"${now === k ? ' aria-current="page"' : ''}${k === 'scores' ? ' class="is-off"' : ''}>${esc(k === 'course' && courseIds.length > 1 ? 'Courses' : t)}${k === 'scores' ? '<small>Soon</small>' : ''}</a>`).join('');
   $('club-name').innerHTML = `${CLUB.crest ? logoOf(CLUB.crest) : ''}<span>${esc(CLUB.name)}</span>`;
-  $('who').innerHTML = support ? '<b>Leaderboard support</b><a href="/admin">Back to Course Admin</a>' : `<b>${esc(ME.name)}</b>${esc(ME.title ?? '')}${myClubs.length > 1 ? '<button type="button" data-out="clubs">Change club</button>' : ''}<button type="button" data-out="out">Sign out</button>`;
+  $('who').innerHTML = support ? '<b>Leaderboard support</b><a href="/admin">Back to Course Admin</a>' : `<b>${esc(ME.name)}</b>${esc(ME.title ?? '')}${myClubs.length > 1 ? '<button type="button" data-out="clubs">Change ${W.one}</button>' : ''}<button type="button" data-out="out">Sign out</button>`;
 }
 async function go() {
   const [page, ...rest] = (location.hash.slice(1) || 'home').split('/'), known = PAGES.find(p => p[0] === page && (!p[2] || may(p[2]))) ? page : 'home', mine = ++turn;
@@ -114,17 +125,25 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') document.bod
 // ── Overview ─────────────────────────────────────────────────────
 draws.home = async (_, still) => {
   const [home, { comps }] = await Promise.all([api(), api('/comps')]); if (!still()) return;
-  CLUB = home.club; COUNTS = home.counts; menu();
+  CLUB = home.club; COUNTS = home.counts; ACCESS = home.access; menu();
   const open = comps.filter(c => c.status === 'open'), todo = [];
   if (may('members') && !COUNTS.members) todo.push('<a href="#members/upload">Upload your members</a> from a CSV file, so you can pick them for competitions.');
-  if (may('brand') && !CLUB.crest) todo.push('<a href="#settings">Add the club’s crest</a>. It goes on the course and on every new competition.');
+  if (may('brand') && !CLUB.crest) todo.push(SOC ? '<a href="#settings">Add the society’s logo</a>. It goes on your side in every new Club Match.' : '<a href="#settings">Add the club’s crest</a>. It goes on the course and on every new competition.');
   if (may('staff') && COUNTS.staff < 2) todo.push('<a href="#staff">Add your captains and admins</a>, and choose what each may do.');
   show(`${top(esc(CLUB.name))}
     <div class="stats"><a href="#members"><b>${(COUNTS.members ?? 0).toLocaleString('en-GB')}</b>active members</a><a href="#comps"><b>${open.length}</b>open competitions</a><a href="#staff"><b>${COUNTS.staff}</b>captains and admins</a></div>
     ${COUNTS.imported ? `<p class="small" style="margin-bottom:16px">Handicap indexes last uploaded ${when(COUNTS.imported)}.</p>` : ''}
     ${todo.length ? box('To get started', '', `<ul class="lines">${todo.map(t => `<li>${t}</li>`).join('')}</ul>`) : ''}
+    ${ACCESS ? box('What your members can start', '', accessText()) : ''}
     <h2 style="margin:26px 0 10px">Open competitions</h2>${compTable(open.slice(0, 8), 'No competitions are open.')}`);
 };
+
+/** What the society's access covers. Nothing here says which members have it: that would tell one person about another's account. */
+function accessText() {
+  const has = Object.keys(STARTS).filter(k => ACCESS.may.includes(k)).map(k => STARTS[k]), names = has.length > 1 ? `${has.slice(0, -1).join(', ')} and ${has.at(-1)}` : has[0];
+  return `<p style="margin-top:6px">${has.length ? `Your society’s access covers <b>${names}</b>. You can set them up here, and your active members can start them in the app.` : 'Your society has no access to start competitions yet. Ask Leaderboard to switch it on.'}${ACCESS.on ? '' : ' For now everyone on Leaderboard can start any competition, so nothing is held back.'}</p>
+    ${has.length ? '<p class="small" style="margin-top:8px">A member gets this when the email on your members list is the recovery email they have confirmed in the app. It stops when you make them inactive.</p>' : ''}`;
+}
 
 // ── Competitions ─────────────────────────────────────────────────
 const teamsLine = c => (c.teams?.[0] && c.teams?.[1] ? `${c.teams[0]} v ${c.teams[1]}` : ''), progress = c => (c.kind === 'league' ? plural(c.fixtures ?? 0, 'fixture') : c.status !== 'open' ? plural(c.rounds ?? 0, 'round') : `${c.closed ?? 0} of ${plural(c.rounds ?? 0, 'round')} closed`);
@@ -155,7 +174,7 @@ function openComp(path) {
   if (loadedFrame === CLUB.id) { $('comps').contentWindow.openPage?.(path); return; }
   loadedFrame = CLUB.id; $('comps').src = `/club-comps.html#${CLUB.id}${support ? '!support' : ''}`;
 }
-window.clubHost = { want: () => want, club: () => CLUB, me: () => ME, courses: () => courseIds, signedOut, list: () => to('comps'), title: t => { document.title = `${t} · ${CLUB.name}`; }, opened: path => { const h = '#comps/' + path; if (location.hash !== h) { history.replaceState(null, '', h); last = h; } } };
+window.clubHost = { want: () => want, club: () => CLUB, me: () => ME, courses: () => courseIds, access: () => ACCESS, home: W.path, signedOut, list: () => to('comps'), title: t => { document.title = `${t} · ${CLUB.name}`; }, opened: path => { const h = '#comps/' + path; if (location.hash !== h) { history.replaceState(null, '', h); last = h; } } };
 
 // ── Members ──────────────────────────────────────────────────────
 let people = [], find = { q: '', cat: '', off: false };
@@ -340,8 +359,8 @@ draws.staff = async (_, still) => {
   const { staff } = await api('/staff'); if (!still()) return;
   const full = may('staff'), name = Object.fromEntries(PERMS), state = s => (!s.perms.length ? '' : s.ready ? pill('Can sign in', 'green') : s.invitedAt ? pill('Invited', 'amber') : pill('Not invited', 'grey'));
   const row = s => `<tr data-find="${esc(`${s.name} ${s.title ?? ''} ${s.email ?? ''} ${s.perms.map(p => name[p]).join(' ')}`.toLowerCase())}"><td>${full ? btn('edit', esc(s.name), 'link', s.id) : `<b>${esc(s.name)}</b>`}${s.you ? ' <span class="small">(you)</span>' : ''}<small>${esc(s.title ?? '')}</small></td>${full ? `<td class="wide-only">${esc(s.email ?? '–')}</td>` : ''}<td>${s.perms.length === PERMS.length ? 'Everything' : s.perms.map(p => name[p]).join(', ') || '<span class="small">In the directory only</span>'}</td>${full ? `<td>${state(s)}</td>` : ''}</tr>`;
-  show(`${top('Captains & admins', 'Who does what at the club. People with a tick can sign in here with their email, a password and a code we email them.', full ? btn('add', 'Add someone', 'main') : '')}
-    <div class="tools"><input type="search" id="s-q" placeholder="Search by name or title" aria-label="Search captains and admins"></div>${table(['Name', ...(full ? [['Email', 'wide-only']] : []), 'May do', ...(full ? ['Sign-in'] : [])], staff.map(row), '<b>Nobody yet</b>Add the people who run the club’s golf.')}`, { add: () => edit(null), edit: id => edit(staff.find(s => s.id === id)) });
+  show(`${top('Captains & admins', `Who does what at the ${W.one}. People with a tick can sign in here with their email, a password and a code we email them.`, full ? btn('add', 'Add someone', 'main') : '')}
+    <div class="tools"><input type="search" id="s-q" placeholder="Search by name or title" aria-label="Search captains and admins"></div>${table(['Name', ...(full ? [['Email', 'wide-only']] : []), 'May do', ...(full ? ['Sign-in'] : [])], staff.map(row), `<b>Nobody yet</b>Add the people who run the ${W.one}’s golf.`)}`, { add: () => edit(null), edit: id => edit(staff.find(s => s.id === id)) });
   $('s-q').addEventListener('input', e => { const q = e.target.value.trim().toLowerCase(); $('main').querySelectorAll('[data-find]').forEach(r => { r.hidden = !!q && !r.dataset.find.includes(q); }); });
   async function edit(s) {
     const above = s?.perms.some(p => !may(p)), lock = p => !may(p) || (s?.you && p === 'staff') || (above && !may(p));
@@ -354,7 +373,7 @@ draws.staff = async (_, still) => {
         ${s && !s.you && !above ? `<p>${s.perms.length && !s.ready ? '<button type="button" class="link" data-x="invite">Send the invitation again</button><br>' : ''}<button type="button" class="link" data-x="remove" style="color:var(--red)">Take ${esc(s.name)} off the staff</button></p>` : ''}`,
       wire: f => {
         if (!s && may('members')) f.elements.name.addEventListener('change', () => { const hit = known.filter(m => m.name === f.elements.name.value && m.email); if (hit.length === 1 && !f.elements.email.value) f.elements.email.value = hit[0].email; });
-        f.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', async () => { $('ask').close(); try { if (b.dataset.x === 'invite') { const got = await api(`/staff/${s.id}/invite`, 'POST', {}); toast(got.ready ? 'They already have a sign-in' : 'Invitation sent'); } else if (await dialog({ title: `Take ${s.name} off the staff?`, text: 'They can’t open Club Admin from this moment. What they did stays in the history.', yes: 'Take them off', danger: true })) { await api(`/staff/${s.id}`, 'DELETE'); toast('Done'); } go(); } catch (e) { tell('That was not done', e.message); } }));
+        f.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', async () => { $('ask').close(); try { if (b.dataset.x === 'invite') { const got = await api(`/staff/${s.id}/invite`, 'POST', {}); toast(got.ready ? 'They already have a sign-in' : 'Invitation sent'); } else if (await dialog({ title: `Take ${s.name} off the staff?`, text: `They can’t open ${W.admin} from this moment. What they did stays in the history.`, yes: 'Take them off', danger: true })) { await api(`/staff/${s.id}`, 'DELETE'); toast('Done'); } go(); } catch (e) { tell('That was not done', e.message); } }));
       },
       run: v => api(`/staff${s ? `/${s.id}` : ''}`, s ? 'PATCH' : 'POST', { name: v.name, title: v.title, ...(s?.you || above ? {} : { email: v.email }), perms: PERMS.map(p => p[0]).filter(p => (lock(p) ? s?.perms.includes(p) : v[`p_${p}`])) }) });
     if (!out) return;
@@ -369,12 +388,12 @@ draws.reports = async (_, still) => {
   const d = new Date(), FROM = { year: [`${d.getFullYear()}-01-01`, 'This year'], twelve: [new Date(d.getFullYear() - 1, d.getMonth(), d.getDate()).toLocaleDateString('sv-SE'), 'Last 12 months'], all: ['', 'All time'] };
   const draw = () => {
     const r = report(raw, people, FROM[span][0]), part = r.active ? Math.round((r.played / r.active) * 100) : 0, most = Math.max(1, ...r.games.map(g => g.rounds));
-    show(`${top('Reports', 'From rounds that have been closed in the club’s own competitions.')}
+    show(`${top('Reports', `From rounds that have been closed in the ${W.one}’s own competitions.`)}
       <div class="chips" role="group" aria-label="Period" style="margin-top:0">${Object.entries(FROM).map(([k, [, t]]) => `<button type="button" data-act="span" data-id="${k}" aria-pressed="${span === k}">${t}</button>`).join('')}</div>
       <p style="margin-bottom:16px">${r.rounds ? `<b>${r.played.toLocaleString('en-GB')} of ${plural(r.active, 'active member')}</b> (${part}%) played in ${plural(r.comps, 'competition')} over ${plural(r.rounds, 'round')}.${r.others ? ` ${plural(r.others, 'other player')}, such as visitors, ${r.others === 1 ? 'is' : 'are'} not counted.` : ''}` : 'No rounds have been closed in this period.'}</p>
       ${r.rounds ? `<div class="split"><div><h2 style="margin-bottom:10px">Participation</h2>${table(['Member', ['Competitions', 'n'], ['Rounds', 'n'], ['Last played', 'wide-only']], r.players.slice(0, 100).map(p => `<tr><td>${esc(p.name)}</td><td class="n">${p.comps}</td><td class="n">${p.rounds}</td><td class="wide-only">${day(p.last)}</td></tr>`), '<b>No members have played</b>')}${r.players.length > 100 ? `<p class="more small">The first 100 of ${r.players.length}. The download has them all.</p>` : ''}<p style="margin-top:12px">${btn('part', 'Download CSV')}</p></div>
       <div><h2 style="margin-bottom:10px">Formats played</h2>${table(['Format', ['Rounds', 'n'], ['Players', 'n'], ['', 'wide-only']], r.games.map(g => `<tr><td>${esc(g.game)}</td><td class="n">${g.rounds}</td><td class="n">${g.players}</td><td class="wide-only" style="width:34%"><div aria-hidden="true" style="height:10px;margin-top:6px;border-radius:5px;background:var(--accent);width:${Math.max(3, (g.rounds / most) * 100)}%"></div></td></tr>`))}<p style="margin-top:12px">${btn('games', 'Download CSV')}</p></div></div>` : ''}
-      <h2 style="margin:32px 0 10px">Your club’s data</h2><section class="box"><p>Everything here is the club’s, and you can download it whenever you like. What you get depends on what you may see.</p><div class="acts" style="margin-top:14px">${btn('members', 'Members (CSV)')}${btn('comps', 'Competitions (CSV)')}${btn('everything', 'Everything (JSON)', 'main')}</div><p class="small" id="r-note" role="status" style="margin-top:10px"></p></section>`, {
+      <h2 style="margin:32px 0 10px">Your ${W.one}’s data</h2><section class="box"><p>Everything here is the ${W.one}’s, and you can download it whenever you like. What you get depends on what you may see.</p><div class="acts" style="margin-top:14px">${btn('members', 'Members (CSV)')}${btn('comps', 'Competitions (CSV)')}${btn('everything', 'Everything (JSON)', 'main')}</div><p class="small" id="r-note" role="status" style="margin-top:10px"></p></section>`, {
       span: k => { span = k; draw(); },
       part: () => saveCsv('participation', [['Member', 'Category', 'Competitions', 'Rounds', 'Last played'], ...r.players.map(p => [p.name, p.category, p.comps, p.rounds, p.last]), ...people.filter(m => m.status === 'active' && !r.players.some(p => p.id === m.id)).map(m => [m.name, m.category, 0, 0, ''])]),
       games: () => saveCsv('formats', [['Format', 'Rounds', 'Players'], ...r.games.map(g => [g.game, g.rounds, g.players])]),
@@ -382,7 +401,7 @@ draws.reports = async (_, still) => {
       comps: async () => { const { comps } = await api('/comps'); saveCsv('competitions', [['Name', 'Type', 'Code', 'Starts', 'Status', 'Rounds', 'Rounds closed', 'Players', 'Teams'], ...comps.map(c => [c.name, KIND[c.kind], c.code, c.starts, STATUS[c.status], c.rounds, c.closed, c.players, teamsLine(c)])]); },
       everything: async () => {
         const note = t => { const n = $('r-note'); if (n) n.textContent = t; }; note('Collecting…');
-        const [{ comps }, { courses }, { staff }] = await Promise.all([api('/comps'), api('/courses'), api('/staff')]), out = { club: CLUB, downloadedAt: new Date().toISOString(), members: people, staff, courses, competitions: [], notRead: [] };
+        const [{ comps }, { courses }, { staff }] = await Promise.all([api('/comps'), SOC ? { courses: [] } : api('/courses'), api('/staff')]), out = { [W.one]: CLUB, downloadedAt: new Date().toISOString(), members: people, staff, ...(SOC ? {} : { courses }), competitions: [], notRead: [] };
         for (const c of courses) c.history = (await api(`/courses/${c.id}/history`)).history;
         if (may('members')) out.uploads = (await api('/members/imports')).imports;
         if (may('comps')) out.teams = (await api('/teams')).teams;
@@ -409,11 +428,11 @@ draws.settings = async (_, still) => {
   const home = await api(); if (!still()) return; CLUB = home.club; menu();
   const can = may('brand'), pic = (slot, ver, title, text) => `<section class="box"><h2>${title}</h2><p class="small">${text}</p><div class="look" style="margin-top:14px">${ver ? logoOf(ver, title) : '<span class="none">None yet</span>'}${can ? `<div class="acts"><label class="second pick">${ver ? 'Change' : 'Add a picture'}<input type="file" accept="image/*" data-pic="${slot}" aria-label="${title}"></label>${ver ? btn('off', 'Take off', 'second', slot) : ''}</div>` : ''}</div></section>`;
   const was = { name: CLUB.name, colour: CLUB.colour ?? '#1e3a5f', colour2: CLUB.colour2 ?? '#ffffff', sponsor: CLUB.sponsor ?? '' };
-  show(`${top('Club settings', 'How the club looks in its competitions.')}<div class="split">${pic('crest', CLUB.crest, 'Club crest', 'Goes on the course and on every new competition.')}${pic('sponsor', CLUB.sponsorArt, 'Sponsor’s logo', 'Filled in on new Club Matches. You can change it for one match.')}</div>
-    <section class="box" style="margin-top:16px"><form id="b-form" class="grid"><label class="f" style="grid-column:1/-1">Club name<input name="name" maxlength="60" required value="${esc(was.name)}"${can ? '' : ' disabled'}></label><label class="f">Main colour<input type="color" name="colour" value="${was.colour}"${can ? '' : ' disabled'}></label><label class="f">Second colour<input type="color" name="colour2" value="${was.colour2}"${can ? '' : ' disabled'}></label><label class="f">Sponsor’s name<input name="sponsor" maxlength="40" value="${esc(was.sponsor)}"${can ? '' : ' disabled'}></label>${can ? '<div style="grid-column:1/-1"><button class="main">Save</button></div>' : ''}</form></section>
+  show(`${top(SOC ? 'Society settings' : 'Club settings', `How the ${W.one} looks in its competitions.`)}<div class="split">${pic('crest', CLUB.crest, W.Crest, SOC ? 'On these pages, and filled in for your side in every new Club Match.' : 'Goes on the course and on every new competition.')}${pic('sponsor', CLUB.sponsorArt, 'Sponsor’s logo', 'Filled in on new Club Matches. You can change it for one match.')}</div>
+    <section class="box" style="margin-top:16px"><form id="b-form" class="grid"><label class="f" style="grid-column:1/-1">${SOC ? 'Society' : 'Club'} name<input name="name" maxlength="60" required value="${esc(was.name)}"${can ? '' : ' disabled'}></label><label class="f">Main colour<input type="color" name="colour" value="${was.colour}"${can ? '' : ' disabled'}></label><label class="f">Second colour<input type="color" name="colour2" value="${was.colour2}"${can ? '' : ' disabled'}></label><label class="f">Sponsor’s name<input name="sponsor" maxlength="40" value="${esc(was.sponsor)}"${can ? '' : ' disabled'}></label>${can ? '<div style="grid-column:1/-1"><button class="main">Save</button></div>' : ''}</form></section>
     ${support ? '' : `<h2 style="margin:28px 0 10px">Your sign-in</h2><section class="box"><p>You sign in with your email, your password and a code we email you. A sign-in lasts a day.</p><div class="acts" style="margin-top:12px">${btn('reset', 'Change my password')}${btn('everywhere', 'Sign out everywhere', 'danger')}</div></section>`}`, {
     off: async slot => { await api(`/brand/${slot}`, 'PUT', { data: null }); resetFrame(); toast('Taken off'); go(); },
-    reset: async () => { const { session } = await ask('/auth/state'); await ask('/auth/forgot', 'POST', { email: session.email }); tell('Check your email', 'We have sent you a link to choose a new password. It works for 30 minutes.'); },
+    reset: async () => { const { session } = await ask('/auth/state'); await ask('/auth/forgot', 'POST', { email: session.email, society: SOC }); tell('Check your email', 'We have sent you a link to choose a new password. It works for 30 minutes.'); },
     everywhere: async () => { if (await dialog({ title: 'Sign out everywhere?', text: 'Every browser you are signed in on is signed out, including this one.', yes: 'Sign out', danger: true })) { await ask('/auth/sign-out-everywhere', 'POST', {}); leave(); } },
   });
   const form = $('b-form'), vals = () => Object.fromEntries(new FormData(form));
@@ -428,7 +447,7 @@ draws.activity = async (_, still) => {
 };
 
 // ── Signing in ───────────────────────────────────────────────────
-const GATES = { login: 'Sign in to run your club’s golf.', code: 'We have emailed you a 6-digit code. It works for 10 minutes.', forgot: 'We will email you a link to choose a password.', password: 'Choose a password for Club Admin.', clubs: 'Which club?', stop: '' };
+const GATES = { login: `Sign in to run your ${W.one}’s golf.`, code: 'We have emailed you a 6-digit code. It works for 10 minutes.', forgot: 'We will email you a link to choose a password.', password: `Choose a password for ${W.admin}.`, clubs: `Which ${W.one}?`, stop: '' };
 let login = null, link = null;
 const LOGIN = 'lbclub-login';
 function gate(which, error = '', note = '') {
@@ -441,39 +460,42 @@ function gate(which, error = '', note = '') {
 }
 const onGate = (which, run) => $('f-' + which).addEventListener('submit', async e => { e.preventDefault(); const b = e.target.querySelector('.main'); b.disabled = true; $('gate-error').textContent = ''; try { await run(); } catch (x) { if (x.code === 'start_again') gate('login', x.message); else $('gate-error').textContent = x.message; } b.disabled = false; });
 document.querySelectorAll('[data-gate]').forEach(b => b.addEventListener('click', () => gate(b.dataset.gate)));
-onGate('login', async () => { const got = await ask('/auth/login', 'POST', { email: $('g-email').value, password: $('g-password').value }); login = got.login; try { sessionStorage.setItem(LOGIN, login); } catch { /* private window */ } $('g-password').value = ''; $('g-code').value = ''; gate('code'); });
+onGate('login', async () => { const got = await ask('/auth/login', 'POST', { email: $('g-email').value, password: $('g-password').value, society: SOC }); login = got.login; try { sessionStorage.setItem(LOGIN, login); } catch { /* private window */ } $('g-password').value = ''; $('g-code').value = ''; gate('code'); });
 onGate('code', async () => { const got = await ask('/auth/code', 'POST', { login, code: $('g-code').value }); try { sessionStorage.removeItem(LOGIN); } catch { /* private window */ } await choose(got.clubs); });
-onGate('forgot', async () => { await ask('/auth/forgot', 'POST', { email: $('g-forgot').value }); gate('login', '', 'If that address has Club Admin, a link is on its way. Check your email.'); });
+onGate('forgot', async () => { await ask('/auth/forgot', 'POST', { email: $('g-forgot').value, society: SOC }); gate('login', '', `If that address has ${W.admin}, a link is on its way. Check your email.`); });
 onGate('password', async () => { if ($('g-new').value !== $('g-new2').value) throw new Error('The two passwords are not the same.'); const got = await ask('/auth/password', 'POST', { token: link, password: $('g-new').value }); $('f-password').reset(); $('g-email').value = got.email; gate('login', '', 'Password saved. Now sign in with it.'); $('g-password').focus(); });
-$('g-resend').addEventListener('click', async () => { try { await ask('/auth/resend', 'POST', { login }); $('gate-error').textContent = ''; $('gate-note').textContent = 'Another code is on its way.'; } catch (x) { if (x.code === 'start_again') gate('login', x.message); else $('gate-error').textContent = x.message; } });
+$('g-resend').addEventListener('click', async () => { try { await ask('/auth/resend', 'POST', { login, society: SOC }); $('gate-error').textContent = ''; $('gate-note').textContent = 'Another code is on its way.'; } catch (x) { if (x.code === 'start_again') gate('login', x.message); else $('gate-error').textContent = x.message; } });
 $('gate-clubs').addEventListener('click', e => { const b = e.target.closest('[data-club]'); if (b) enter(b.dataset.club).catch(x => { $('gate-error').textContent = x.message; }); });
 $('who').addEventListener('click', async e => { const k = e.target.dataset?.out; if (!k || (dirty() && !await dialog({ title: 'Leave without saving?', yes: 'Leave', no: 'Stay', danger: true }))) return; if (k === 'clubs') { inside = false; resetFrame(); gate('clubs'); } else { await ask('/auth/logout', 'POST', {}).catch(() => {}); leave(); } });
 /** Nothing a club typed stays on a shared computer. */
-function leave() { inside = false; try { Object.keys(localStorage).filter(k => k.startsWith(MINE)).forEach(k => localStorage.removeItem(k)); } catch { /* private window */ } dirty = () => false; location.replace('/club'); location.reload(); }
+function leave() { inside = false; try { Object.keys(localStorage).filter(k => k.startsWith(MINE)).forEach(k => localStorage.removeItem(k)); } catch { /* private window */ } dirty = () => false; location.replace(W.path); location.reload(); }
 async function choose(clubs) {
-  myClubs = clubs; if (!clubs.length) { gate('login', 'Your email is not on any club’s staff any more. Ask the club.'); return; }
+  myClubs = ofKind(clubs);
+  // One sign-in opens both kinds, so someone who only has the other goes there
+  if (!myClubs.length && clubs.length) { location.replace(SOC ? '/club' : '/society'); return; }
+  clubs = myClubs; if (!clubs.length) { gate('login', `Your email is not on any ${W.one}’s staff any more. Ask the ${W.one}.`); return; }
   let was = null; try { was = localStorage.getItem('lbclub-last'); } catch { /* private window */ }
   const c = clubs.length === 1 ? clubs[0] : clubs.find(x => x.id === was);
   if (c) await enter(c.id); else gate('clubs');
 }
 async function enter(id) {
   if (CLUB?.id !== id) { people = []; find = { q: '', cat: '', off: false }; resetFrame(); }
-  CLUB = { id }; const home = await api(); CLUB = home.club; ME = home.me; COUNTS = home.counts; courseIds = home.courses; inside = true;
+  CLUB = { id }; const home = await api(); CLUB = home.club; ME = home.me; COUNTS = home.counts; ACCESS = home.access; courseIds = home.courses; inside = true;
   try { if (!support) localStorage.setItem('lbclub-last', id); } catch { /* private window */ }
   $('gate').hidden = true; $('app').hidden = false; document.body.classList.toggle('has-support', !!support); $('support').hidden = !support;
-  if (support) $('support').innerHTML = `<span><b>Viewing as Club Admin: ${esc(CLUB.name)}</b> — via system admin<i>. The club can see what you do here.</i></span><a href="/admin">Back<i> to Course Admin</i></a>`;
+  if (support) $('support').innerHTML = `<span><b>Viewing as ${W.admin}: ${esc(CLUB.name)}</b> — via system admin<i>. The ${W.one} can see what you do here.</i></span><a href="/admin">Back<i> to Course Admin</i></a>`;
   last = location.hash; await go();
 }
 async function start() {
-  navigator.serviceWorker?.register('/club-sw.js', { scope: '/club' }).catch(() => {});
+  navigator.serviceWorker?.register('/club-sw.js', { scope: W.path }).catch(() => {});
   const m = /^#(join|reset)=([\w-]+)$/.exec(location.hash);
-  if (m) { link = m[2]; history.replaceState(null, '', '/club'); gate('password'); if (m[1] === 'join') $('gate-intro').textContent = 'Welcome. Choose a password for Club Admin.'; return; }
+  if (m) { link = m[2]; history.replaceState(null, '', W.path); gate('password'); if (m[1] === 'join') $('gate-intro').textContent = `Welcome. Choose a password for ${W.admin}.`; return; }
   try {
     if (support) { await enter(support); return; }
     const s = await ask('/auth/state');
     if (s.session) { await choose(s.clubs); return; }
     try { login = sessionStorage.getItem(LOGIN); } catch { /* private window */ }
     gate(login ? 'code' : 'login');
-  } catch (e) { gate(support ? 'stop' : 'login', support && e.status === 401 ? 'Sign in to Course Admin first, then open the club from its course.' : e.message); }
+  } catch (e) { gate(support ? 'stop' : 'login', support && e.status === 401 ? (SOC ? 'Sign in to Course Admin first, then open the society from Societies.' : 'Sign in to Course Admin first, then open the club from its course.') : e.message); }
 }
 start();

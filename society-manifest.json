@@ -1,0 +1,29 @@
+{
+  "id": "/society",
+  "name": "Leaderboard Society Admin",
+  "short_name": "Society Admin",
+  "description": "Members and competitions for golf societies on Leaderboard",
+  "start_url": "/society",
+  "scope": "/society",
+  "display": "standalone",
+  "theme_color": "#061a38",
+  "background_color": "#edf2f9",
+  "icons": [
+    {
+      "src": "/admin-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/admin-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/admin-icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

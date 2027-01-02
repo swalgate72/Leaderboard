@@ -9,30 +9,30 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270102b';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270102b';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270102b';
-import { teeTag } from './tee-pill.js?v=20270102b';
-import { isTwoMatches, matchParts } from '../scoring.js?v=20270102b';
-import { boardHtml, signed } from './board.js?v=20270102b';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270102c';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270102c';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270102c';
+import { teeTag } from './tee-pill.js?v=20270102c';
+import { isTwoMatches, matchParts } from '../scoring.js?v=20270102c';
+import { boardHtml, signed } from './board.js?v=20270102c';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20270102b';
-import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, TEAMS, teeGroup, teeGroupNo } from './cup.js?v=20270102b';
-import { createCup } from './ryder.js?v=20270102b';
-import { isSquad } from './captain.js?v=20270102b';
-import { RYDER_RULES } from './ryder-setup.js?v=20270102b';
-import { teamPage, teamsPage } from './my-team.js?v=20270102b';
-import { teamsOf, nameOf } from './team-store.js?v=20270102b';
-import { dress, picture, courseLogoUrl } from './club.js?v=20270102b';
-import { clubNameOf, clubsFrom } from './course-sync.js?v=20270102b';
-import { createLeagues } from './league-pages.js?v=20270102b';
-import { createCopy } from './club-copy.js?v=20270102b';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270102b';
-import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270102b';
-import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270102b';
-import { startWizard as openWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270102b';
+} from './standings.js?v=20270102c';
+import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, TEAMS, teeGroup, teeGroupNo } from './cup.js?v=20270102c';
+import { createCup } from './ryder.js?v=20270102c';
+import { isSquad } from './captain.js?v=20270102c';
+import { RYDER_RULES } from './ryder-setup.js?v=20270102c';
+import { teamPage, teamsPage } from './my-team.js?v=20270102c';
+import { teamsOf, nameOf } from './team-store.js?v=20270102c';
+import { dress, picture, courseLogoUrl } from './club.js?v=20270102c';
+import { clubNameOf, clubsFrom } from './course-sync.js?v=20270102c';
+import { createLeagues } from './league-pages.js?v=20270102c';
+import { createCopy } from './club-copy.js?v=20270102c';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270102c';
+import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270102c';
+import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270102c';
+import { startWizard as openWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270102c';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
@@ -349,10 +349,11 @@ export function createTournaments(app) {
   const tabs = () => `<div class="th-tabs">${seg('tab', [['now', 'Current'], ['past', 'History']], tab)}</div>`, tabSegs = { tab: v => hub(v) };
   // ── What this player may start ─────────────────────────────────
   // Given to a player's account in Course Admin. The server refuses the rest, so this only decides what is shown. The last
-  // answer is kept for when there is no signal. A golf club's own pages go by its staff's permissions instead.
+  // answer is kept for when there is no signal. A golf club's own pages go by its staff's permissions instead, and a
+  // society's by what the society may start as well (app.allowed).
   const KINDS = { tournament: ['Tournament', 'a tournament'], ryder: ['Ryder Cup', 'a Ryder Cup'], club: ['Club Match', 'a Club Match'], league: ['League', 'a league'] }, ACCESS = 'lb-access';
   let access = read(ACCESS, null);
-  const may = k => !!app.hub || access?.on === false || !!access?.may?.includes(k);
+  const may = k => (app.hub ? app.allowed?.(k) ?? true : access?.on === false || !!access?.may?.includes(k));
   /** Asks the server. True when the answer is not what was shown. */
   async function lookAccess() {
     if (app.hub) return false;

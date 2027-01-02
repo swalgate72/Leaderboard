@@ -7,8 +7,8 @@
 // picked from the club's members. Setups not yet published stay in this browser, under the club's own name.
 // ================================================================
 const host = parent.clubHost;
-if (!host || parent === window) { location.replace('/club'); throw new Error('Opened by itself'); }
-const WORKER = 'https://leaderboardsync.sw-77d.workers.dev', SITE = 'https://ldrbd.app/', V = '20270102b';
+if (!host || parent === window) { location.replace(host?.home ?? '/club'); throw new Error('Opened by itself'); }
+const WORKER = 'https://leaderboardsync.sw-77d.workers.dev', SITE = 'https://ldrbd.app/', V = '20270102c';
 const [CLUB, asSupport] = location.hash.slice(1).split('!'), KEEP = `lbclub:${CLUB}:`, $ = id => document.getElementById(id);
 
 // ── This club's own storage ──────────────────────────────────────
@@ -121,7 +121,8 @@ async function start() {
     sheet, closeSheet, store, logo: { get: async () => (crest ? { data: crest } : null), set: async () => {}, delete: async () => {} },
     team: { get: () => club('/teams'), set: v => club('/teams', 'PUT', { teams: v.teams }).catch(e => { toast(e.message); throw e; }) },
     membersList: () => ['Name,Handicap Index,CDH', ...friends.filter(m => m.hcp != null).map(m => [m.name, m.hcp < 0 ? `+${-m.hcp}` : m.hcp, m.cdh ?? ''].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\n'),
-    club: () => ({ colour: teamColour, sponsor: C.sponsor, sponsorArt }),
+    club: () => ({ colour: teamColour, sponsor: C.sponsor, sponsorArt, ...(C.kind === 'society' ? { name: C.name, crest } : {}) }),   // a golf club's name and crest come from its course
+    allowed: k => { const a = host.access(); return !a || !a.on || a.may.includes(k); },   // a society's own access. The server refuses the rest
     workerUrl: WORKER, siteUrl: SITE, qr, scan: () => {}, toast, showCopy: (title, copy) => sheet({ title, html: `<label class="su-field"><input type="text" readonly value="${esc(copy)}" aria-label="${esc(title)}"></label>`, wire: el => el.querySelector('input').select(), buttons: [{ label: 'Done', main: true }] }),
     changed: () => {}, account: async () => null, friendsChanged: () => {}, round: () => null, startRound: async () => null, openRound: async () => false, endRound: () => false, adoptHoles: async () => false, editHoleOf: () => {}, tryHole: async () => null, lostScoring: () => {}, toScoring: () => {},
     older: { open: () => {}, find: async () => false }, hub: () => { keepDraft(); host.list(); }, scoreElsewhere,
