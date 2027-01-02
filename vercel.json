@@ -13,6 +13,10 @@
       "destination": "/club.html"
     },
     {
+      "source": "/society",
+      "destination": "/club.html"
+    },
+    {
       "source": "/admin",
       "destination": "/admin-courses.html"
     },
@@ -81,7 +85,7 @@
       ]
     },
     {
-      "source": "/(club|club.html|club-sw.js)",
+      "source": "/(club|society|club.html|club-sw.js)",
       "headers": [
         {
           "key": "X-Robots-Tag",
@@ -124,6 +128,11 @@
     {
       "source": "/Club",
       "destination": "/club",
+      "permanent": false
+    },
+    {
+      "source": "/Society",
+      "destination": "/society",
       "permanent": false
     },
     {

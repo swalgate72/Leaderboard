@@ -6,15 +6,15 @@
 // given what it needs as T by js/ryder.js. The server decides who may do what: see Club Match in cloudflare-worker.js.
 // ================================================================
 
-import { esc, plural, list, gate } from './setup-ui.js?v=20270102b';
-import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270102b';
-import { currentRound, roundClosed } from './standings.js?v=20270102b';
-import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270102b';
-import { resultFiles, giveFile, base64 } from './club-file.js?v=20270102b';
-import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270102b';
-import { shrinkPicture, asData } from './club-picture.js?v=20270102b';
-import { clubCourse } from './course-sync.js?v=20270102b';
-import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270102b';
+import { esc, plural, list, gate } from './setup-ui.js?v=20270102c';
+import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270102c';
+import { currentRound, roundClosed } from './standings.js?v=20270102c';
+import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270102c';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270102c';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270102c';
+import { shrinkPicture, asData } from './club-picture.js?v=20270102c';
+import { clubCourse } from './course-sync.js?v=20270102c';
+import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270102c';
 
 const $ = id => document.getElementById(id);
 const tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');

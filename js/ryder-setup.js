@@ -4,17 +4,17 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270102b';
-import { openRules } from './setup.js?v=20270102b';
-import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270102b';
-import { holesOf } from './standings.js?v=20270102b';
-import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270102b';
-import { pickFromTeam, teamButtons } from './my-team.js?v=20270102b';
-import { teamsOf, teamNamed, keepLogo, sameName, captainOf } from './team-store.js?v=20270102b';
-import { clubsPart, clubsWhy, setClub, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270102b';
-import { clubCourse } from './course-sync.js?v=20270102b';
-import { swapSides, venueOf } from './club-copy.js?v=20270102b';
-import { snapCourse, label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270102b';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270102c';
+import { openRules } from './setup.js?v=20270102c';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270102c';
+import { holesOf } from './standings.js?v=20270102c';
+import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270102c';
+import { pickFromTeam, teamButtons } from './my-team.js?v=20270102c';
+import { teamsOf, teamNamed, keepLogo, sameName, captainOf } from './team-store.js?v=20270102c';
+import { clubsPart, clubsWhy, setClub, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270102c';
+import { clubCourse } from './course-sync.js?v=20270102c';
+import { swapSides, venueOf } from './club-copy.js?v=20270102c';
+import { snapCourse, label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270102c';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -236,7 +236,7 @@ export function startCupWizard(ctx, { draft, club = false }) {
     if (club) {
       d.settings.ties = 'countback';
       const side = colour => ({ ...team('', ''), colour: COLOURS.find(c => c[0] === colour)[1] }), look = app.club?.();   // in Club Admin, the club's own colour and sponsor
-      Object.assign(d, { auto: d.name || '', cup: { ...d.cup, club: true, teams: { blue: { ...side('Navy'), ...(look?.colour ? { colour: look.colour } : {}) }, red: side(look?.colour === side('Maroon').colour ? 'Navy' : 'Maroon') }, sponsor: { name: look?.sponsor ?? '', ...(look?.sponsorArt ? { art: look.sponsorArt } : {}) } }, rounds: [{ ...d.rounds[0], game: 'betterball' }] });
+      Object.assign(d, { auto: d.name || '', cup: { ...d.cup, club: true, teams: { blue: { ...side('Navy'), ...(look?.colour ? { colour: look.colour } : {}), ...(look?.name ? { name: look.name, short: shortOf(look.name), ...(look.crest ? { art: look.crest } : {}) } : {}) }, red: side(look?.colour === side('Maroon').colour ? 'Navy' : 'Maroon') }, sponsor: { name: look?.sponsor ?? '', ...(look?.sponsorArt ? { art: look.sponsorArt } : {}) } }, rounds: [{ ...d.rounds[0], game: 'betterball' }] });
       d.settings.game = 'club';
       // A league's fixture comes with its clubs, format, course and date
       if (d.league?.fixture) {
