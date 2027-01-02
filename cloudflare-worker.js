@@ -334,7 +334,7 @@ export default {
 
     // POST /tournament — create a new tournament
     if (method === 'POST' && path === '/tournament') {
-      return handleTournamentCreate(request, env);
+      return await accessStop(request, env, ctx, 'tournament') ?? handleTournamentCreate(request, env);
     }
 
     // GET /tournament/:code — fetch tournament details
@@ -2292,7 +2292,7 @@ async function leagueMake(request, env, ctx) {
   const body = await t2body(request, T2_MAX_BODY), lg = body && leagueBody(body);
   if (!lg || typeof lg === 'string') return t2fail('invalid', lg || 'Some details are missing');
   if (!/^[0-9a-f]{64}$/.test(body.organiserHash ?? '')) return t2fail('invalid', 'organiserHash required');
-  const bad = await leagueLinks(env, lg, []); if (bad) return bad;
+  const bad = await accessStop(request, env, ctx, 'league') ?? await leagueLinks(env, lg, []); if (bad) return bad;
   const code = await t2newCode(env);
   if (!code) return t2fail('busy', 'Could not make a code. Try again.', 503);
   ctx?.waitUntil?.(leagueTidy(env).catch(e => console.error('league tidy', e)));
@@ -2854,9 +2854,10 @@ async function routeT2(request, env, ctx, method, path) {
   if (extra != null) return err('Not found', 404);
 
   // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once. fast: and saving a score does not wait for KV
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1, leagueOrder: 1 } : {}), approve: 1, clubAdmin: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1, leagueOrder: 1 } : {}), approve: 1, clubAdmin: 1, access: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
   if (rawCode === 'league' && !what && method === 'POST') return leagueMake(request, env, ctx);
+  if (rawCode === 'access' && !what && method === 'GET') return accessMine(request, env, ctx);
 
   if (!rawCode) {
     if (method !== 'POST') return err('Not found', 404);
@@ -2866,6 +2867,7 @@ async function routeT2(request, env, ctx, method, path) {
     if (!f?.name || !f.settings || !f.rounds || !players) return t2fail('invalid', 'Some tournament details are missing or not valid');
     if (!/^[0-9a-f]{64}$/.test(body.organiserHash ?? '')) return t2fail('invalid', 'organiserHash required');
     if (squads(f) && !await cupReady(env)) return t2fail('not_configured', 'The Ryder Cup is not ready on the server yet', 503);
+    const stop = await accessStop(request, env, ctx, !f.cup ? 'tournament' : f.cup.club ? 'club' : 'ryder', body.inLeague); if (stop) return stop;
     if (f.settings.dual && !await dualReady(env)) f.settings.dual = false;
     const code = await t2newCode(env);
     if (!code) return t2fail('busy', 'Could not make a code. Try again.', 503);
@@ -4781,6 +4783,7 @@ async function apiExportAccount(env, auth) {
     recoveryEmail: email ? { hint: email.hint, addedAt: email.created_at, confirmedAt: email.verified_at } : null,
     recoveryEmailMoves: moves.map(m => ({ at: m.at, moved: m.to_player_id === me ? 'to this profile' : 'to another profile' })),
     recoveryCodes: codes.map(c => ({ createdAt: c.created_at, usedAt: c.last_used_at, replacedOrUsedAt: c.revoked_at })),
+    mayStart: (await accessOf(env, 'player', me)).map(g => ({ what: ACCESS[g.kind]?.title ?? g.kind, from: g.source, since: g.at, until: g.endsAt })),
     friends: friends.map(f => ({ id: f.id, displayName: f.display_name, since: f.created_at })),
     invitesCreated: invites,
     cloudBackup: backup ? { revision: backup.revision, sizeBytes: backup.size_bytes, createdAt: backup.updated_at, versionsKept: versions.length } : null,
@@ -4809,6 +4812,7 @@ async function apiDeleteAccount(request, env, auth) {
     // They stay on a Ryder Cup's lists by name, no longer tied to the account
     cupRun(env, 'UPDATE cup_people SET player_id = NULL WHERE player_id = ?', me), cupRun(env, 'UPDATE cup_teams SET captain_player_id = NULL WHERE captain_player_id = ?', me), cupRun(env, 'UPDATE cup_invites SET used_by = NULL WHERE used_by = ?', me),
   ]).catch(() => {});   // no Ryder Cup has been made yet
+  if (await accessReady(env)) await cupRun(env, `DELETE FROM access_grants WHERE holder = 'player' AND holder_id = ?`, me).run();
   await env.DB.batch([
     ...[...ids].map(id => deleteBackupBlobStatement(env, id)),
     env.DB.prepare('DELETE FROM backup_versions WHERE player_id = ?').bind(me),
@@ -5764,7 +5768,14 @@ const ADMIN_ROUTES = [
   ['POST',   /^\/tournaments\/([A-Za-z0-9]+)\/approve$/, 'admin', 'Approved a tournament round', viaTournaments, tournTarget],
   ['POST',   /^\/tournaments\/([A-Za-z0-9]+)\/close$/, 'admin', 'Closed a tournament', viaTournaments, tournTarget],
   ['DELETE', /^\/tournaments\/([A-Za-z0-9]+)$/,    'admin', 'Deleted a tournament', viaTournaments, tournTarget],
+  ['GET',    /^\/players$/,                        'admin', null, accessPlayers],
+  ['PUT',    /^\/players\/rule$/,                 'admin', 'Changed who can start competitions', accessRule,
+    async (env, m, request) => { const b = await request.clone().json().catch(() => null); return b?.on ? 'Only players with a tick' : 'Everyone'; }],
+  ['PUT',    /^\/players\/([\w-]{1,60})\/access$/, 'admin', 'Changed a player’s access', accessSet,
+    async (env, [id], request) => { const b = await request.clone().json().catch(() => null), p = await env.DB.prepare('SELECT display_name FROM players WHERE id = ?').bind(id).first(); return `${p?.display_name ?? 'Unknown player'}: ${ACCESS[b?.kind]?.title ?? '?'} ${b?.on ? 'on' : 'off'}`; }],
   ['GET',    /^\/clubs$/,                          'admin', null, caAdminList],
+  ['GET',    /^\/clubs\/course\/([\w-]{1,60})$/,  'admin', null, caAdminStatus],
+  ['POST',   /^\/clubs\/invite$/,                 'admin', null, caAdminInvite],   // caClub() writes it down
   ['POST',   /^\/clubs\/open$/,                   'admin', null, caOpen],   // opening the club's page is what is written down: see caHome()
   ['GET',    /^\/kv-list$/,                        'admin', null, c => handleAdminKvList(c.request, c.env, c.url)],
   ['GET',    /^\/kv-get$/,                         'admin', null, c => handleAdminKvGet(c.request, c.env, c.url)],
@@ -5904,6 +5915,93 @@ async function adminRevokeToken({ env, m }) {
   if (!gone) return apiErr('not_found', 'No such token.', 404);
   await env.DB.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE token_id = ? AND revoked_at IS NULL').bind(ts, m[0]).run();
   return apiOk({ revoked: true });
+}
+
+// ================================================================
+// WHO MAY START WHAT
+//
+// Starting a tournament, Ryder Cup, Club Match or league needs access to that kind. It is given to a player's account in
+// Course Admin, under Players. Anything already set up is run with its organiser's and captains' keys, as ever.
+//   access_grants  one row for each thing somebody has been given. source says how they came by it:
+//                    manual  ticked by an admin
+//                    club    from their club's own access (source_ref = the club). Nothing writes these yet
+//                    paid    bought (source_ref = the purchase, ends_at = when it runs out). Nothing writes these yet
+//                  holder is 'player' or 'club'. A row with an ends_at in the past gives nothing.
+//   access_rule    'on' = the rule counts. Off until an admin switches it on, so that organisers can be ticked first
+// ================================================================
+const ACCESS = {
+  tournament: { title: 'Tournament Admin', a: 'a tournament' }, ryder: { title: 'Ryder Cup Admin', a: 'a Ryder Cup' },
+  club: { title: 'Club Match Admin', a: 'a Club Match' }, league: { title: 'League Admin', a: 'a league' },
+};
+const ACCESS_TABLES = [
+  `CREATE TABLE IF NOT EXISTS access_grants (holder TEXT NOT NULL, holder_id TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL, source_ref TEXT NOT NULL DEFAULT '', given_by TEXT, at TEXT NOT NULL, ends_at TEXT, PRIMARY KEY (holder, holder_id, kind, source, source_ref))`,
+  `CREATE TABLE IF NOT EXISTS access_rule (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
+];
+const accessMade = new WeakSet(), accessFree = new WeakSet();   // accessFree: requests made for a golf club
+async function accessReady(env) {
+  if (!env.DB) return false;
+  if (!accessMade.has(env.DB)) try { await env.DB.batch(ACCESS_TABLES.map(s => env.DB.prepare(s))); accessMade.add(env.DB); } catch (e) { console.error('access tables', e && e.message); return false; }
+  return true;
+}
+const accessOn = async env => (await cupRun(env, `SELECT v FROM access_rule WHERE k = 'on'`).first())?.v === '1';
+const accessOf = async (env, holder, id) => (await accessReady(env) ? cupAll(env, 'SELECT kind, source, at, given_by AS by, ends_at AS endsAt FROM access_grants WHERE holder = ? AND holder_id = ? AND (ends_at IS NULL OR ends_at > ?) ORDER BY at', holder, id, nowIso()) : []);
+const accessKinds = rows => Object.keys(ACCESS).filter(k => rows.some(r => r.kind === k));
+
+/** GET /t/access: { on, may } for the app, which only shows what this player may start. */
+async function accessMine(request, env, ctx) {
+  const on = await accessReady(env) && await accessOn(env), me = await cupAccount(request, env, ctx);
+  return json({ on, may: me ? accessKinds(await accessOf(env, 'player', me.id)) : [] });
+}
+/**
+ * The refusal for someone who may not start this kind, or null. inLeague: a Club Match that goes in a league, which
+ * whoever runs that league may set up: { code, secret } for a league already going, { fresh: true } for the first of a season.
+ */
+async function accessStop(request, env, ctx, kind, inLeague = null) {
+  if (accessFree.has(request) || !env.DB) return null;
+  if (!await accessReady(env)) return t2fail('busy', 'The server is busy. Try again in a minute.', 503);
+  if (!await accessOn(env)) return null;
+  const me = await cupAccount(request, env, ctx), may = me ? accessKinds(await accessOf(env, 'player', me.id)) : [];
+  if (may.includes(kind)) return null;
+  if (kind === 'club' && inLeague) {
+    if (inLeague.fresh === true && may.includes('league')) return null;
+    const league = /^[A-Z0-9]{6}$/.test(inLeague.code ?? '') && typeof inLeague.secret === 'string' ? await leagueOf(env, inLeague.code) : null;
+    if (league && !league.deleted_at && JSON.parse(league.body).status !== 'finished' && sameText(await sha256Hex(inLeague.secret), league.secret_hash)) return null;
+  }
+  // An app from before this sends no account with a tournament
+  if (!request.headers.get('Authorization')) return t2fail('no_access', 'The server could not tell who you are. Close the app, open it again and try once more.', 403);
+  return t2fail('no_access', `You don’t have access to start ${ACCESS[kind].a}. Ask Leaderboard to switch it on for you.`, 403);
+}
+
+// ── Course Admin, Players ────────────────────────────────────────
+const ACCESS_PAGE = 50;
+/** GET /admin-api/players?q=&ticked=1&from=N. Those with a tick come first, then whoever used the app last. */
+async function accessPlayers({ env, url }) {
+  if (!await accessReady(env)) return apiErr('not_configured', 'The access tables could not be made.', 503);
+  const q = creqText(url.searchParams.get('q'), 60)?.toLowerCase() ?? '', ticked = url.searchParams.get('ticked') === '1' ? 1 : 0, from = Math.max(0, parseInt(url.searchParams.get('from'), 10) || 0);
+  const rows = await cupAll(env, `SELECT * FROM (SELECT p.id, p.display_name AS name, p.handicap_index AS hcp, p.created_at AS since, (SELECT MAX(d.last_seen_at) FROM devices d WHERE d.player_id = p.id) AS seen,
+      EXISTS (SELECT 1 FROM access_grants g WHERE g.holder = 'player' AND g.holder_id = p.id) AS has FROM players p WHERE p.status = 'active' AND (?1 = '' OR instr(lower(p.display_name), ?1) > 0))
+    WHERE ?2 = 0 OR has = 1 ORDER BY has DESC, COALESCE(seen, since) DESC, id LIMIT ?3 OFFSET ?4`, q, ticked, ACCESS_PAGE + 1, from), list = rows.slice(0, ACCESS_PAGE);
+  const given = await cupAll(env, `SELECT holder_id AS id, kind, source, at, ends_at AS endsAt FROM access_grants WHERE holder = 'player' AND holder_id IN (SELECT value FROM json_each(?)) ORDER BY at`, JSON.stringify(list.map(p => p.id)));
+  const n = await cupRun(env, `SELECT (SELECT COUNT(*) FROM players WHERE status = 'active') AS players, (SELECT COUNT(DISTINCT g.holder_id) FROM access_grants g JOIN players p ON p.id = g.holder_id WHERE g.holder = 'player' AND p.status = 'active') AS ticked`).first();
+  return apiOk({ on: await accessOn(env), ...n, more: rows.length > ACCESS_PAGE, list: list.map(({ has: _h, ...p }) => ({ ...p, access: given.filter(g => g.id === p.id).map(({ id: _i, ...g }) => g) })) });
+}
+/** PUT /admin-api/players/:id/access { kind, on }: one tick. Access from a club or a purchase is not touched by it. */
+async function accessSet({ request, env, m, session }) {
+  const { body } = await readJson(request), kind = body?.kind, [id] = m;
+  if (!Object.hasOwn(ACCESS, kind ?? '') || typeof body.on !== 'boolean') return apiErr('invalid', 'Send { kind, on }.', 422);
+  if (!await accessReady(env)) return apiErr('not_configured', 'The access tables could not be made.', 503);
+  if (!await cupRun(env, `SELECT 1 AS y FROM players WHERE id = ? AND status = 'active'`, id).first()) return apiErr('not_found', 'That player’s account is no longer there.', 404);
+  await (body.on ? cupRun(env, `INSERT OR IGNORE INTO access_grants (holder, holder_id, kind, source, given_by, at) VALUES ('player', ?, ?, 'manual', ?, ?)`, id, kind, session.who, nowIso())
+    : cupRun(env, `DELETE FROM access_grants WHERE holder = 'player' AND holder_id = ? AND kind = ? AND source = 'manual'`, id, kind)).run();
+  return apiOk({ access: (await accessOf(env, 'player', id)).map(({ by: _b, ...g }) => g) });
+}
+/** PUT /admin-api/players/rule { on }: whether the ticks count. */
+async function accessRule({ request, env }) {
+  const { body } = await readJson(request);
+  if (typeof body?.on !== 'boolean') return apiErr('invalid', 'Send { on }.', 422);
+  if (!await accessReady(env)) return apiErr('not_configured', 'The access tables could not be made.', 503);
+  await cupRun(env, `INSERT INTO access_rule (k, v) VALUES ('on', ?1) ON CONFLICT (k) DO UPDATE SET v = ?1`, body.on ? '1' : '0').run();
+  return apiOk({ on: body.on });
 }
 
 // ================================================================
@@ -6459,6 +6557,7 @@ const caTrust = new WeakSet();
 const caT2 = (env, ctx, from, method, path, body, trusted) => {
   const req = new Request('https://club.invalid' + path, { method, headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': from.headers.get('CF-Connecting-IP') || 'unknown' }, ...(method === 'GET' || body == null ? {} : { body }) });
   if (trusted) caTrust.add(req);
+  accessFree.add(req);   // what a club may start is its own staff's ticks, which caProxy() has looked at
   return handleT2(req, env, ctx, method, new URL(req.url).pathname);
 };
 /** What a change to a whole tournament needs: closing and awarding is 'results', anything else is 'comps'. */
@@ -6594,16 +6693,45 @@ async function caExported({ may, method, body, log }) {
 // POST /admin-api/clubs/open { courseId }: the club that looks after a course, made the first time it is asked for
 async function caOpen({ request, env }) {
   if (!await caReady(env)) return apiErr('not_configured', 'The Club Admin tables could not be made.', 503);
-  const { body } = await readJson(request), course = /^[\w-]{1,60}$/.test(body?.courseId ?? '') ? await env.COURSE_LIBRARY?.get('course:approved:' + body.courseId, { type: 'json' }) : null;
-  if (!course) return apiErr('not_found', 'There is no such course in the library.', 404);
+  const { body } = await readJson(request), club = await caClubOf(env, body?.courseId);
+  return club ? apiOk(club) : apiErr('not_found', 'There is no such course in the library.', 404);
+}
+/** The club that looks after a course, made if it has none yet. Null when there is no such course. */
+async function caClubOf(env, courseId) {
+  const course = /^[\w-]{1,60}$/.test(courseId ?? '') ? await env.COURSE_LIBRARY?.get('course:approved:' + courseId, { type: 'json' }) : null;
+  if (!course) return null;
   const find = () => cupRun(env, 'SELECT c.id, c.name FROM ca_courses k JOIN ca_clubs c ON c.id = k.club_id WHERE k.course_id = ?', course.id).first(), had = await find();
-  if (had) return apiOk(had);
+  if (had) return had;
   const id = caId('k'), name = t2text(course.name.split(/\s+[-–—]\s+/)[0].replace(/\s*\([^)]*\)\s*$/, ''), 60) || t2text(course.name, 60);
   await cupRun(env, 'INSERT INTO ca_clubs (id, name, crest, created_at) VALUES (?, ?, ?, ?)', id, name, LOGO(course).logo ?? null, nowIso()).run();
   await caGiveCourse(env, id, course);
   const now = await find();
   if (now.id !== id) await cupRun(env, 'DELETE FROM ca_clubs WHERE id = ?', id).run();   // two presses at once: the first one's club is the one
-  return apiOk(now);
+  return now;
+}
+/** The first admin of a club, asked by email to choose a password. They may do everything in their club. */
+async function caAdminInvite({ request, env, ctx, url }) {
+  if (!await caReady(env)) return apiErr('not_configured', 'The Club Admin tables could not be made.', 503);
+  const { body: b } = await readJson(request), email = cleanEmail(b?.email);
+  if (!t2text(b?.name, 40)) return caBad('Enter their name.');
+  if (!email) return caBad('That email address is not right.');
+  const club = await caClubOf(env, b.courseId);
+  if (!club) return apiErr('not_found', 'There is no such course in the library.', 404);
+  const req = new Request('https://club.invalid/staff', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: request.headers.get('Cookie') ?? '', 'X-Admin-Request': '1', 'X-Club-Support': '1', 'CF-Connecting-IP': request.headers.get('CF-Connecting-IP') || 'unknown' }, body: JSON.stringify({ name: b.name, title: b.title, email, perms: CA_PERMS }) });
+  const res = await caClub(req, env, ctx, url, club.id, ['staff'], 'POST');
+  return res.ok ? apiOk({ club, invited: (await res.json()).data.invited }) : res;
+}
+/** What Course Admin shows about the club on a course: who can sign in, its access, the last members list and what it changed. */
+async function caAdminStatus({ env, m }) {
+  const club = await caReady(env) ? await cupRun(env, 'SELECT c.id, c.name FROM ca_courses k JOIN ca_clubs c ON c.id = k.club_id WHERE k.course_id = ?', m[0]).first() : null;
+  if (!club) return apiOk({ club: null });
+  const [staff, n, imported, changes, access] = await Promise.all([
+    cupAll(env, `SELECT s.name, s.title, s.email, s.invited_at AS invitedAt, a.id IS NOT NULL AS ready, (SELECT MAX(created_at) FROM ca_sessions x WHERE x.account_id = a.id) AS lastIn FROM ca_staff s LEFT JOIN ca_accounts a ON a.email = s.email WHERE s.club_id = ? AND s.removed_at IS NULL AND s.perms <> '[]' ORDER BY s.name COLLATE NOCASE LIMIT 50`, club.id),
+    cupRun(env, `SELECT (SELECT COUNT(*) FROM ca_members WHERE club_id = ?1 AND status = 'active') AS members, (SELECT COUNT(*) FROM ca_comps WHERE club_id = ?1) AS comps`, club.id).first(),
+    cupRun(env, 'SELECT at, who, file, counts FROM ca_imports WHERE club_id = ? ORDER BY at DESC LIMIT 1', club.id).first(),
+    cupAll(env, `SELECT l.id, l.course_id AS courseId, l.at, l.who, l.lines FROM ca_course_log l JOIN ca_courses k ON k.course_id = l.course_id WHERE k.club_id = ? AND l.kind IN ('edit', 'restore') AND l.at > ? ORDER BY l.id DESC LIMIT 20`, club.id, inMs(-14 * 864e5)),
+    accessOf(env, 'club', club.id)]);
+  return apiOk({ club, ...n, staff: staff.map(s => ({ ...s, ready: !!s.ready })), imported: imported && { ...imported, counts: JSON.parse(imported.counts) }, changes: changes.map(x => ({ ...x, lines: JSON.parse(x.lines) })), access });
 }
 /** Which courses have a club with someone in it, for the course list. And what clubs have changed lately. */
 async function caAdminList({ env }) {

@@ -9,30 +9,30 @@
 // server were typed by other people, so everything shown goes through esc().
 // ================================================================
 
-import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270102a';
-import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270102a';
-import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270102a';
-import { teeTag } from './tee-pill.js?v=20270102a';
-import { isTwoMatches, matchParts } from '../scoring.js?v=20270102a';
-import { boardHtml, signed } from './board.js?v=20270102a';
+import { gameById, isPairsGame, mostDrives, TOURNAMENT_RULES } from './formats.js?v=20270102b';
+import { esc, plural, list, chevron, courseRow, initials, openRules, settingsLine, flowHandicaps, roundPlan, shotsByHole } from './setup.js?v=20270102b';
+import { stepBar, beforeDraw, redrawn, gate } from './setup-ui.js?v=20270102b';
+import { teeTag } from './tee-pill.js?v=20270102b';
+import { isTwoMatches, matchParts } from '../scoring.js?v=20270102b';
+import { boardHtml, signed } from './board.js?v=20270102b';
 import {
   standings, prizes, groupStates, currentRound, groupCard, holeStats, holesOf, handicapFor, gameName, isLow, isTeamGame, ownBall, minInGroup, missingHole,
   makeGroups, addGroup, roomiest, matchRun, redraw as redrawGroups, autoHandicaps, groupOf, roundClosed, MAX_ON_PHONE,
-} from './standings.js?v=20270102a';
-import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, TEAMS, teeGroup, teeGroupNo } from './cup.js?v=20270102a';
-import { createCup } from './ryder.js?v=20270102a';
-import { isSquad } from './captain.js?v=20270102a';
-import { RYDER_RULES } from './ryder-setup.js?v=20270102a';
-import { teamPage, teamsPage } from './my-team.js?v=20270102a';
-import { teamsOf, nameOf } from './team-store.js?v=20270102a';
-import { dress, picture, courseLogoUrl } from './club.js?v=20270102a';
-import { clubNameOf, clubsFrom } from './course-sync.js?v=20270102a';
-import { createLeagues } from './league-pages.js?v=20270102a';
-import { createCopy } from './club-copy.js?v=20270102a';
-import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270102a';
-import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270102a';
-import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270102a';
-import { startWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270102a';
+} from './standings.js?v=20270102b';
+import { isCup, isClub, cupKind, cupGame, onPoints, cupSettings, matches, teamOf, other, sideIds, TEAMS, teeGroup, teeGroupNo } from './cup.js?v=20270102b';
+import { createCup } from './ryder.js?v=20270102b';
+import { isSquad } from './captain.js?v=20270102b';
+import { RYDER_RULES } from './ryder-setup.js?v=20270102b';
+import { teamPage, teamsPage } from './my-team.js?v=20270102b';
+import { teamsOf, nameOf } from './team-store.js?v=20270102b';
+import { dress, picture, courseLogoUrl } from './club.js?v=20270102b';
+import { clubNameOf, clubsFrom } from './course-sync.js?v=20270102b';
+import { createLeagues } from './league-pages.js?v=20270102b';
+import { createCopy } from './club-copy.js?v=20270102b';
+import { isHidden, canRestore, statusOf, isOver, countdown, dayOf, historyList, KEEP_REMOVED } from './tourn-history.js?v=20270102b';
+import { createDual, dualOn, joinLog, isOff, holeKey, otherSide, markHtml, markKey, roundNo, slotsOf, slotOf, dropSlots, allLost } from './dual.js?v=20270102b';
+import { createLive, createGlow, liveText, withCards, waitFor } from './live.js?v=20270102b';
+import { startWizard as openWizard, readDraft, saveDraft, clearDraft, roundsPart, groupsPart, pairsPart, pairsAsTheyAre, optionsPart, addPage, shotsHtml, label, seg, footer, newId, dayText, holesText, firstNames, rowName, courseProblem, shuffle } from './tourn-setup.js?v=20270102b';
 
 const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 const PENDING = 'lb-tourn-pending', OUTBOX = 'lb-tourn-outbox', FORGOTTEN = 'lb-cup-forgotten';
@@ -259,7 +259,7 @@ export function createTournaments(app) {
 
   const ctx = {
     app, sheet, closeSheet, page, hub: () => (leagueBack && leagueBack.match === view?.code ? leagueBack.back() : hub()), choose: () => choose(), pickCourse, pickClub, leagues: { tablePart: (...a) => leagues.tablePart(...a), open: () => leagues.choices(), get: code => leagues.choice(code), crest: (code, id) => leagues.crestData(code, id) },
-    startCup: (draft, asClub) => cup.wizard(draft, asClub), startPlain: seed => startWizard(ctx, { seed }),
+    may: k => may(k), startCup: (draft, asClub) => cup.wizard(draft, asClub), startPlain: seed => startWizard(ctx, { seed }),
     askIndex(name, now, done) {
       sheet({
         title: name, html: `<label class="su-field"><span>Handicap index</span><input id="ti-index" type="text" inputmode="decimal" autocomplete="off" value="${esc(now)}"></label><p class="su-why" data-why id="ti-err"></p>`,
@@ -281,7 +281,7 @@ export function createTournaments(app) {
         let got; try { got = await api('/cup'); } catch (e) { throw e.code === 'offline' ? e : notReady(); }
         if (!(got.v >= 2) || (isClub(t) && !got.club)) throw notReady();
       }
-      const made = readDraft()?.id, { code } = await api('', 'POST', { ...(t.cup ? cup.asSent(t) : t), organiser: who?.name ?? t.players.find(p => p.id === me)?.name ?? '', organiserHash: await sha256(secret) }, null, { account: !!t.cup });
+      const made = readDraft()?.id, { code } = await api('', 'POST', { ...(t.cup ? cup.asSent(t) : t), organiser: who?.name ?? t.players.find(p => p.id === me)?.name ?? '', organiserHash: await sha256(secret), ...(isClub(t) && league && !may('club') ? { inLeague: league.code ? { code: league.code, secret: leagues.secretOf(league.code) } : { fresh: true } } : {}) }, null, { account: !app.hub || !!t.cup });
       clearDraft();
       if (made) await forget({ code: `draft-${made}` });
       const rec = { ...blank(code), me, secret, name: t.name, status: 'open' };
@@ -347,6 +347,33 @@ export function createTournaments(app) {
   // THE LIST
   // ================================================================
   const tabs = () => `<div class="th-tabs">${seg('tab', [['now', 'Current'], ['past', 'History']], tab)}</div>`, tabSegs = { tab: v => hub(v) };
+  // ── What this player may start ─────────────────────────────────
+  // Given to a player's account in Course Admin. The server refuses the rest, so this only decides what is shown. The last
+  // answer is kept for when there is no signal. A golf club's own pages go by its staff's permissions instead.
+  const KINDS = { tournament: ['Tournament', 'a tournament'], ryder: ['Ryder Cup', 'a Ryder Cup'], club: ['Club Match', 'a Club Match'], league: ['League', 'a league'] }, ACCESS = 'lb-access';
+  let access = read(ACCESS, null);
+  const may = k => !!app.hub || access?.on === false || !!access?.may?.includes(k);
+  /** Asks the server. True when the answer is not what was shown. */
+  async function lookAccess() {
+    if (app.hub) return false;
+    let now;
+    try { const { on, may: list } = await api('/access', 'GET', null, null, { account: true }); now = { on, may: list }; } catch (e) { if (e.status !== 404) return false; now = { on: false, may: [] }; }   // 404: a server from before this
+    const was = JSON.stringify(access); access = now; write(ACCESS, now);
+    return was !== JSON.stringify(now);
+  }
+  // Whoever runs a league can set up its matches, whatever else they may start
+  const runs = code => leagues.choices().some(l => l.code === code);
+  const mayMake = (kind, { league = null, part = null } = {}) => may(kind) || (kind === 'club' && (league?.code ? runs(league.code) : league?.fresh ? may('league') : part === 'league' && (may('league') || leagues.choices().length > 0)));
+  const mayCopy = rec => may('club') || !!(rec.live?.league && leagues.spot(rec.live.league.code, rec.code));
+  const madeKind = d => (d?.kind !== 'cup' ? 'tournament' : d.cup?.club ? 'club' : 'ryder');
+  const noAccess = kind => sheet({ title: `You can’t start ${KINDS[kind][1]}`, text: 'Ask Leaderboard to switch it on for you. Anything you have already set up is kept.', buttons: [{ label: 'OK', main: true }] });
+  function startWizard(c, x = {}) {
+    const d = x.resume ? readDraft() : null, kind = d ? madeKind(d) : x.kind === 'cup' ? 'ryder' : x.kind ?? 'tournament';
+    if (mayMake(kind, d ?? x.seed)) { openWizard(c, x); return; }
+    if (shown !== 'hub' && shown !== 'choose') hub();
+    noAccess(kind);
+  }
+
   async function hub(to = tab) {
     if (app.hub) { view = null; backTo = leagueBack = null; dress(null); app.hub(to); return; }   // Club Admin has its own list (club-comps.js)
     tab = to; view = null; backTo = leagueBack = null; dress(null);
@@ -364,26 +391,28 @@ export function createTournaments(app) {
       return `<button type="button" class="su-row" data-a="open" data-v="${r.code}"><span class="su-id"><b>${esc(t.name)}</b><small>${[day ? dayText(day) : '', t.rounds.length > 1 ? `Round ${n} of ${t.rounds.length}` : '', playersOf(r)].filter(Boolean).join(', ')}<br>${who}</small></span>${mayClose(r) && allIn(r, n) ? tag('Ready to approve', 'lime') : live ? tag('LIVE', 'lime') : chevron}</button>`;
     };
     const draw = () => {
+      const can = Object.keys(KINDS).filter(may).map(k => KINDS[k][0]), teams = may('club') || may('ryder') || own.length || mine().some(r => r.cap);   // saved teams are a captain's
       const on = mine().filter(r => r.status !== 'finished' && !r.gone), lgs = leagues.listed(), unsent = drafts.filter(d => !d.removedAt).sort((a, b) => b.editedAt - a.editedAt);
       page({
         key: 'hub', title: 'Tournaments and Competitions', meta: 'Play, captain, organise and follow', nav: true, back: () => app.goHome(),
         segs: tabSegs,
-        body: `${tabs()}${cup.banners()}<button type="button" class="tn-big is-lime" data-a="new"><span class="su-id"><b>Start new</b><small>Tournament, Ryder Cup, Club Match or League</small></span>${chevron}</button>
+        body: `${tabs()}${cup.banners()}${can.length ? `<button type="button" class="tn-big is-lime" data-a="new"><span class="su-id"><b>Start new</b><small>${can.length > 1 ? `${can.slice(0, -1).join(', ')} or ${can.at(-1)}` : can[0]}</small></span>${chevron}</button>` : ''}
           <button type="button" class="tn-big" data-a="join"><span class="su-id"><b>Join a tournament</b><small>Enter a code, scan a QR or open a link</small></span>${chevron}</button>
-          <button type="button" class="tn-big" data-a="team"><span class="su-id"><b>My teams</b><small>${esc(own.slice(0, 3).map(nameOf).join(', '))}${own.length > 3 ? ` and ${own.length - 3} more` : ''}${own.length ? '' : 'Save the players you choose from as captain'}</small></span>${chevron}</button>
+          ${!teams ? '' : `<button type="button" class="tn-big" data-a="team"><span class="su-id"><b>My teams</b><small>${esc(own.slice(0, 3).map(nameOf).join(', '))}${own.length > 3 ? ` and ${own.length - 3} more` : ''}${own.length ? '' : 'Save the players you choose from as captain'}</small></span>${chevron}</button>`}
           ${unsent.length ? `${label('Not published yet')}<div class="su-card">${unsent.map(d => `<div class="su-row"><button type="button" class="tn-open su-id" data-a="draft" data-v="${d.code}"><b>${esc(d.name || 'New tournament')}</b><small>${['Carry on setting it up', countdown(d)].filter(Boolean).join('. ')}</small></button><button type="button" class="su-pill" data-a="bin" data-v="${d.code}" aria-label="Remove ${esc(d.name || 'New tournament')}">Remove</button></div>`).join('')}</div>` : ''}
           ${part('On now', on.filter(begun))}${part('To be played', on.filter(r => !begun(r)).sort((a, b) => firstDay(a).localeCompare(firstDay(b))))}
           ${lgs}
-          ${on.length || unsent.length || lgs ? '' : '<p class="su-lead su-gap">Nothing open at the moment. Matches you set up or are added to show here, and finished ones are in History.</p>'}
+          ${on.length || unsent.length || lgs ? '' : `<p class="su-lead su-gap">Nothing open at the moment. ${can.length ? 'Matches you set up or are added to' : 'Tournaments and matches you are in'} show here, and finished ones are in History.</p>`}
           <button type="button" class="tn-link" data-a="rules">How tournaments work</button>`,
         on: {
-          new: () => { if (draft?.name) askDraft(); else choose(); }, draft: v => carryDraft(v), join: () => join(),
+          new: () => { if (draft?.name && mayMake(madeKind(draft), draft)) askDraft(); else choose(); }, draft: v => carryDraft(v), join: () => join(),
           ...leagues.listOn(draw), team: () => teamsPage(ctx, () => hub()), capt: v => enterCaptain(all.get(v)), bin: v => leave(drafts.find(d => d.code === v)), open: v => open(v), older: v => app.older.open(v), rules: () => openRules(TOURNEY_RULES),
         },
       });
     };
     const askDraft = () => sheet({ title: `Finish setting up ${draft.name}?`, text: 'It is saved as far as you got. If you start a different one, this one stays on your list.', buttons: [{ label: 'Carry on', main: true, run: () => startWizard(ctx, { resume: true }) }, { label: 'Start a different one', run: () => { clearDraft(); choose(); } }, { label: 'Cancel', quiet: true }] });
     draw();
+    lookAccess().then(news => news && shown === 'hub' && isShown() && draw());
     const live = mine().filter(r => r.status !== 'finished').sort((a, b) => !!a.gone - !!b.gone).slice(0, 6);
     if (live.length) { await Promise.allSettled(live.map(r => refresh(r.code))); if (shown === 'hub' && isShown()) draw(); }
     lookAgain(() => shown === 'hub' && isShown() && draw());
@@ -406,10 +435,10 @@ export function createTournaments(app) {
     const card = (a, title, text) => `<button type="button" class="tn-big" data-a="${a}"><span class="su-id"><b>${title}</b><small>${text}</small></span>${chevron}</button>`;
     page({
       key: 'choose', title: 'Choose format', meta: 'Tournaments and Competitions', nav: true, back: () => hub(),
-      body: `${card('plain', 'Tournament', 'Several groups, one leaderboard. Stableford, Stroke Play, pairs and teams')}
-        ${card('ryder', 'Ryder Cup', 'Blue v Red, captains, blind picks')}
-        <div class="tn-big club-new"><span class="su-id"><b>Club Match ${tag('New', 'lime')}</b><small>Two clubs with their colours and crests, handicap lists, captains, blind picks and a live board. One-off or part of a league</small></span><button type="button" class="su-next" data-a="club">Set up club match</button></div>
-        ${card('league', `League ${tag('New', 'lime')}`, 'Your leagues, with their results, player stats and next matches')}`,
+      body: `${!may('tournament') ? '' : card('plain', 'Tournament', 'Several groups, one leaderboard. Stableford, Stroke Play, pairs and teams')}
+        ${!may('ryder') ? '' : card('ryder', 'Ryder Cup', 'Blue v Red, captains, blind picks')}
+        ${!may('club') ? '' : `<div class="tn-big club-new"><span class="su-id"><b>Club Match ${tag('New', 'lime')}</b><small>Two clubs with their colours and crests, handicap lists, captains, blind picks and a live board. One-off or part of a league</small></span><button type="button" class="su-next" data-a="club">Set up club match</button></div>`}
+        ${!may('league') ? '' : card('league', `League ${tag('New', 'lime')}`, 'Your leagues, with their results, player stats and next matches')}`,
       on: { plain: () => begin(null), ryder: () => begin('cup'), club: () => begin('club'), league: () => leagueList() },
     });
   }
@@ -2009,7 +2038,7 @@ export function createTournaments(app) {
   }
   // In the wizard, leaving the course list without a choice keeps the one before
   const plainPick = ctx.pickCourse;
-  ctx.pickCourse = done => plainPick((course, cancelled) => (cancelled ? startWizard(ctx, { resume: true }) : done(course)));
+  ctx.pickCourse = done => plainPick((course, cancelled) => (cancelled ? openWizard(ctx, { resume: true }) : done(course)));
 
   const dual = createDual({
     app, sheet, closeSheet, api, keep, take, refresh, say, run, isOrg, tag, all, phoneId, resend, scoreHole, pending: (rec, n) => outbox()[boxKey(rec, n)] ?? null, lostRound: gone,
@@ -2020,7 +2049,7 @@ export function createTournaments(app) {
   const cup = createCup({
     dual, dualSaved, dualAct, told: code => live.told(code),
     app, ctx, page, sheet, closeSheet, api, change, run, say, share, badge, tag, menuRow, keep, take, refresh, isOrg, all, sha256, seenText, linkFor, roundStarted, allIn, mayClose, leave, wipe, pastPage, check, fix, carryOn, startPage, mateFor, closePage, published, downPage, leaveCaptain, enterCaptain, captainBusy, mark, claim, secondOrganiser, handicaps, finishEarly, finalPage,
-    openLeague: code => leagues.open(code), copyMatch: (...a) => copyMatch(...a), pickCourse: (...a) => pickCourse(...a), pickClub, repaintHome: () => { if (app.homeOn()) paintHome(); }, shownKey: () => (isShown() ? shown : null),
+    openLeague: code => leagues.open(code), mayCopy, copyMatch: (...a) => copyMatch(...a), pickCourse: (...a) => pickCourse(...a), pickClub, repaintHome: () => { if (app.homeOn()) paintHome(); }, shownKey: () => (isShown() ? shown : null),
     show: (rec, draw) => { view = { code: rec.code, draw }; dress(rec.live?.t.cup); lookSoon(); }, viewing: draw => view?.draw === draw && isShown(),
   });
 

@@ -3,8 +3,8 @@
 // What the Club Admin pages work out for themselves. Pure functions: no DOM, no storage, no network.
 // Tested in tests/club-rules.test.mjs. The pages are in club-admin.js, and the server checks everything again.
 // ================================================================
-import { gameById } from './js/formats.js?v=20270102a';
-import { CUP_GAMES } from './js/cup.js?v=20270102a';
+import { gameById } from './js/formats.js?v=20270102b';
+import { CUP_GAMES } from './js/cup.js?v=20270102b';
 
 export const PERMS = [
   ['comps', 'Set up competitions', 'Make and change Club Matches, leagues and tournaments, with pairings, captains and who sees the scores'],

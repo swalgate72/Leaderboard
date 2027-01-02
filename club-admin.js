@@ -10,11 +10,11 @@
 // in a cookie that no script can read. What each person may do is decided there (CLUB ADMIN in cloudflare-worker.js). The
 // pages only hide what would be refused. Steve opens a club with ?support=<club>, using the Course Admin session.
 // ================================================================
-import { readList, canRead, peopleIn } from './js/handicap-file.js?v=20270102a';
-import { shrinkPicture } from './js/club-picture.js?v=20270102a';
-import * as Tee from './js/tee-pill.js?v=20270102a';
-import { cardChanges, cardProblems } from './admin-rules.js?v=20270102a';
-import { PERMS, fmtIndex, plural, gameTitle, KIND, STATUS, toCsv, textOf, report, staleIn, organiserLink } from './club-rules.js?v=20270102a';
+import { readList, canRead, peopleIn } from './js/handicap-file.js?v=20270102b';
+import { shrinkPicture } from './js/club-picture.js?v=20270102b';
+import * as Tee from './js/tee-pill.js?v=20270102b';
+import { cardChanges, cardProblems } from './admin-rules.js?v=20270102b';
+import { PERMS, fmtIndex, plural, gameTitle, KIND, STATUS, toCsv, textOf, report, staleIn, organiserLink } from './club-rules.js?v=20270102b';
 
 const $ = id => document.getElementById(id), LOGOS = 'https://leaderboardsync.sw-77d.workers.dev/courses/logo/', MINE = 'lbclub:';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -461,7 +461,7 @@ async function enter(id) {
   CLUB = { id }; const home = await api(); CLUB = home.club; ME = home.me; COUNTS = home.counts; courseIds = home.courses; inside = true;
   try { if (!support) localStorage.setItem('lbclub-last', id); } catch { /* private window */ }
   $('gate').hidden = true; $('app').hidden = false; document.body.classList.toggle('has-support', !!support); $('support').hidden = !support;
-  if (support) $('support').innerHTML = `<span>You are looking after ${esc(CLUB.name)}. <i>The club can see what you do here.</i></span><a href="/admin">Back to Course Admin</a>`;
+  if (support) $('support').innerHTML = `<span><b>Viewing as Club Admin: ${esc(CLUB.name)}</b> — via system admin<i>. The club can see what you do here.</i></span><a href="/admin">Back<i> to Course Admin</i></a>`;
   last = location.hash; await go();
 }
 async function start() {

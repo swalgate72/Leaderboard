@@ -4,17 +4,17 @@
 // The parts for teams, formats and handicaps are used again by the organiser controls in js/ryder.js.
 // ================================================================
 
-import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270102a';
-import { openRules } from './setup.js?v=20270102a';
-import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270102a';
-import { holesOf } from './standings.js?v=20270102a';
-import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270102a';
-import { pickFromTeam, teamButtons } from './my-team.js?v=20270102a';
-import { teamsOf, teamNamed, keepLogo, sameName, captainOf } from './team-store.js?v=20270102a';
-import { clubsPart, clubsWhy, setClub, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270102a';
-import { clubCourse } from './course-sync.js?v=20270102a';
-import { swapSides, venueOf } from './club-copy.js?v=20270102a';
-import { snapCourse, label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270102a';
+import { ALLOWANCES, DUAL_TITLE, DUAL_TEXT } from './formats.js?v=20270102b';
+import { openRules } from './setup.js?v=20270102b';
+import { esc, plural, list, avatar, answer, num, gate, shuffleMotion } from './setup-ui.js?v=20270102b';
+import { holesOf } from './standings.js?v=20270102b';
+import { TEAMS, COLOURS, cupGames, onPoints, cupGame, teamIds, matchCount, sitting, cupPoints, half, balance, averageHcp, shortOf, matches } from './cup.js?v=20270102b';
+import { pickFromTeam, teamButtons } from './my-team.js?v=20270102b';
+import { teamsOf, teamNamed, keepLogo, sameName, captainOf } from './team-store.js?v=20270102b';
+import { clubsPart, clubsWhy, setClub, fillLogos, ownTeam, listPage, editPerson, dress, picture } from './club.js?v=20270102b';
+import { clubCourse } from './course-sync.js?v=20270102b';
+import { swapSides, venueOf } from './club-copy.js?v=20270102b';
+import { snapCourse, label, seg, footer, newId, firstNames, roundsPart, addPage, roundText, detailsWhy, shuffle, clearDraft } from './tourn-setup.js?v=20270102b';
 
 const DRAFT = 'lb-tourn-draft';
 export const RYDER_RULES = { id: 'ryder', title: 'Ryder Cup', rules: {
@@ -338,14 +338,15 @@ export function startCupWizard(ctx, { draft, club = false }) {
     d.part = v;
     if (v === 'one') { d.league = null; redraw(); return; }
     const open = ctx.leagues.open();
-    if (open.length === 1) join(open[0].code); else { d.league = open.length ? null : { fresh: true, name: '' }; redraw(); }
+    if (open.length === 1) join(open[0].code); else { d.league = open.length || !ctx.may('league') ? null : { fresh: true, name: '' }; redraw(); }
   }
   function leaguePart() {
     if (d.league?.fixture) return { html: `<div class="su-note"><b>Part of ${esc(going()?.name ?? 'a league')}</b><span>The result goes into the league.</span></div>`, why: () => '', on: {}, segs: {} };
     const open = ctx.leagues.open(), on = d.part === 'league', tabled = on && d.league?.fresh ? ctx.leagues.tablePart(d.league, () => { save(); redraw(); }) : null, row = (v, yes, title, text) => `<button type="button" class="su-row tn-tick" role="radio" aria-checked="${yes}" data-a="inLeague" data-v="${v}"><i></i><span class="su-id"><b>${esc(title)}</b><small>${text}</small></span></button>`;
+    if (!on && !open.length && !ctx.may('league')) return { html: '', why: () => '', on: {}, segs: {} };   // nothing to choose
     return {
-      html: `${label('One-off, or part of a league?')}${seg('part', [['one', 'One-off'], ['league', 'Part of a league']], on ? 'league' : 'one')}
-        ${on ? `<div class="su-card su-gap" role="radiogroup" aria-label="Which league">${open.map(l => row(l.code, d.league?.code === l.code, l.name, `${plural(l.clubs.length, 'club')}. Add this match to it`)).join('')}${row('new', !!d.league?.fresh, 'Start a new league season', 'This is its first match')}</div>
+      html: `${ctx.may('club') ? `${label('One-off, or part of a league?')}${seg('part', [['one', 'One-off'], ['league', 'Part of a league']], on ? 'league' : 'one')}` : label('Part of a league')}
+        ${on ? `<div class="su-card su-gap" role="radiogroup" aria-label="Which league">${open.map(l => row(l.code, d.league?.code === l.code, l.name, `${plural(l.clubs.length, 'club')}. Add this match to it`)).join('')}${ctx.may('league') ? row('new', !!d.league?.fresh, 'Start a new league season', 'This is its first match') : ''}</div>
           ${d.league?.fresh ? `<label class="su-field"><span>Name of the league</span><input id="tw-lg" type="text" maxlength="60" autocapitalize="words" autocomplete="off" placeholder="Such as Winter League 2027" value="${esc(d.league.name)}"></label>${tabled.html}<p class="su-lead su-gap">Its clubs join as you add matches. You can change any of this in the league.</p>` : ''}` : ''}<div class="su-gap"></div>`,
       why: () => (!on ? '' : !d.league ? 'Choose which league' : d.league.fresh && !d.league.name.trim() ? 'Name the new league' : ''),
       on: { ...tabled?.on, inLeague: v => { if (v !== 'new') join(v); else if (!d.league?.fresh) { d.league = { fresh: true, name: '' }; redraw(); } } },

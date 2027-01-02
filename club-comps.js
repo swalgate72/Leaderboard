@@ -8,7 +8,7 @@
 // ================================================================
 const host = parent.clubHost;
 if (!host || parent === window) { location.replace('/club'); throw new Error('Opened by itself'); }
-const WORKER = 'https://leaderboardsync.sw-77d.workers.dev', SITE = 'https://ldrbd.app/', V = '20270102a';
+const WORKER = 'https://leaderboardsync.sw-77d.workers.dev', SITE = 'https://ldrbd.app/', V = '20270102b';
 const [CLUB, asSupport] = location.hash.slice(1).split('!'), KEEP = `lbclub:${CLUB}:`, $ = id => document.getElementById(id);
 
 // ── This club's own storage ──────────────────────────────────────

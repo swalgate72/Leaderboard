@@ -6,15 +6,15 @@
 // given what it needs as T by js/ryder.js. The server decides who may do what: see Club Match in cloudflare-worker.js.
 // ================================================================
 
-import { esc, plural, list, gate } from './setup-ui.js?v=20270102a';
-import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270102a';
-import { currentRound, roundClosed } from './standings.js?v=20270102a';
-import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270102a';
-import { resultFiles, giveFile, base64 } from './club-file.js?v=20270102a';
-import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270102a';
-import { shrinkPicture, asData } from './club-picture.js?v=20270102a';
-import { clubCourse } from './course-sync.js?v=20270102a';
-import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270102a';
+import { esc, plural, list, gate } from './setup-ui.js?v=20270102b';
+import { TEAMS, COLOURS, isClub, coloursOf, other, cupGame, teamIds, sideIds, pickRound, matchState, teeGroupAt } from './cup.js?v=20270102b';
+import { currentRound, roundClosed } from './standings.js?v=20270102b';
+import { label, seg, footer, newId, firstNames } from './tourn-setup.js?v=20270102b';
+import { resultFiles, giveFile, base64 } from './club-file.js?v=20270102b';
+import { readList, canRead, peopleIn, matchList, cdhOf, emailOf } from './handicap-file.js?v=20270102b';
+import { shrinkPicture, asData } from './club-picture.js?v=20270102b';
+import { clubCourse } from './course-sync.js?v=20270102b';
+import { logoOf, keepLogo, teamsOf, teamNamed, sameName } from './team-store.js?v=20270102b';
 
 const $ = id => document.getElementById(id);
 const tidy = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -334,7 +334,7 @@ export function createClub(T) {
     draw();
   }
   // Shown under a match: what has been added, and the way to its league
-  const extras = rec => `${rec.live.notes?.length ? `${label('Key moments')}<div class="su-card">${rec.live.notes.map(n => `<div class="su-row"><span class="su-id"><b>${esc(n.text)}</b><small>${esc([n.player, team(rec, n.team).name].filter(Boolean).join(', '))}</small></span></div>`).join('')}</div>` : ''}${rec.live.league ? `<button type="button" class="su-second tn-wide" data-a="league">${esc(rec.live.league.name)}</button>` : ''}${rec.secret || rec.cap ? '<div class="su-two su-gap"><button type="button" class="su-pill" data-a="copy">Duplicate match</button><button type="button" class="su-pill" data-a="reverse">Reverse fixture</button></div>' : ''}`;
+  const extras = rec => `${rec.live.notes?.length ? `${label('Key moments')}<div class="su-card">${rec.live.notes.map(n => `<div class="su-row"><span class="su-id"><b>${esc(n.text)}</b><small>${esc([n.player, team(rec, n.team).name].filter(Boolean).join(', '))}</small></span></div>`).join('')}</div>` : ''}${rec.live.league ? `<button type="button" class="su-second tn-wide" data-a="league">${esc(rec.live.league.name)}</button>` : ''}${(rec.secret || rec.cap) && T.mayCopy(rec) ? '<div class="su-two su-gap"><button type="button" class="su-pill" data-a="copy">Duplicate match</button><button type="button" class="su-pill" data-a="reverse">Reverse fixture</button></div>' : ''}`;
   const extrasOn = (rec, back) => ({ copy: () => T.copyMatch(rec.code, { back }), reverse: () => T.copyMatch(rec.code, { reverse: true, back }) });
   const noteRow = rec => (rec.live.notes ? menuRow('notes', 'Key moments', 'Add one from the match') : '');
 
