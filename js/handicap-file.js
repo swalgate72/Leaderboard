@@ -15,6 +15,7 @@ const HEADS = {
   cdh: [/^cdh/, /cdh(id|no|number)?$/, /^whs(id|no|number)$/],
   email: [/^(primary|home|member)?e?mail(address)?$/],
   name: [/^(full|player|member|golfer)?name$/, /^(player|member|golfer)$/],
+  category: [/^(member(ship)?)?(category|type|class)$/, /^membership$/],
   first: [/^(first|fore|given)names?$/, /^first$/],
   last: [/^(sur|last|family)name$/, /^last$/],
 };
@@ -46,7 +47,7 @@ export const cdhOf = v => { const d = String(v ?? '').replace(/[\s-]/g, ''); ret
 export const emailOf = v => { const e = String(v ?? '').trim().toLowerCase(); return e.length <= 120 && /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]{2,}$/.test(e) ? e : null; };
 
 const find = (head, key) => { for (const re of HEADS[key]) { const i = head.findIndex(h => re.test(plain(h))); if (i >= 0) return i; } return -1; };
-const colsFrom = head => ({ hcp: find(head, 'hcp'), cdh: find(head, 'cdh'), name: find(head, 'name'), first: find(head, 'first'), last: find(head, 'last'), email: find(head, 'email') });
+const colsFrom = head => ({ hcp: find(head, 'hcp'), cdh: find(head, 'cdh'), name: find(head, 'name'), first: find(head, 'first'), last: find(head, 'last'), email: find(head, 'email'), ...(find(head, 'category') >= 0 ? { category: find(head, 'category') } : {}) });
 const enough = c => c.hcp >= 0 && (c.name >= 0 || c.last >= 0);
 
 // With no headings: a column of long numbers, one of handicaps and one of words
@@ -71,11 +72,11 @@ export const canRead = ({ cols }) => enough(cols);
 export function peopleIn({ rows, cols }) {
   const at = (r, i) => (i >= 0 ? r[i] ?? '' : '');
   return rows.map((r, line) => {
-    const email = emailOf(at(r, cols.email));
+    const email = emailOf(at(r, cols.email)), category = tidy(at(r, cols.category).replace(/[<>]/g, '')).slice(0, 40);
     let name = cols.name >= 0 ? at(r, cols.name) : `${at(r, cols.first)} ${at(r, cols.last)}`;
     const turned = /^([^,]+),\s*([^,]+)$/.exec(name);   // Smith, Ann
     if (turned) name = `${turned[2]} ${turned[1]}`;
-    return { line, name: tidy(name.replace(/[<>]/g, '')).slice(0, 40), cdh: cdhOf(at(r, cols.cdh)), hcp: indexOf(at(r, cols.hcp)), ...(email ? { email } : {}) };
+    return { line, name: tidy(name.replace(/[<>]/g, '')).slice(0, 40), cdh: cdhOf(at(r, cols.cdh)), hcp: indexOf(at(r, cols.hcp)), ...(email ? { email } : {}), ...(category ? { category } : {}) };
   }).filter(p => p.name && /[a-z]/i.test(p.name));
 }
 

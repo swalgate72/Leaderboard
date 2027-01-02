@@ -86,7 +86,11 @@
 // set-up link goes. Called by the admin pages through ldrbd.app/admin-api/*, with a session cookie:
 //   /admin-api/auth/*     — sign in (email, password, emailed code), assistant sign-in, set-up and reset links, sign out
 //   /admin-api/account/*  — settings: password, sessions, assistant tokens, audit list
-//   /admin-api/courses, /course-requests, /tournaments, /live, /flags, /kv-list, /kv-get — see ADMIN_ROUTES for each one and who may use it
+//   /admin-api/courses, /course-requests, /tournaments, /live, /flags, /clubs, /kv-list, /kv-get — see ADMIN_ROUTES for each one and who may use it
+//
+// Club Admin, for golf clubs (see CLUB ADMIN at the end; its tables are made by themselves). Called by ldrbd.app/club:
+//   /club-api/auth/*      — sign in (email, password, emailed code), invitation and reset links, sign out
+//   /club-api/clubs/:id/* — members, staff, courses, comps, t (the tournament routes), teams, brand, reports, activity
 // ================================================================
 
 // ── CORS headers ─────────────────────────────────────────────────
@@ -125,6 +129,7 @@ function genCourseId() {
 // The organiser's device sends X-Organiser-Secret (the raw 16-char secret).
 // We SHA-256 it and compare against the hash stored in the tournament record.
 async function isOrganiser(request, tournRecord) {
+  if (caTrust.has(request)) return true;   // from Club Admin, which has checked who it is (see caProxy)
   const secret = request.headers.get('X-Organiser-Secret');
   if (!secret || !tournRecord?.organiserHash) return false;
   const encoded = new TextEncoder().encode(secret);
@@ -199,8 +204,9 @@ export default {
     }
 
     // ── Phase 1: D1-backed identity + invite API, and the signed-in admin API ──
-    if (path.startsWith('/api/') || path.startsWith('/admin-api/')) {
+    if (path.startsWith('/api/') || path.startsWith('/admin-api/') || path.startsWith('/club-api/')) {
       try {
+        if (path.startsWith('/club-api/')) return await handleClubApi(request, env, ctx, url, path, method);
         if (path.startsWith('/admin-api/')) return await handleAdminApi(request, env, ctx, url, path, method);
         return await handleApi(request, env, ctx, url, path, method);
       } catch (e) {
@@ -608,6 +614,7 @@ async function handleAdminPositions(request, env) {
     const rest = (now?.courses ?? await allCourses(env, 'course:approved:')).filter(c => !ids.has(c.id));
     await saveCatalogue(env, [...rest, ...added], Date.now() + 120e3);
     await libraryChanged(env);
+    for (const c of added.slice(0, 10)) await caCourseSaved(env, c.id, c);
   }
   return apiOk({ added: added.map(c => c.id) });
 }
@@ -2847,7 +2854,7 @@ async function routeT2(request, env, ctx, method, path) {
   if (extra != null) return err('Not found', 404);
 
   // This server knows the Ryder Cup. v 2: and captains who recruit. dual: and the dual-scorer check. dualVersion 2: which keeps holes and scorers when it is switched off and on. 3: and one scorer a side for both singles matches in a tee group. live: and phones are told of changes at once. fast: and saving a score does not wait for KV
-  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1, leagueOrder: 1 } : {}), approve: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
+  if (rawCode === 'cup' && method === 'GET') return json({ ok: true, ...(await cupReady(env) ? { v: 2, club: 1, clubPlus: 1, courseLogos: 1, ...(await leagueReady(env) ? { league: 1, leagueTable: 1, leagueOrder: 1 } : {}), approve: 1, clubAdmin: 1 } : {}), ...(await dualReady(env) ? { dual: true, dualVersion: 3 } : {}), ...(await liveReady(env) ? { live: true } : {}), fast: true });
   if (rawCode === 'mine' && !what && method === 'GET') return cupMine(request, env, ctx);
   if (rawCode === 'league' && !what && method === 'POST') return leagueMake(request, env, ctx);
 
@@ -5365,6 +5372,7 @@ async function saveCatalogue(env, courses, recheckAt) {
 /** A library course was added or changed, or removed when course is null. */
 async function catalogueChanged(env, id, course) {
   await libraryChanged(env);
+  await caCourseSaved(env, id, course);
   try {
     const now = await env.COURSE_LIBRARY.get(CATALOGUE, { type: 'json' });
     const rest = (now?.courses ?? await allCourses(env, 'course:approved:')).filter(c => c.id !== id);
@@ -5756,6 +5764,8 @@ const ADMIN_ROUTES = [
   ['POST',   /^\/tournaments\/([A-Za-z0-9]+)\/approve$/, 'admin', 'Approved a tournament round', viaTournaments, tournTarget],
   ['POST',   /^\/tournaments\/([A-Za-z0-9]+)\/close$/, 'admin', 'Closed a tournament', viaTournaments, tournTarget],
   ['DELETE', /^\/tournaments\/([A-Za-z0-9]+)$/,    'admin', 'Deleted a tournament', viaTournaments, tournTarget],
+  ['GET',    /^\/clubs$/,                          'admin', null, caAdminList],
+  ['POST',   /^\/clubs\/open$/,                   'admin', null, caOpen],   // opening the club's page is what is written down: see caHome()
   ['GET',    /^\/kv-list$/,                        'admin', null, c => handleAdminKvList(c.request, c.env, c.url)],
   ['GET',    /^\/kv-get$/,                         'admin', null, c => handleAdminKvGet(c.request, c.env, c.url)],
   ['GET',    /^\/live$/,                           'both',  null, adminLive],
@@ -5894,4 +5904,711 @@ async function adminRevokeToken({ env, m }) {
   if (!gone) return apiErr('not_found', 'No such token.', 404);
   await env.DB.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE token_id = ? AND revoked_at IS NULL').bind(ts, m[0]).run();
   return apiOk({ revoked: true });
+}
+
+// ================================================================
+// CLUB ADMIN: A GOLF CLUB'S OWN SIGN-IN, MEMBERS, COURSES AND COMPETITIONS
+//
+// The pages at /club call /club-api/* on their own address, which Vercel passes on, like Course Admin's.
+// The tables are made the first time they are needed, so there is no SQL to paste:
+//   ca_clubs       one row a club: name, colours, sponsor. members_rev goes up with every change to its members
+//   ca_courses     which library courses a club looks after. A course has one club
+//   ca_staff       the club's captains and admins: a title, and what each may do. Someone with no email only has an entry
+//   ca_accounts    sign-ins: email and password. What an account may open comes from ca_staff, looked up for every request
+//   ca_logins, ca_links, ca_sessions   as in Course Admin. An emailed code is always needed
+//   ca_members     the club's members and their handicap indexes. Never deleted here, only made inactive
+//   ca_imports     each list that was uploaded, and what it changed
+//   ca_comps       which tournaments, Club Matches and leagues belong to a club
+//   ca_course_log  a full copy of a course after every change, for the history and for going back
+//   ca_saved       a club's saved teams
+//   ca_audit       who did what
+//
+// One club never sees another's. Every query about a club has its id in it, and the id only gets there after clubWho()
+// has found that this account is on that club's staff. A club that isn't yours gives the same answer as none at all.
+// Steve opens any club with a Course Admin session and the header X-Club-Support, which is written in both lists.
+// ================================================================
+const CA_COOKIE   = '__Host-lb_club';
+const CA_PERMS    = ['comps', 'results', 'members', 'course', 'staff', 'brand', 'reports'];
+const CA_MAY = { comps: 'set up competitions', results: 'approve results', members: 'manage members', course: 'edit the course', staff: 'captains and admins', brand: 'club look', reports: 'reports and data' };
+const CA_JOIN_MS  = 7 * 24 * 3600 * 1000;
+const CA_TRIES_IP = 15;            // a club office shares one connection
+const CA_MAILS    = 60;            // invites, resets and course notices in a day, all clubs together. Resend's free plan sends 100
+const CA_NOTICES  = 20;
+const CA_ROWS     = 4000;
+const CA_TABLES = [
+  `CREATE TABLE IF NOT EXISTS ca_clubs (id TEXT PRIMARY KEY, name TEXT NOT NULL, colour TEXT, colour2 TEXT, sponsor TEXT, sponsor_art TEXT, crest TEXT, members_rev INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS ca_courses (course_id TEXT PRIMARY KEY, club_id TEXT NOT NULL, added_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_ca_courses_club ON ca_courses (club_id)`,
+  `CREATE TABLE IF NOT EXISTS ca_accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, password_changed_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS ca_staff (id TEXT PRIMARY KEY, club_id TEXT NOT NULL, name TEXT NOT NULL, title TEXT, email TEXT, perms TEXT NOT NULL DEFAULT '[]', invited_at TEXT, created_at TEXT NOT NULL, removed_at TEXT)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_ca_staff_email ON ca_staff (club_id, email) WHERE email IS NOT NULL AND removed_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS idx_ca_staff_who ON ca_staff (email)`,
+  `CREATE TABLE IF NOT EXISTS ca_logins (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, account_id TEXT NOT NULL, code_hash TEXT NOT NULL, code_expires_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, sends INTEGER NOT NULL DEFAULT 1, last_sent_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS ca_links (token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS ca_sessions (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, account_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS ca_members (club_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, hcp REAL, cdh TEXT, email TEXT, category TEXT, status TEXT NOT NULL DEFAULT 'active', added_at TEXT NOT NULL, changed_at TEXT NOT NULL, hcp_at TEXT, left_at TEXT, PRIMARY KEY (club_id, id))`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_ca_members_cdh ON ca_members (club_id, cdh) WHERE cdh IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS ca_imports (id TEXT PRIMARY KEY, club_id TEXT NOT NULL, at TEXT NOT NULL, who TEXT NOT NULL, file TEXT, counts TEXT NOT NULL, lines TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_ca_imports_club ON ca_imports (club_id, at)`,
+  `CREATE TABLE IF NOT EXISTS ca_comps (code TEXT PRIMARY KEY, club_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, added_by TEXT NOT NULL, added_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_ca_comps_club ON ca_comps (club_id, added_at)`,
+  `CREATE TABLE IF NOT EXISTS ca_course_log (id INTEGER PRIMARY KEY AUTOINCREMENT, course_id TEXT NOT NULL, at TEXT NOT NULL, who TEXT NOT NULL, kind TEXT NOT NULL, lines TEXT NOT NULL, card TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_ca_course_log ON ca_course_log (course_id, id)`,
+  `CREATE TABLE IF NOT EXISTS ca_saved (club_id TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (club_id, k))`,
+  `CREATE TABLE IF NOT EXISTS ca_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, club_id TEXT, at TEXT NOT NULL, who TEXT NOT NULL, support INTEGER NOT NULL DEFAULT 0, action TEXT NOT NULL, target TEXT)`,
+  `CREATE INDEX IF NOT EXISTS idx_ca_audit_club ON ca_audit (club_id, id)`,
+  `CREATE TABLE IF NOT EXISTS ca_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
+  `INSERT OR REPLACE INTO ca_meta (k, v) VALUES ('tables', '1')`,
+];
+// D1 allows 50 queries in one request on the free plan, so one that finds them there asks once and no more
+const caMade = new WeakSet();
+async function caReady(env) {
+  const db = env.DB;
+  if (!db) return false;
+  if (caMade.has(db)) return true;
+  const there = await db.prepare(`SELECT v FROM ca_meta WHERE k = 'tables'`).first().catch(() => null);
+  if (there?.v !== '1') try { await db.batch(CA_TABLES.map(s => db.prepare(s))); } catch (e) { console.error('club admin tables', e && e.message); return false; }
+  caMade.add(db);
+  return true;
+}
+const caId = p => `${p}_` + Array.from(crypto.getRandomValues(new Uint8Array(10)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+const caColour = v => (/^#[0-9a-f]{6}$/i.test(v ?? '') ? v.toLowerCase() : null);
+const caPerms = v => { try { const p = Array.isArray(v) ? v : JSON.parse(v ?? '[]'); return CA_PERMS.filter(x => p.includes(x)); } catch { return []; } };
+const caLog = (env, clubId, me, action, target = null) => cupRun(env, 'INSERT INTO ca_audit (club_id, at, who, support, action, target) VALUES (?, ?, ?, ?, ?, ?)', clubId, nowIso(), me.name, me.support ? 1 : 0, action, target && creqText(target, 200));
+const caRefuse = msg => apiErr('not_allowed', msg ?? 'Your club has not given you permission to do that.', 403);
+const caNone = () => apiErr('not_found', 'Not found.', 404);
+const caBad = msg => apiErr('invalid', msg, 422);
+
+/** An answer for the club's own browser only. */
+function caPrivate(res) {
+  const headers = new Headers(res.headers);
+  headers.set('Cache-Control', 'no-store');
+  for (const h of Object.keys(CORS)) headers.delete(h);
+  return new Response(res.body, { status: res.status, headers });
+}
+
+async function handleClubApi(request, env, ctx, url, path, method) {
+  if (!env.DB || !adminReady(env) || !await caReady(env)) return apiErr('not_configured', 'Club Admin needs the database and email settings on the server.', 503);
+  // Another site can make a browser send a form here, but never with this header
+  if (method !== 'GET' && request.headers.get('X-Club-Request') !== '1') return apiErr('bad_request', 'This request did not come from the Club Admin page.', 403);
+  const seg = path.split('/').filter(Boolean).slice(1);
+  if (seg[0] === 'auth') return caPrivate(await caAuth(request, env, ctx, seg.slice(1).join('/'), method));
+  if (seg[0] === 'clubs' && /^k_[a-z0-9]{10}$/.test(seg[1] ?? '')) return caPrivate(await caClub(request, env, ctx, url, seg[1], seg.slice(2), method));
+  return caNone();
+}
+
+// ── Signing in ───────────────────────────────────────────────────
+const caCookie = (res, value, secs) => { res.headers.append('Set-Cookie', `${CA_COOKIE}=${value}; Path=/; Max-Age=${secs}; HttpOnly; Secure; SameSite=Lax`); return res; };
+async function caSession(request, env) {
+  const token = (request.headers.get('Cookie') || '').split(/;\s*/).find(c => c.startsWith(CA_COOKIE + '='))?.slice(CA_COOKIE.length + 1) ?? '';
+  if (!/^[A-Za-z0-9_\-]{43}$/.test(token)) return null;
+  return cupRun(env, 'SELECT s.id, s.account_id, s.expires_at, a.email FROM ca_sessions s JOIN ca_accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?', await sha256Hex(token), nowIso()).first();
+}
+const caEnd = (env, accountId, except = '') => cupRun(env, 'UPDATE ca_sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL AND id <> ?', nowIso(), accountId, except);
+const caClubsOf = async (env, email) => (await cupAll(env, `SELECT c.id, c.name, c.colour, c.crest, s.title, s.perms FROM ca_staff s JOIN ca_clubs c ON c.id = s.club_id WHERE s.email = ? AND s.removed_at IS NULL AND s.perms <> '[]' ORDER BY c.name`, email)).map(c => ({ ...c, perms: caPerms(c.perms) }));
+const caTidy = env => env.DB.batch([
+  ...['ca_logins', 'ca_links', 'ca_sessions'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE expires_at < ?`).bind(inMs(-ADMIN_SESSION_MS))),
+  env.DB.prepare('DELETE FROM ca_audit WHERE at < ?').bind(inMs(-ADMIN_KEEP_MS)),
+]);
+
+async function caIpTry(env, request) {
+  const ip = adminIp(request), via = request.headers.get('CF-Connecting-IP') || 'unknown', key = 'ca_ip:' + (await sha256Hex('lb-rl:' + ip)).slice(0, 32);
+  const n = await adminTry(env, key, CA_TRIES_IP), wide = via === ip ? 0 : await adminTry(env, 'ca_via:' + (await sha256Hex('lb-rl:' + via)).slice(0, 32), 200);
+  return { key, ok: n <= CA_TRIES_IP && wide <= 200 };
+}
+const caAcctKey = async email => 'ca_acct:' + (await sha256Hex('lb-rl:' + email)).slice(0, 32);
+
+async function caAuth(request, env, ctx, route, method) {
+  if (method === 'GET' && route === 'state') {
+    const s = await caSession(request, env);
+    return apiOk({ session: s ? { email: s.email, expiresAt: s.expires_at } : null, clubs: s ? await caClubsOf(env, s.email) : [] });
+  }
+  if (method !== 'POST') return caNone();
+  const { body } = await readJson(request);
+  if (!body) return caBad('Send a JSON object.');
+
+  if (route === 'login') {
+    const email = cleanEmail(body.email) ?? '', password = typeof body.password === 'string' ? body.password.slice(0, 200) : '', ip = await caIpTry(env, request);
+    if (!ip.ok) return adminLocked();
+    const key = await caAcctKey(email);
+    if (await adminTry(env, key) > ADMIN_TRIES) return adminLocked();
+    const a = email ? await cupRun(env, 'SELECT * FROM ca_accounts WHERE email = ?', email).first() : null;
+    if (!await checkPassword(env, password, a?.password_hash)) return adminBadLogin();
+    await adminForgive(env, key, ip.key);
+    if (!await rateLimit(env, 'ca_codes:' + a.id, 10, 3600)) return apiErr('rate_limited', 'Too many sign-ins. Please try again in an hour.', 429);
+    const id = crypto.randomUUID(), login = newDeviceToken(), code = newAdminCode();
+    await cupRun(env, 'INSERT INTO ca_logins (id, token_hash, account_id, code_hash, code_expires_at, last_sent_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, await sha256Hex(login), a.id, await adminCodeHash(env, id, code), inMs(ADMIN_CODE_MS), nowIso(), inMs(ADMIN_LOGIN_MS)).run();
+    await later(ctx, caTidy(env), 'club admin tidy');
+    return await caSendCode(env, a.email, code) ? apiOk({ login }) : codeNotSent();
+  }
+  if (route === 'resend') {
+    const row = await cupRun(env, 'SELECT l.*, a.email FROM ca_logins l JOIN ca_accounts a ON a.id = l.account_id WHERE l.token_hash = ?', await sha256Hex(String(body.login ?? ''))).first(), code = newAdminCode();
+    if (!row || row.used_at || row.attempts >= ADMIN_TRIES || row.expires_at <= nowIso()) return caAgain();
+    if (row.sends > ADMIN_RESENDS) return apiErr('rate_limited', 'No more codes can be sent for this sign-in. Please enter your email and password again.', 429);
+    const won = await cupRun(env, 'UPDATE ca_logins SET code_hash = ?, code_expires_at = ?, sends = sends + 1, last_sent_at = ? WHERE id = ? AND sends = ? AND last_sent_at <= ? AND used_at IS NULL RETURNING id',
+      await adminCodeHash(env, row.id, code), inMs(ADMIN_CODE_MS), nowIso(), row.id, row.sends, inMs(-60 * 1000)).first();
+    if (!won) return apiErr('rate_limited', 'Please wait a minute before asking for another code.', 429);
+    return await caSendCode(env, row.email, code) ? apiOk({ sent: true }) : codeNotSent();
+  }
+  if (route === 'code') {
+    // The try is counted before the code is looked at, so guesses sent together can't share one
+    const code = String(body.code ?? '').replace(/\D/g, '').slice(0, 10), row = await cupRun(env, 'UPDATE ca_logins SET attempts = attempts + 1 WHERE token_hash = ? AND attempts < ? AND used_at IS NULL AND expires_at > ? RETURNING id, account_id, code_hash, code_expires_at, attempts',
+      await sha256Hex(String(body.login ?? '')), ADMIN_TRIES, nowIso()).first();
+    if (!row) return caAgain();
+    const right = sameText(await adminCodeHash(env, row.id, code), row.code_hash) && row.code_expires_at > nowIso();
+    if (!right || !await cupRun(env, 'UPDATE ca_logins SET used_at = ? WHERE id = ? AND used_at IS NULL RETURNING id', nowIso(), row.id).first())
+      return row.attempts >= ADMIN_TRIES ? apiErr('start_again', 'Too many wrong codes. Please enter your email and password again.', 410) : apiErr('not_recognised', 'That code is wrong or has run out.', 401);
+    const token = newDeviceToken(), expires = inMs(ADMIN_SESSION_MS);
+    await cupRun(env, 'INSERT INTO ca_sessions (id, token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', crypto.randomUUID(), await sha256Hex(token), row.account_id, nowIso(), expires).run();
+    const { email } = await cupRun(env, 'SELECT email FROM ca_accounts WHERE id = ?', row.account_id).first(), clubs = await caClubsOf(env, email), people = await cupAll(env, 'SELECT club_id, name FROM ca_staff WHERE email = ? AND removed_at IS NULL', email);
+    if (people.length) await env.DB.batch(people.slice(0, 20).map(p => caLog(env, p.club_id, p, 'Signed in')));
+    return caCookie(apiOk({ session: { email, expiresAt: expires }, clubs }), token, ADMIN_SESSION_MS / 1000);
+  }
+  if (route === 'logout') {
+    const s = await caSession(request, env);
+    if (s) await cupRun(env, 'UPDATE ca_sessions SET revoked_at = ? WHERE id = ?', nowIso(), s.id).run();
+    return caCookie(apiOk({ signedOut: true }), '', 0);
+  }
+  // Always the same answer, straight away, whether or not there is such an account
+  if (route === 'forgot') {
+    if (!await rateLimit(env, 'ca_forgot:' + (await sha256Hex('lb-rl:' + adminIp(request))).slice(0, 32), 8, 3600)) return tooMany();
+    const email = cleanEmail(body.email);
+    await later(ctx, (async () => {
+      const a = email && await cupRun(env, 'SELECT 1 AS y FROM ca_accounts WHERE email = ?', email).first(), staff = email && !a && (await caClubsOf(env, email))[0];
+      if ((!a && !staff) || !await rateLimit(env, 'ca_forgot_acct:' + (await sha256Hex('lb-rl:' + email)).slice(0, 32), 3, 3600)) return;
+      await caSendLink(env, email, a ? null : staff.name);
+    })(), 'club admin reset');
+    return apiOk({ sent: true });
+  }
+  // Finishes an invitation or a reset: whoever has the link can read that inbox
+  if (route === 'password') {
+    if (!goodPassword(body.password)) return weakPassword();
+    const ts = nowIso(), link = await cupRun(env, 'UPDATE ca_links SET used_at = ?1 WHERE token_hash = ?2 AND used_at IS NULL AND expires_at > ?1 RETURNING email', ts, await sha256Hex(String(body.token ?? ''))).first();
+    if (!link) return apiErr('link_expired', 'This link has been used or has expired. Please ask for a new one.', 410);
+    const { id } = await cupRun(env, 'INSERT INTO ca_accounts (id, email, password_hash, created_at, password_changed_at) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash, password_changed_at = excluded.password_changed_at RETURNING id', crypto.randomUUID(), link.email, await hashPassword(env, body.password), ts).first();
+    // A new password also ends every sign-in, finished or not, and any other link
+    await env.DB.batch([caEnd(env, id), cupRun(env, 'UPDATE ca_logins SET used_at = ? WHERE account_id = ? AND used_at IS NULL', ts, id), cupRun(env, 'UPDATE ca_links SET used_at = ? WHERE email = ? AND used_at IS NULL', ts, link.email)]);
+    await adminForgive(env, await caAcctKey(link.email));
+    return apiOk({ email: link.email });
+  }
+  if (route === 'sign-out-everywhere') {
+    const s = await caSession(request, env);
+    if (!s) return apiErr('signed_out', 'Please sign in.', 401);
+    await caEnd(env, s.account_id).run();
+    return caCookie(apiOk({ signedOut: true }), '', 0);
+  }
+  return caNone();
+}
+const caAgain = () => apiErr('start_again', 'Please enter your email and password again.', 410);
+const caSendCode = async (env, to, code) => (await sendEmail(env, { to, subject: `${code} is your Club Admin code`, text: `Your Leaderboard Club Admin code is ${code}. It expires in 10 minutes.\n\nIf you didn't try to sign in, someone else knows your password. Please choose a new one at ${APP_ORIGIN}/club.` })).ok;
+/** An invitation (club = its name) or a new password. Both are a link that sets the password for that address. */
+async function caSendLink(env, email, club = null) {
+  if (!await rateLimit(env, 'ca_mail_day', CA_MAILS, 86400)) return false;
+  const token = newDeviceToken();
+  await cupRun(env, 'INSERT INTO ca_links (token_hash, email, expires_at) VALUES (?, ?, ?)', await sha256Hex(token), email, inMs(club ? CA_JOIN_MS : ADMIN_LINK_MS)).run();
+  return (await sendEmail(env, { to: email, subject: club ? `Your Club Admin sign-in for ${club}` : 'Reset your Club Admin password',
+    text: club ? `${club} has given you access to its Club Admin on Leaderboard.\n\nChoose your password here:\n\n${APP_ORIGIN}/club#join=${token}\n\nThe link works once, for 7 days. After that you sign in at ${APP_ORIGIN}/club with this email address, your password and a code we email you.\n\nIf you weren't expecting this, ignore this email.\n\nLeaderboard`
+      : `Choose a new password for Leaderboard Club Admin:\n\n${APP_ORIGIN}/club#reset=${token}\n\nThe link works once, for 30 minutes. If you didn't ask for this, ignore this email.\n\nLeaderboard` })).ok;
+}
+
+// ── One club ─────────────────────────────────────────────────────
+/** Who is asking about this club, and what they may do. Null when it isn't theirs, or there is no such club. */
+async function clubWho(request, env, clubId) {
+  if (request.headers.get('X-Club-Support') === '1') {
+    const s = await adminSession(request, env);
+    return s?.role === 'admin' ? { support: true, name: 'Leaderboard support', account: s.email, id: null, perms: CA_PERMS } : { signedOut: true };
+  }
+  const s = await caSession(request, env);
+  if (!s) return { signedOut: true };
+  const row = await cupRun(env, 'SELECT id, name, title, perms FROM ca_staff WHERE club_id = ? AND email = ? AND removed_at IS NULL', clubId, s.email).first(), perms = caPerms(row?.perms);
+  return row && perms.length ? { id: row.id, name: row.name, title: row.title, perms, email: s.email } : null;
+}
+
+async function caClub(request, env, ctx, url, clubId, seg, method) {
+  const me = await clubWho(request, env, clubId);
+  if (me?.signedOut) return apiErr('signed_out', 'Please sign in.', 401);
+  const club = me && await cupRun(env, 'SELECT * FROM ca_clubs WHERE id = ?', clubId).first();
+  if (!club) return caNone();
+  const may = (...p) => p.some(x => me.perms.includes(x)), [what, id, more] = seg;
+  const c = { request, env, ctx, url, club, me, may, method, id, more, seg,
+    body: async (max = 64 * 1024) => { const { body, tooLarge } = await readJson(request, max); return tooLarge ? null : body; },
+    /** Writes what was done in the club's own list, and in Course Admin's when it was done from there. */
+    log: async (action, target = null) => { await caLog(env, club.id, me, action, target).run(); if (me.support) await audit(env, request, { kind: 'admin', who: me.account, action: `Club Admin: ${action}`, target: target ? `${club.name}: ${target}` : club.name, result: 'ok' }); } };
+  if (what === undefined) return caHome(c);
+  const run = { members: caMembers, staff: caStaff, courses: caCourses, comps: caComps, t: caProxy, teams: caTeams, brand: caBrand, reports: caReports, activity: caActivity, exported: caExported }[what];
+  return run ? run(c) : caNone();
+}
+const caClubView = c => ({ id: c.id, name: c.name, colour: c.colour, colour2: c.colour2, sponsor: c.sponsor, sponsorArt: c.sponsor_art, crest: c.crest, membersRev: c.members_rev });
+
+async function caHome({ env, club, me, method, log }) {
+  if (method !== 'GET') return caNone();
+  // Opening a club from Course Admin is written down, once in half an hour rather than for every page
+  if (me.support && await rateLimit(env, `ca_support:${club.id}`, 1, 1800)) await log('Opened by Leaderboard support');
+  const [courses, n] = await Promise.all([cupAll(env, 'SELECT course_id FROM ca_courses WHERE club_id = ? ORDER BY added_at', club.id),
+    cupRun(env, `SELECT (SELECT COUNT(*) FROM ca_members WHERE club_id = ?1 AND status = 'active') AS members, (SELECT COUNT(*) FROM ca_staff WHERE club_id = ?1 AND removed_at IS NULL) AS staff, (SELECT MAX(at) FROM ca_imports WHERE club_id = ?1) AS imported`, club.id).first()]);
+  return apiOk({ club: caClubView(club), me: { id: me.id, name: me.name, title: me.title ?? null, perms: me.perms, support: !!me.support }, courses: courses.map(x => x.course_id), counts: n });
+}
+
+// ── Members ──────────────────────────────────────────────────────
+// Names and indexes are seen by everyone on the staff, because they pick teams. Emails and CDH numbers only with the tick.
+const caMember = (m, full) => ({ id: m.id, name: m.name, hcp: m.hcp, category: m.category, status: m.status, hcpAt: m.hcp_at, ...(full ? { cdh: m.cdh, email: m.email, addedAt: m.added_at, leftAt: m.left_at } : {}) });
+const caHcp = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) || Number(v) > 54 || Number(v) < -10 ? null : Math.round(Number(v) * 10) / 10);
+const caRow = r => ({ name: t2text(r?.name, 40).replace(/\s+/g, ' '), hcp: caHcp(r?.hcp), cdh: clubCdh(r?.cdh), email: cleanEmail(r?.email), category: t2text(r?.category, 40) || null });
+const caIdx = h => (h === null || h === undefined ? 'no index' : clubIndex(h));
+
+/**
+ * What a list would do. A CDH number says who someone is, then name and email together, then a name only one person has.
+ * kinds: new, index (the index differs), detail (only other things do), back (was inactive), same, check (a person has to
+ * decide, and nobody it might be is touched), gone (not in the list, so they become inactive).
+ */
+function caDiff(rows, members, keep) {
+  const key = n => t2same(n), by = (f, list) => { const m = new Map(); list.forEach(x => { const k = f(x); if (k) m.set(k, [...(m.get(k) ?? []), x]); }); return m; };
+  const cdh = new Map(members.filter(m => m.cdh).map(m => [m.cdh, m])), names = by(m => key(m.name), members), twice = by(r => key(r.name), rows), used = new Set(), held = new Set(), out = [], seen = new Set();
+  for (const r of rows) {
+    const same = names.get(key(r.name)) ?? [], note = (text, who = same) => { who.forEach(m => held.add(m.id)); out.push({ kind: 'check', name: r.name, hcp: r.hcp, note: text }); };
+    if (r.cdh && seen.has(r.cdh)) { note('This CDH number is in the list twice', []); continue; }
+    if (r.cdh) seen.add(r.cdh);
+    let m = r.cdh ? cdh.get(r.cdh) : null;
+    if (!m) {
+      const free = same.filter(x => !(r.cdh && x.cdh && x.cdh !== r.cdh)), mail = r.email ? free.filter(x => x.email === r.email) : [];
+      if (mail.length === 1) m = mail[0];
+      else if (free.length > 1) { note('More than one member has this name. Add the CDH number to the list to tell them apart'); continue; }
+      else if (free.length && twice.get(key(r.name)).length > 1 && !r.cdh) { note('Two people in the list have this name. Add their CDH numbers'); continue; }
+      else if (!free.length && !r.cdh && twice.get(key(r.name)).length > 1 && !same.length) { note('Two people in the list have this name. Add their CDH numbers'); continue; }
+      else m = free[0] ?? null;
+      // Same name, different number: a new person, unless the one we have is missing from the list. Then it may be a typing slip
+      if (!m && same.length === 1 && !rows.some(x => x.cdh === same[0].cdh)) { note(`Same name as a member with a different CDH number`); continue; }
+    }
+    if (m && used.has(m.id)) { note(`${m.name} is in the list twice`, [m]); continue; }
+    if (!m) { out.push({ kind: 'new', id: caId('m'), ...r }); continue; }
+    used.add(m.id);
+    // A blank in the list never wipes what we have
+    const next = { name: r.name, hcp: r.hcp ?? m.hcp, cdh: r.cdh ?? m.cdh, email: r.email ?? m.email, category: r.category ?? m.category }, hcp = next.hcp !== m.hcp, what = ['name', 'cdh', 'email', 'category'].filter(k => next[k] !== m[k]);
+    out.push({ kind: m.status !== 'active' ? 'back' : hcp ? 'index' : what.length ? 'detail' : 'same', id: m.id, ...next, ...(hcp ? { was: m.hcp } : {}), ...(what.length ? { what } : {}), ...(what.includes('name') ? { wasName: m.name } : {}) });
+  }
+  if (!keep) members.filter(m => m.status === 'active' && !used.has(m.id) && !held.has(m.id)).forEach(m => out.push({ kind: 'gone', id: m.id, name: m.name, hcp: m.hcp, category: m.category }));
+  return out;
+}
+const CA_MEMBER_PUT = `INSERT INTO ca_members (club_id, id, name, hcp, cdh, email, category, status, added_at, changed_at, hcp_at)
+  SELECT ?1, json_extract(value, '$.id'), json_extract(value, '$.name'), json_extract(value, '$.hcp'), json_extract(value, '$.cdh'), json_extract(value, '$.email'), json_extract(value, '$.category'), 'active', ?3, ?3, ?3 FROM json_each(?2) WHERE true
+  ON CONFLICT (club_id, id) DO UPDATE SET name = excluded.name, cdh = excluded.cdh, email = excluded.email, category = excluded.category, status = 'active', left_at = NULL, changed_at = excluded.changed_at,
+    hcp_at = CASE WHEN excluded.hcp IS ca_members.hcp THEN ca_members.hcp_at ELSE excluded.hcp_at END, hcp = excluded.hcp`;
+
+async function caMembers({ env, club, me, may, method, id, more, body, log, url }) {
+  const all = () => cupAll(env, 'SELECT * FROM ca_members WHERE club_id = ? ORDER BY name COLLATE NOCASE', club.id), full = may('members');
+  if (method === 'GET' && id === undefined) return apiOk({ rev: club.members_rev, members: (await all()).filter(m => full || m.status === 'active').map(m => caMember(m, full)) });
+  if (!full) return caRefuse();
+  if (method === 'GET' && id === 'imports') {
+    if (more) { const x = await cupRun(env, 'SELECT * FROM ca_imports WHERE club_id = ? AND id = ?', club.id, more).first(); return x ? apiOk({ ...x, counts: JSON.parse(x.counts), lines: JSON.parse(x.lines) }) : caNone(); }
+    return apiOk({ imports: (await cupAll(env, 'SELECT id, at, who, file, counts FROM ca_imports WHERE club_id = ? ORDER BY at DESC LIMIT 50', club.id)).map(x => ({ ...x, counts: JSON.parse(x.counts) })) });
+  }
+  // Only one change at a time: whoever started from an older list is told, and looks again
+  const turn = async rev => cupRun(env, 'UPDATE ca_clubs SET members_rev = members_rev + 1 WHERE id = ? AND members_rev = ? RETURNING members_rev AS rev', club.id, rev).first();
+  const stale = () => apiErr('changed', 'The members list has changed since you opened this. Check it again.', 409);
+
+  // POST /members/import — { rows, apply, rev, file, keep, sure }. A daily upload from a club's system would send the same.
+  if (method === 'POST' && id === 'import') {
+    const b = await body(900 * 1024);
+    if (!b) return apiErr('payload_too_large', 'That list is too big.', 413);
+    const rows = (Array.isArray(b.rows) ? b.rows : []).map(caRow).filter(r => r.name);
+    if (!rows.length) return caBad('There are no members in that list.');
+    if (rows.length > CA_ROWS) return caBad(`A list can have ${CA_ROWS} members at most.`);
+    const members = await all(), diff = caDiff(rows, members, !!b.keep), counts = Object.fromEntries(['new', 'index', 'detail', 'back', 'same', 'check', 'gone'].map(k => [k, diff.filter(d => d.kind === k).length]));
+    const active = members.filter(m => m.status === 'active').length, many = counts.gone > 5 && counts.gone > active * 0.2;
+    if (!b.apply) return apiOk({ rev: club.members_rev, counts, active, many, rows: diff.filter(d => d.kind !== 'same') });
+    if (Number(b.rev) !== club.members_rev) return stale();
+    if (many && !b.sure) return apiErr('many_gone', `This would make ${counts.gone} of ${active} members inactive. Confirm that the list is the whole membership.`, 409);
+    const put = diff.filter(d => ['new', 'index', 'detail', 'back'].includes(d.kind)), gone = diff.filter(d => d.kind === 'gone').map(d => d.id), ts = nowIso();
+    if (!await turn(club.members_rev)) return stale();
+    const lines = diff.filter(d => !['same', 'check'].includes(d.kind)).map(d => ({ kind: d.kind, name: d.name, ...(d.kind === 'new' || 'was' in d ? { hcp: d.hcp } : {}), ...('was' in d ? { was: d.was } : {}), ...(d.what ? { what: d.what } : {}) }));
+    const file = t2text(b.file, 80) || null;
+    await env.DB.batch([
+      // Numbers that move from one person to another in the same list must not trip over each other
+      ...(put.length ? [cupRun(env, `UPDATE ca_members SET cdh = NULL WHERE club_id = ?1 AND id IN (SELECT json_extract(value, '$.id') FROM json_each(?2))`, club.id, JSON.stringify(put.map(({ id: x }) => ({ id: x })))), cupRun(env, CA_MEMBER_PUT, club.id, JSON.stringify(put.map(({ id: x, name, hcp, cdh, email, category }) => ({ id: x, name, hcp, cdh, email, category }))), ts)] : []),
+      ...(gone.length ? [cupRun(env, `UPDATE ca_members SET status = 'inactive', left_at = ?1, changed_at = ?1 WHERE club_id = ?2 AND id IN (SELECT value FROM json_each(?3))`, ts, club.id, JSON.stringify(gone))] : []),
+      cupRun(env, 'INSERT INTO ca_imports (id, club_id, at, who, file, counts, lines) VALUES (?, ?, ?, ?, ?, ?, ?)', caId('i'), club.id, ts, me.name, file, JSON.stringify(counts), JSON.stringify(lines)),
+    ]);
+    await log('Uploaded the members list', `${counts.new} new, ${counts.index} index changes, ${counts.gone} inactive`);
+    return apiOk({ applied: true, counts, rev: club.members_rev + 1 });
+  }
+
+  // One member by hand. Taking someone out makes them inactive, here as well.
+  if ((method === 'POST' && id === undefined) || (method === 'PATCH' && /^m_\w+$/.test(id ?? ''))) {
+    const b = await body(), old = id && await cupRun(env, 'SELECT * FROM ca_members WHERE club_id = ? AND id = ?', club.id, id).first();
+    if (!b) return caBad('That could not be read.');
+    if (id && !old) return caNone();
+    for (const [k, clean, say] of [['cdh', clubCdh, 'A CDH number has 6 to 12 digits'], ['email', cleanEmail, 'That email address is not right'], ['hcp', caHcp, 'A handicap index is from +10 to 54']]) if (b[k] != null && b[k] !== '' && clean(b[k]) === null) return caBad(say);
+    const r = caRow({ ...(old ?? {}), ...b }), status = b.status === 'inactive' ? 'inactive' : b.status === 'active' || !old ? 'active' : old.status, ts = nowIso();
+    if (!r.name) return caBad('Enter a name.');
+    const clash = r.cdh && await cupRun(env, 'SELECT name FROM ca_members WHERE club_id = ? AND cdh = ? AND id <> ?', club.id, r.cdh, id ?? '').first();
+    if (clash) return apiErr('cdh_taken', `${clash.name} already has that CDH number.`, 409);
+    const mid = id ?? caId('m');
+    await env.DB.batch([cupRun(env, CA_MEMBER_PUT, club.id, JSON.stringify([{ id: mid, ...r }]), ts),
+      cupRun(env, 'UPDATE ca_members SET status = ?1, left_at = ?2 WHERE club_id = ?3 AND id = ?4', status, status === 'inactive' ? old?.left_at ?? ts : null, club.id, mid),
+      cupRun(env, 'UPDATE ca_clubs SET members_rev = members_rev + 1 WHERE id = ?', club.id)]);
+    await log(!old ? 'Added a member' : status !== old.status ? (status === 'inactive' ? 'Made a member inactive' : 'Made a member active again') : 'Changed a member', `${r.name}${old && old.hcp !== r.hcp ? `: ${caIdx(old.hcp)} to ${caIdx(r.hcp)}` : ''}`);
+    return apiOk({ member: caMember(await cupRun(env, 'SELECT * FROM ca_members WHERE club_id = ? AND id = ?', club.id, mid).first(), true) });
+  }
+  return caNone();
+}
+
+// ── Captains and admins ──────────────────────────────────────────
+async function caStaff({ env, club, me, may, method, id, more, body, log }) {
+  const full = may('staff'), rows = await cupAll(env, `SELECT s.*, a.id AS account FROM ca_staff s LEFT JOIN ca_accounts a ON a.email = s.email WHERE s.club_id = ? AND s.removed_at IS NULL ORDER BY s.name COLLATE NOCASE`, club.id);
+  const view = s => ({ id: s.id, name: s.name, title: s.title, perms: caPerms(s.perms), you: s.id === me.id, ...(full ? { email: s.email, invitedAt: s.invited_at, ready: !!s.account } : {}) });
+  if (method === 'GET' && id === undefined) return apiOk({ staff: rows.map(view) });
+  if (!full) return caRefuse();
+  const old = id ? rows.find(s => s.id === id) : null, has = new Set(me.perms);
+  if (id && !old) return caNone();
+  // Nobody can change what someone with more than them may do, or take over their sign-in
+  const above = old && caPerms(old.perms).some(p => !has.has(p)), tooHigh = () => caRefuse(`${old.name} has permissions that you don’t have, so you can’t change that.`);
+  const invite = async s => { const ok = await caSendLink(env, s.email, club.name); if (ok) await cupRun(env, 'UPDATE ca_staff SET invited_at = ? WHERE id = ?', nowIso(), s.id).run(); return ok; };
+
+  if (method === 'POST' && old && more === 'invite') {
+    if (!old.email || !caPerms(old.perms).length) return caBad('Give them an email address and something they may do first.');
+    if (!await rateLimit(env, `ca_invite:${club.id}`, 30, 86400)) return tooMany();
+    if (old.account) return apiOk({ ready: true });
+    const sent = await invite(old);
+    if (sent) await log('Sent an invitation', old.name);
+    return sent ? apiOk({ sent: true }) : apiErr('email_failed', 'The invitation could not be emailed. Try again later.', 503);
+  }
+  if (method === 'DELETE' && old && !more) {
+    if (old.id === me.id) return caBad('You can’t take yourself out. Ask another admin.');
+    if (above) return tooHigh();
+    await cupRun(env, 'UPDATE ca_staff SET removed_at = ? WHERE id = ? AND club_id = ?', nowIso(), old.id, club.id).run();
+    await log('Took someone off the staff', old.name);
+    return apiOk({ removed: true });
+  }
+  if ((method === 'POST' && !id) || (method === 'PATCH' && old && !more)) {
+    const b = await body();
+    if (!b) return caBad('That could not be read.');
+    const name = 'name' in b || !old ? t2text(b.name, 40) : old.name, title = 'title' in b || !old ? t2text(b.title, 60) || null : old.title, was = caPerms(old?.perms), perms = 'perms' in b || !old ? caPerms(b.perms ?? []) : was;
+    const email = 'email' in b || !old ? (b.email ? cleanEmail(b.email) : null) : old.email;
+    if (!name) return caBad('Enter a name.');
+    if (b.email && !email) return caBad('That email address is not right.');
+    if (perms.length && !email) return caBad('They need an email address to sign in with.');
+    if (CA_PERMS.some(p => perms.includes(p) !== was.includes(p) && !has.has(p))) return caRefuse('You can only give or take away permissions that you have yourself.');
+    if (above && email !== old.email) return tooHigh();
+    if (old?.id === me.id && (!perms.includes('staff') || email !== old.email)) return caBad('You can’t change your own email address or take away your own access to this page. Ask another admin.');
+    if (email && rows.some(s => s.email === email && s.id !== old?.id)) return apiErr('email_taken', 'Someone else here has that email address.', 409);
+    const sid = old?.id ?? caId('s');
+    if (old) await cupRun(env, 'UPDATE ca_staff SET name = ?, title = ?, email = ?, perms = ?, invited_at = ? WHERE id = ? AND club_id = ?', name, title, email, JSON.stringify(perms), email === old.email ? old.invited_at : null, sid, club.id).run();
+    else await cupRun(env, 'INSERT INTO ca_staff (id, club_id, name, title, email, perms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', sid, club.id, name, title, email, JSON.stringify(perms), nowIso()).run();
+    const given = perms.filter(p => !was.includes(p)), taken = was.filter(p => !perms.includes(p));
+    await log(old ? 'Changed someone on the staff' : 'Added someone to the staff', [name, given.length && `may now: ${given.map(p => CA_MAY[p]).join(', ')}`, taken.length && `may no longer: ${taken.map(p => CA_MAY[p]).join(', ')}`].filter(Boolean).join('; '));
+    // Someone new who can sign in is told at once
+    const account = email && await cupRun(env, 'SELECT 1 AS y FROM ca_accounts WHERE email = ?', email).first(), first = perms.length && email && !account && (!old || email !== old.email || !was.length);
+    const invited = first && b.invite !== false && await rateLimit(env, `ca_invite:${club.id}`, 30, 86400) ? await invite({ id: sid, email }) : null;
+    return apiOk({ id: sid, invited });
+  }
+  return caNone();
+}
+
+// ── The club's courses ───────────────────────────────────────────
+const CA_CARD = ['name', 'location', 'town', 'country', 'latitude', 'longitude', 'logo', 'tees'];
+const caCard = c => Object.fromEntries(CA_CARD.map(k => [k, c[k] ?? null]));
+/** What changed from one card to the next, in words. */
+function caCardLines(a, b) {
+  if (!a) return ['First version kept'];
+  const out = [], label = { name: 'Name', location: 'Address', town: 'Town', country: 'Country' }, show = v => (v === null || v === undefined || v === '' ? 'blank' : v);
+  for (const k of Object.keys(label)) if ((a[k] ?? null) !== (b[k] ?? null)) out.push(`${label[k]}: ${show(a[k])} to ${show(b[k])}`);
+  if ((a.latitude ?? null) !== (b.latitude ?? null) || (a.longitude ?? null) !== (b.longitude ?? null)) out.push('Position on the map changed');
+  if ((a.logo ?? null) !== (b.logo ?? null)) out.push(b.logo ? (a.logo ? 'Logo changed' : 'Logo added') : 'Logo taken off');
+  const was = new Map((a.tees ?? []).map(t => [t.name, t])), now = new Map((b.tees ?? []).map(t => [t.name, t]));
+  for (const [n, t] of now) {
+    const o = was.get(n);
+    if (!o) { out.push(`${n} tees added`); continue; }
+    const same = (x, y) => !x && !!y && n.toLowerCase().startsWith(y);   // a blank colour shows as the one in the tee's name
+    for (const [k, w] of [['courseRating', 'course rating'], ['slopeRating', 'slope'], ['color', 'colour'], ['gender', 'for']]) if ((o[k] ?? null) !== (t[k] ?? null) && !(k === 'color' && (same(o[k], t[k]) || same(t[k], o[k])))) out.push(`${n}: ${w} ${show(o[k])} to ${show(t[k])}`);
+    for (const [k, w] of [['par', 'par'], ['si', 'stroke index'], ['yards', 'yards']]) {
+      const holes = Math.max(o[k]?.length ?? 0, t[k]?.length ?? 0), moved = Array.from({ length: holes }, (_, i) => i).filter(i => (o[k]?.[i] ?? null) !== (t[k]?.[i] ?? null));
+      if (moved.length > 4) out.push(`${n}: ${w} changed on ${moved.length} holes`); else moved.forEach(i => out.push(`${n}: hole ${i + 1} ${w} ${show(o[k]?.[i])} to ${show(t[k]?.[i])}`));
+    }
+  }
+  for (const n of was.keys()) if (!now.has(n)) out.push(`${n} tees taken out`);
+  return out;
+}
+/** Called after every save to the library. Keeps a full copy when the course belongs to a club. Never fails the save. */
+async function caCourseSaved(env, id, course) {
+  try {
+    if (!course || !await caReady(env) || !await cupRun(env, 'SELECT 1 AS y FROM ca_courses WHERE course_id = ?', id).first()) return;
+    const last = await cupRun(env, 'SELECT card FROM ca_course_log WHERE course_id = ? ORDER BY id DESC LIMIT 1', id).first(), card = caCard(course), lines = caCardLines(last && JSON.parse(last.card), card), by = env.caEdit ?? { who: 'Leaderboard', kind: 'admin' };
+    if (last && !lines.length && !by.always) return;
+    await cupRun(env, 'INSERT INTO ca_course_log (course_id, at, who, kind, lines, card) VALUES (?, ?, ?, ?, ?, ?)', id, nowIso(), by.who, by.kind, JSON.stringify([...(by.first ? [by.first] : []), ...lines].slice(0, 60)), JSON.stringify(card)).run();
+    if (by.made) by.made.lines = lines;
+  } catch (e) { console.error('club course log', e && e.message); }
+}
+/** Gives a course to a club, and starts its history with what Course Admin has already kept. */
+async function caGiveCourse(env, clubId, course) {
+  const got = await cupRun(env, 'INSERT OR IGNORE INTO ca_courses (course_id, club_id, added_at) VALUES (?, ?, ?) RETURNING course_id', course.id, clubId, nowIso()).first();
+  if (!got || await cupRun(env, 'SELECT 1 AS y FROM ca_course_log WHERE course_id = ? LIMIT 1', course.id).first()) return;
+  const old = await cupAll(env, 'SELECT version, saved_at, saved_by, card FROM course_versions WHERE course_id = ? ORDER BY version DESC LIMIT 20', course.id).catch(() => []);
+  const was = old.reverse().filter(v => v.version < (course.version ?? 1)), todo = []; let prev = null;
+  for (const v of was) { let card; try { card = { ...caCard(JSON.parse(v.card)), logo: undefined, latitude: undefined, longitude: undefined }; } catch { continue; } todo.push([v.saved_at, v.saved_by === 'assistant' ? 'Leaderboard assistant' : 'Leaderboard', JSON.stringify(prev ? caCardLines(prev, card) : ['First version kept']), JSON.stringify(card)]); prev = card; }
+  todo.push([course.updatedAt ?? course.approvedAt ?? nowIso(), 'Leaderboard', JSON.stringify(prev ? caCardLines(prev, { ...caCard(course), logo: undefined, latitude: undefined, longitude: undefined }) : ['First version kept']), JSON.stringify(caCard(course))]);
+  await env.DB.batch(todo.map(x => cupRun(env, `INSERT INTO ca_course_log (course_id, at, who, kind, lines, card) VALUES (?, ?, ?, 'before', ?, ?)`, course.id, ...x)));
+}
+/** Saves through the same code as Course Admin, so phones, version numbers and the catalogue all follow. */
+async function caSaveCourse({ env, ctx, request, club, me, log }, id, card, { kind = 'edit', first = null, action = 'Changed a course' } = {}) {
+  const made = {}, as = Object.create(env, { caEdit: { value: { who: me.name, kind: me.support ? 'support' : kind, first, made } } });
+  const res = await handleAdminEdit(id, new Request(request.url, { method: 'PUT', body: JSON.stringify(card) }), as);
+  if (!res.ok) return res;
+  const lines = made.lines ?? [];
+  if (lines.length) {
+    await log(action, `${card.name}: ${lines.slice(0, 3).join('; ')}${lines.length > 3 ? `, and ${lines.length - 3} more` : ''}`);
+    // It is live already. Steve is told, and doesn't have to do anything.
+    if (!me.support) { await audit(env, request, { kind: 'club', who: `${me.name}, ${club.name}`.slice(0, 120), action, target: `${card.name}: ${lines.slice(0, 4).join('; ')}`, result: 'ok' });
+      await later(ctx, caNotice(env, `${club.name} changed ${card.name}`, `${me.name}${me.title ? ` (${me.title})` : ''} at ${club.name} ${kind === 'restore' ? 'went back to an earlier version of' : 'changed'} ${card.name}. It is live, and there is nothing you have to approve.\n\n${[...(first ? [first] : []), ...lines].slice(0, 40).map(l => `• ${l}`).join('\n')}\n\nTo see it or undo it, open the course at ${APP_ORIGIN}/admin and choose Open Club Admin, then the course, then History.`), 'club course notice'); }
+  }
+  return apiOk({ saved: true, lines });
+}
+async function caNotice(env, subject, text) {
+  const to = cleanEmail(env.COURSE_ALERT_EMAIL) ?? cleanEmail(env.ADMIN_EMAIL);
+  if (to && await rateLimit(env, 'ca_notices', CA_NOTICES, 86400)) await sendEmail(env, { to, subject, text: `${text}\n\nLeaderboard` });
+}
+async function caCourses(c) {
+  const { env, club, me, may, method, id, more, seg, body, log } = c, mine = (await cupAll(env, 'SELECT course_id FROM ca_courses WHERE club_id = ? ORDER BY added_at', club.id)).map(x => x.course_id), get = x => env.COURSE_LIBRARY.get('course:approved:' + x, { type: 'json' });
+  if (method === 'GET' && !id) {
+    const last = Object.fromEntries((await cupAll(env, `SELECT course_id, MAX(id) AS id, COUNT(*) AS n FROM ca_course_log WHERE course_id IN (SELECT value FROM json_each(?)) GROUP BY course_id`, JSON.stringify(mine))).map(x => [x.course_id, x]));
+    return apiOk({ courses: (await Promise.all(mine.map(get))).filter(Boolean).map(x => ({ id: x.id, ...caCard(x), version: x.version ?? 1, updatedAt: x.updatedAt ?? null, entry: last[x.id]?.id ?? 0, versions: last[x.id]?.n ?? 0 })) });
+  }
+  // Another course for this club: only from Course Admin, because it gives the club the right to change it
+  if (method === 'POST' && !id) {
+    if (!me.support) return caRefuse('Ask Leaderboard to add another course.');
+    const b = await body(), course = b && /^[\w-]{1,60}$/.test(b.courseId ?? '') ? await get(b.courseId) : null;
+    if (!course) return caBad('There is no such course in the library.');
+    const had = await cupRun(env, `SELECT c.club_id, k.name, (SELECT COUNT(*) FROM ca_staff WHERE club_id = c.club_id AND removed_at IS NULL) + (SELECT COUNT(*) FROM ca_members WHERE club_id = c.club_id) + (SELECT COUNT(*) FROM ca_comps WHERE club_id = c.club_id) AS n FROM ca_courses c JOIN ca_clubs k ON k.id = c.club_id WHERE c.course_id = ?`, course.id).first();
+    if (had && had.club_id !== club.id && had.n) return apiErr('has_club', `That course already belongs to ${had.name}.`, 409);
+    if (had) await cupRun(env, 'UPDATE ca_courses SET club_id = ? WHERE course_id = ?', club.id, course.id).run(); else await caGiveCourse(env, club.id, course);
+    await log('Gave the club another course', course.name);
+    return apiOk({ added: true });
+  }
+  if (!mine.includes(id)) return caNone();
+  if (method === 'DELETE' && !more) {
+    if (!me.support) return caRefuse();
+    await cupRun(env, 'DELETE FROM ca_courses WHERE course_id = ? AND club_id = ?', id, club.id).run();
+    await log('Took a course away from the club', (await get(id))?.name ?? id);
+    return apiOk({ removed: true });
+  }
+  if (method === 'GET' && more === 'history') {
+    if (seg[3]) { const x = await cupRun(env, 'SELECT id, at, who, kind, lines, card FROM ca_course_log WHERE course_id = ? AND id = ?', id, Number(seg[3]) || 0).first(); return x ? apiOk({ ...x, lines: JSON.parse(x.lines), card: JSON.parse(x.card) }) : caNone(); }
+    return apiOk({ history: (await cupAll(env, 'SELECT id, at, who, kind, lines FROM ca_course_log WHERE course_id = ? ORDER BY id DESC LIMIT 200', id)).map(x => ({ ...x, lines: JSON.parse(x.lines) })) });
+  }
+  if (!may('course')) return caRefuse();
+  const now = await get(id);
+  if (!now) return caNone();
+  const newest = (await cupRun(env, 'SELECT MAX(id) AS id FROM ca_course_log WHERE course_id = ?', id).first())?.id ?? 0, late = b => b.entry != null && Number(b.entry) !== newest;
+  const changed = () => apiErr('changed', 'Someone else has just changed this course. Open it again to see what they did.', 409);
+  if (method === 'PUT' && !more) {
+    const b = await body();
+    if (!b) return caBad('That could not be read.');
+    if (late(b)) return changed();
+    const { course, problems } = checkCourse(b.course);
+    if (problems) return apiErr('invalid_course', 'The card has mistakes.', 422, { problems });
+    return caSaveCourse(c, id, { ...course, ...(b.course.logo === null ? { logo: null } : {}), ...(b.course.latitude === null && b.course.longitude === null ? { latitude: null, longitude: null } : {}) });
+  }
+  if (method === 'POST' && more === 'logo') return handleAdminLogo(c.request, env);   // kept, and used once the course is saved with it
+  if (method === 'POST' && more === 'restore') {
+    const b = await body(), old = b && await cupRun(env, 'SELECT at, card FROM ca_course_log WHERE course_id = ? AND id = ?', id, Number(b.id) || 0).first();
+    if (!old) return caNone();
+    if (late(b)) return changed();
+    const d = new Date(old.at).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return caSaveCourse(c, id, JSON.parse(old.card), { kind: 'restore', first: `Went back to the version of ${d}`, action: 'Went back to an earlier course version' });
+  }
+  return caNone();
+}
+
+// ── Looks ────────────────────────────────────────────────────────
+async function caBrand(c) {
+  const { env, club, may, method, id, body, log, request } = c;
+  if (!may('brand')) return caRefuse();
+  const keep = async () => { const b = await body(CLUB_ART + 2000); if (!b) return [apiErr('payload_too_large', 'That picture is too big.', 413)]; if (b.data === null) return [null, null]; if (!clubPicture(b.data)) return [apiErr('invalid_picture', 'Use a PNG, JPG or WebP picture.', 422)]; const ver = (await sha256Hex(b.data)).slice(0, 12); await env.COURSE_LIBRARY.put('course-logo:' + ver, b.data); return [null, ver]; };
+  if (method === 'PATCH' && !id) {
+    const b = await body(), name = b && ('name' in b ? t2text(b.name, 60) : club.name);
+    if (!name) return caBad('Enter the club’s name.');
+    const next = { name, colour: 'colour' in b ? caColour(b.colour) : club.colour, colour2: 'colour2' in b ? caColour(b.colour2) : club.colour2, sponsor: 'sponsor' in b ? t2text(b.sponsor, 40) || null : club.sponsor };
+    await cupRun(env, 'UPDATE ca_clubs SET name = ?, colour = ?, colour2 = ?, sponsor = ? WHERE id = ?', next.name, next.colour, next.colour2, next.sponsor, club.id).run();
+    await log('Changed the club’s look', Object.keys(next).filter(k => next[k] !== club[k]).map(k => ({ name: 'name', colour: 'main colour', colour2: 'second colour', sponsor: 'sponsor' })[k]).join(', ') || null);
+    return apiOk({ club: { ...caClubView(club), ...next } });
+  }
+  if (method === 'PUT' && id === 'sponsor') {
+    const [bad, ver] = await keep(); if (bad) return bad;
+    await cupRun(env, 'UPDATE ca_clubs SET sponsor_art = ? WHERE id = ?', ver, club.id).run();
+    await log(ver ? 'Changed the sponsor’s logo' : 'Took the sponsor’s logo off');
+    return apiOk({ sponsorArt: ver });
+  }
+  // The crest is the logo on the club's courses, which is where every phone takes it from
+  if (method === 'PUT' && id === 'crest') {
+    const [bad, ver] = await keep(); if (bad) return bad;
+    await cupRun(env, 'UPDATE ca_clubs SET crest = ? WHERE id = ?', ver, club.id).run();
+    for (const { course_id } of await cupAll(env, 'SELECT course_id FROM ca_courses WHERE club_id = ? LIMIT 4', club.id)) {
+      const course = await env.COURSE_LIBRARY.get('course:approved:' + course_id, { type: 'json' });
+      if (course && (course.logo ?? null) !== ver) { const res = await caSaveCourse({ ...c, request }, course_id, { name: course.name, logo: ver }); if (!res.ok) return res; }
+    }
+    await log(ver ? 'Changed the club’s crest' : 'Took the club’s crest off');
+    return apiOk({ crest: ver });
+  }
+  return caNone();
+}
+
+// ── Competitions ─────────────────────────────────────────────────
+// They are ordinary tournaments, Club Matches and leagues, run by the code under TOURNAMENTS 2. What makes one a club's is its
+// row in ca_comps. A request about one of those, from someone with the tick for it, is passed on as its organiser's (caTrust).
+// Nobody holds an organiser's secret for one made here, so taking away the tick takes away the access.
+const caTrust = new WeakSet();
+const caT2 = (env, ctx, from, method, path, body, trusted) => {
+  const req = new Request('https://club.invalid' + path, { method, headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': from.headers.get('CF-Connecting-IP') || 'unknown' }, ...(method === 'GET' || body == null ? {} : { body }) });
+  if (trusted) caTrust.add(req);
+  return handleT2(req, env, ctx, method, new URL(req.url).pathname);
+};
+/** What a change to a whole tournament needs: closing and awarding is 'results', anything else is 'comps'. */
+async function caNeeds(env, code, body) {
+  const need = new Set(), f = t2fields(body), on = await t2env(env), saved = await t2get(on, code);
+  if (!f || !saved) return new Set(['comps']);
+  const t = await t2reveal(on, code, saved), plain = r => JSON.stringify({ ...r, status: 0, closedAt: 0, groups: (r.groups ?? []).map(({ award: _a, ...g }) => g) }), end = r => JSON.stringify([r.status, (r.groups ?? []).map(g => g.award ?? null)]);
+  const had = t2rounds(t.rounds) ?? t.rounds; let closes = false;
+  if (f.rounds) {
+    if (f.rounds.length !== had.length || f.rounds.some((r, i) => plain(r) !== plain(had[i]))) need.add('comps');
+    if (f.rounds.some((r, i) => had[i] && end(r) !== end(had[i]))) { need.add('results'); closes = true; }
+  }
+  if ('status' in f && f.status !== t.status) { need.add('results'); closes = true; }
+  for (const k of ['name', 'desc', 'starts', 'ends', 'organiser', 'settings']) if (k in f && JSON.stringify(f[k]) !== JSON.stringify(t[k] ?? (k === 'desc' || k === 'organiser' ? '' : null))) need.add('comps');
+  if (f.cup || body.captains || body.seats || body.removed?.length) need.add('comps');
+  // Handicaps that change because a round closed go with closing it
+  if (body.players) { const was = new Map((t.people ?? await t2get(on, code + ':players') ?? []).map(p => [p.id, p])), now = t2players(body.players) ?? []; if (now.length !== was.size || now.some(p => was.get(p.id)?.name !== p.name || was.get(p.id)?.hcp !== p.hcp || (was.get(p.id).adj !== p.adj && !closes))) need.add('comps'); }
+  return need;
+}
+const CA_RESULTS = ['result', 'approve', 'note', 'fix', 'check', 'scorer'], CA_EITHER = ['mail', 'claim', 'card'];
+const CA_DID = { '': 'Changed a competition', restore: 'Brought a competition back', result: 'Entered or sent a result', approve: 'Approved a round', note: 'Changed a key moment', fix: 'Settled a hole', pick: 'Changed the picks', swap: 'Swapped a player', roster: 'Changed players or handicaps', assist: 'Changed an assistant captain', art: 'Changed a picture', message: 'Sent a team message', seat: 'Changed a captain or invite link', invite: 'Changed a captain or invite link', squad: 'Changed a team' };
+
+async function caProxy({ request, env, ctx, club, may, method, seg, log }) {
+  const [, raw, what, a, b, extra] = seg, no = () => t2fail('not_allowed', 'Your club has not given you permission to do that.', 403);
+  if (extra != null) return caNone();
+  const make = method === 'POST' && (raw === undefined || (raw === 'league' && !what));
+  if (make) {
+    if (!may('comps')) return no();
+    const body = await t2body(request, T2_MAX_BODY);
+    if (!body) return t2fail('invalid', 'Some details are missing or not valid');
+    if (body.cup && !body.cup.min) return t2fail('invalid', 'Those teams are not valid');
+    body.organiserHash = await sha256Hex(newDeviceToken());   // nobody has ever seen what this is the hash of
+    if (!raw && !t2text(body.organiser, 40)) body.organiser = club.name;
+    const res = await caT2(env, ctx, request, 'POST', raw ? '/t/league' : '/t', JSON.stringify(body), false), made = res.ok ? await res.clone().json() : null;
+    if (made?.code) {
+      const kind = raw ? 'league' : body.cup ? (body.cup.club ? 'club' : 'cup') : 't';
+      await cupRun(env, 'INSERT OR IGNORE INTO ca_comps (code, club_id, kind, name, added_by, added_at) SELECT ?, ?, ?, ?, ?, ?', made.code, club.id, kind, t2text(body.name, 60), (await caWhoName(env, club, request)), nowIso()).run();
+      await log(raw ? 'Made a league' : 'Made a competition', `${t2text(body.name, 60)} (${made.code})`);
+    }
+    return res;
+  }
+  if (['cup', 'mine'].includes(raw) && !what && method === 'GET') return raw === 'mine' ? json({ tournaments: [] }) : caT2(env, ctx, request, 'GET', '/t/cup', null, false);
+  const code = String(raw ?? '').toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code) || [what, a, b].some(x => x != null && !/^[\w~-]{1,60}$/.test(x))) return caNone();
+  const row = await cupRun(env, 'SELECT kind, name FROM ca_comps WHERE code = ? AND club_id = ?', code, club.id).first(), path = '/t/' + [code, what, a, b].filter(x => x != null).join('/');
+  // One that isn't this club's can be looked at, as anyone with its code can, and nothing more
+  if (!row) return method === 'GET' ? caT2(env, ctx, request, 'GET', path, null, false) : t2fail('not_organiser', 'This competition does not belong to your club', 401);
+  if (method === 'GET') return caT2(env, ctx, request, 'GET', path, null, may('comps', 'results'));
+  const text = await request.text();
+  if (text.length > MAIL_FILE * 2 + 4000) return t2fail('invalid', 'That is too big');
+  if (!what && method === 'PUT' && row.kind !== 'league') {
+    let body; try { body = JSON.parse(text); } catch { return t2fail('invalid', 'That could not be read'); }
+    for (const p of await caNeeds(env, code, body ?? {})) if (!may(p)) return no();
+  } else if (!(CA_EITHER.includes(what) ? may('comps', 'results') : CA_RESULTS.includes(what) ? may('results') : may('comps'))) return no();
+  const res = await caT2(env, ctx, request, method, path, text || null, true);
+  if (res.ok && !['mail', 'claim', 'card'].includes(what)) await log(!what && method === 'DELETE' ? 'Deleted a competition' : CA_DID[what ?? ''] ?? 'Changed a competition', `${row.name} (${code})`);
+  return res;
+}
+const caWhoName = async (env, club, request) => (await clubWho(request, env, club.id))?.name ?? club.name;
+
+/** The short facts about each of a club's competitions. The sums are done in D1, which doesn't count against the Worker's time. */
+async function caCompRows(env, clubId) {
+  const on = await liveReady(env), leagues = await leagueReady(env), cups = await cupReady(env);
+  const rows = await cupAll(env, `SELECT c.code, c.kind, c.name, c.added_at, c.added_by ${on ? `, n.v IS NOT NULL AS there, json_extract(n.v, '$.name') AS t_name, json_extract(n.v, '$.status') AS t_status, json_extract(n.v, '$.starts') AS starts, json_extract(n.v, '$.deletedAt') AS gone,
+      json_extract(n.v, '$.settings.game') AS game, json_extract(n.v, '$.rounds[0].game') AS cup_game, json_array_length(n.v, '$.rounds') AS rounds, (SELECT COUNT(*) FROM json_each(n.v, '$.rounds') r WHERE json_extract(r.value, '$.status') = 'closed') AS closed, json_extract(n.v, '$.cup.teams.blue.name') AS blue, json_extract(n.v, '$.cup.teams.red.name') AS red,
+      (SELECT json_array_length(p.v) FROM t2_now p WHERE p.k = 't2:' || c.code || ':players') AS players` : ''}
+      ${cups ? ', (SELECT COUNT(*) FROM cup_people q WHERE q.code = c.code AND q.is_out = 0) AS squad' : ''}
+      ${leagues ? `, l.code IS NOT NULL AS l_there, json_extract(l.body, '$.name') AS l_name, json_extract(l.body, '$.status') AS l_status, l.deleted_at AS l_gone, json_array_length(l.body, '$.clubs') AS clubs, json_array_length(l.body, '$.fixtures') AS fixtures` : ''}
+    FROM ca_comps c ${on ? `LEFT JOIN t2_now n ON n.k = 't2:' || c.code` : ''} ${leagues ? 'LEFT JOIN leagues l ON l.code = c.code' : ''} WHERE c.club_id = ? ORDER BY c.added_at DESC LIMIT 300`, clubId);
+  return Promise.all(rows.map(async (r, i) => {
+    if (r.kind === 'league') return { code: r.code, kind: 'league', name: r.l_name ?? r.name, status: !r.l_there ? 'gone' : r.l_gone ? 'deleted' : r.l_status, clubs: r.clubs, fixtures: r.fixtures, addedAt: r.added_at, by: r.added_by };
+    // One made on a phone before D1 kept them, and not touched since
+    if (!r.there && i < 60) { const t = await t2get(env, r.code); if (t) Object.assign(r, { there: 1, t_name: t.name, t_status: t.status, starts: t.starts, gone: t.deletedAt, game: t.settings?.game, rounds: t.rounds?.length, closed: t.rounds?.filter(x => x.status === 'closed').length }); }
+    return { code: r.code, kind: r.kind, name: r.t_name ?? r.name, status: !r.there ? 'gone' : r.gone ? 'deleted' : r.t_status, starts: r.starts, game: r.cup_game ?? r.game, rounds: r.rounds, closed: r.closed, players: r.squad || r.players || 0, ...(r.blue ? { teams: [r.blue, r.red] } : {}), addedAt: r.added_at, by: r.added_by };
+  }));
+}
+async function caComps({ env, club, me, may, method, id, body, log }) {
+  if (method === 'GET' && !id) return apiOk({ comps: await caCompRows(env, club.id) });
+  // One that was made on a phone: the organiser's own link shows that it is theirs to hand over
+  if (method === 'POST' && id === 'adopt') {
+    if (!may('comps')) return caRefuse();
+    const b = await body(), code = String(b?.code ?? '').toUpperCase(), secret = t2text(b?.secret, 80);
+    if (!/^[A-Z0-9]{6}$/.test(code) || !secret) return caBad('Paste the whole organiser link.');
+    if (!await rateLimit(env, `ca_adopt:${club.id}`, 30, 3600)) return tooMany();
+    const t = await t2get(await t2env(env), code), league = t ? null : await leagueOf(env, code), hash = league?.secret_hash ?? t?.organiserHash;
+    if (!hash || t?.deletedAt || league?.deleted_at || !sameText(await sha256Hex(secret), hash)) return caBad('That is not an organiser’s link, or the competition has been deleted.');
+    const name = league ? JSON.parse(league.body).name : t.name, won = await cupRun(env, 'INSERT OR IGNORE INTO ca_comps (code, club_id, kind, name, added_by, added_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING code', code, club.id, league ? 'league' : t.cup ? (t.cup.club ? 'club' : 'cup') : 't', name, me.name, nowIso()).first();
+    if (!won) { const mine = await cupRun(env, 'SELECT 1 AS y FROM ca_comps WHERE code = ? AND club_id = ?', code, club.id).first(); return mine ? apiOk({ code, name }) : apiErr('has_club', 'That competition already belongs to another club.', 409); }
+    await log('Added a competition made on a phone', `${name} (${code})`);
+    return apiOk({ code, name });
+  }
+  return caNone();
+}
+async function caTeams({ env, club, may, method, body }) {
+  if (!may('comps')) return caRefuse();
+  if (method === 'GET') return apiOk({ teams: JSON.parse((await cupRun(env, `SELECT v FROM ca_saved WHERE club_id = ? AND k = 'teams'`, club.id).first())?.v ?? 'null') });
+  if (method !== 'PUT') return caNone();
+  const b = await body(1500 * 1024);
+  if (!b || typeof b.teams !== 'object') return apiErr('payload_too_large', 'Those teams are too big to keep.', 413);
+  await cupRun(env, `INSERT INTO ca_saved (club_id, k, v, at) VALUES (?, 'teams', ?, ?) ON CONFLICT (club_id, k) DO UPDATE SET v = excluded.v, at = excluded.at`, club.id, JSON.stringify(b.teams), nowIso()).run();
+  return apiOk({ saved: true });
+}
+
+// ── Reports, and the list of what was done ───────────────────────
+/** Who was in every round that has been closed. The page adds them up against the members. */
+async function caReports({ env, club, may, method }) {
+  if (!may('reports')) return caRefuse();
+  if (method !== 'GET') return caNone();
+  const comps = (await caCompRows(env, club.id)).filter(c => c.kind !== 'league' && !['gone', 'deleted'].includes(c.status)), codes = JSON.stringify(comps.map(c => c.code));
+  if (!comps.length || !await liveReady(env)) return apiOk({ comps, rounds: [], people: [] });
+  const rounds = await cupAll(env, `SELECT substr(n.k, 4) AS code, json_extract(r.value, '$.n') AS n, COALESCE(json_extract(r.value, '$.game'), json_extract(n.v, '$.settings.game')) AS game, COALESCE(json_extract(r.value, '$.date'), json_extract(n.v, '$.starts')) AS date,
+      (SELECT json_group_array(p.value) FROM json_each(r.value, '$.groups') g, json_each(g.value, '$.players') p) AS players
+    FROM t2_now n, json_each(n.v, '$.rounds') r WHERE n.k IN (SELECT 't2:' || value FROM json_each(?)) AND json_extract(r.value, '$.status') = 'closed' LIMIT 2000`, codes);
+  const plain = await cupAll(env, `SELECT substr(n.k, 4, 6) AS code, COALESCE(json_extract(p.value, '$.id'), p.key) AS id, json_extract(p.value, '$.name') AS name FROM t2_now n, json_each(n.v) p
+    WHERE (n.k IN (SELECT 't2:' || value || ':players' FROM json_each(?1)) OR n.k IN (SELECT 't2:' || value || ':joined' FROM json_each(?1))) AND p.type = 'object' LIMIT 20000`, codes);
+  const squads_ = await cupReady(env) ? await cupAll(env, `SELECT p.code, p.id, p.name, c.cdh FROM cup_people p LEFT JOIN club_people c ON c.code = p.code AND c.id = p.id WHERE p.code IN (SELECT value FROM json_each(?)) LIMIT 20000`, codes) : [];
+  return apiOk({ comps, rounds: rounds.map(r => ({ ...r, players: JSON.parse(r.players) })), people: [...plain.filter(p => p.name), ...squads_.map(({ cdh, ...p }) => ({ ...p, ...(cdh && may('members') ? { cdh } : {}) }))] });
+}
+async function caActivity({ env, club, may, method, url }) {
+  if (!may('staff')) return caRefuse();
+  if (method !== 'GET') return caNone();
+  const before = parseInt(url.searchParams.get('before'), 10) || Number.MAX_SAFE_INTEGER;
+  return apiOk({ entries: await cupAll(env, 'SELECT id, at, who, support, action, target FROM ca_audit WHERE club_id = ? AND id < ? ORDER BY id DESC LIMIT 100', club.id, before) });
+}
+/** The page makes the files from what this person can already see. This writes down that they did. */
+async function caExported({ may, method, body, log }) {
+  if (method !== 'POST' || !may('reports', 'members')) return caRefuse();
+  await log('Downloaded data', t2text((await body())?.what, 60) || null);
+  return apiOk({ noted: true });
+}
+
+// ── From Course Admin ────────────────────────────────────────────
+// POST /admin-api/clubs/open { courseId }: the club that looks after a course, made the first time it is asked for
+async function caOpen({ request, env }) {
+  if (!await caReady(env)) return apiErr('not_configured', 'The Club Admin tables could not be made.', 503);
+  const { body } = await readJson(request), course = /^[\w-]{1,60}$/.test(body?.courseId ?? '') ? await env.COURSE_LIBRARY?.get('course:approved:' + body.courseId, { type: 'json' }) : null;
+  if (!course) return apiErr('not_found', 'There is no such course in the library.', 404);
+  const find = () => cupRun(env, 'SELECT c.id, c.name FROM ca_courses k JOIN ca_clubs c ON c.id = k.club_id WHERE k.course_id = ?', course.id).first(), had = await find();
+  if (had) return apiOk(had);
+  const id = caId('k'), name = t2text(course.name.split(/\s+[-–—]\s+/)[0].replace(/\s*\([^)]*\)\s*$/, ''), 60) || t2text(course.name, 60);
+  await cupRun(env, 'INSERT INTO ca_clubs (id, name, crest, created_at) VALUES (?, ?, ?, ?)', id, name, LOGO(course).logo ?? null, nowIso()).run();
+  await caGiveCourse(env, id, course);
+  const now = await find();
+  if (now.id !== id) await cupRun(env, 'DELETE FROM ca_clubs WHERE id = ?', id).run();   // two presses at once: the first one's club is the one
+  return apiOk(now);
+}
+/** Which courses have a club with someone in it, for the course list. And what clubs have changed lately. */
+async function caAdminList({ env }) {
+  if (!await caReady(env)) return apiOk({ clubs: [], changes: [] });
+  const clubs = await cupAll(env, `SELECT k.course_id AS courseId, c.id, c.name, (SELECT COUNT(*) FROM ca_staff s WHERE s.club_id = c.id AND s.removed_at IS NULL AND s.perms <> '[]') AS staff, (SELECT COUNT(*) FROM ca_members m WHERE m.club_id = c.id AND m.status = 'active') AS members FROM ca_courses k JOIN ca_clubs c ON c.id = k.club_id`);
+  const changes = (await cupAll(env, `SELECT l.id, l.course_id AS courseId, l.at, l.who, l.kind, l.lines, c.name AS club FROM ca_course_log l JOIN ca_courses k ON k.course_id = l.course_id JOIN ca_clubs c ON c.id = k.club_id WHERE l.kind IN ('edit', 'restore') AND l.at > ? ORDER BY l.id DESC LIMIT 30`, inMs(-14 * 864e5))).map(x => ({ ...x, lines: JSON.parse(x.lines) }));
+  return apiOk({ clubs, changes });
 }

@@ -5,6 +5,14 @@
       "destination": "https://leaderboardsync.sw-77d.workers.dev/admin-api/:path*"
     },
     {
+      "source": "/club-api/:path*",
+      "destination": "https://leaderboardsync.sw-77d.workers.dev/club-api/:path*"
+    },
+    {
+      "source": "/club",
+      "destination": "/club.html"
+    },
+    {
       "source": "/admin",
       "destination": "/admin-courses.html"
     },
@@ -47,6 +55,15 @@
       ]
     },
     {
+      "source": "/club-api/:path*",
+      "headers": [
+        {
+          "key": "x-vercel-enable-rewrite-caching",
+          "value": "0"
+        }
+      ]
+    },
+    {
       "source": "/(admin|admin-courses.html|admin-codes.html|admin-sw.js)",
       "headers": [
         {
@@ -62,12 +79,51 @@
           "value": "no-cache"
         }
       ]
+    },
+    {
+      "source": "/(club|club.html|club-sw.js)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/club-comps.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
     }
   ],
   "redirects": [
     {
       "source": "/Admin",
       "destination": "/admin",
+      "permanent": false
+    },
+    {
+      "source": "/Club",
+      "destination": "/club",
       "permanent": false
     },
     {

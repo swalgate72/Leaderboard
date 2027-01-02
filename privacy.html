@@ -31,7 +31,7 @@
 <header>
   <a href="/">‹ Back to Leaderboard</a>
   <h1>Privacy notice</h1>
-  <p>Plain English. Last updated 1 January 2027.</p>
+  <p>Plain English. Last updated 2 January 2027.</p>
 </header>
 <main>
 
@@ -57,9 +57,11 @@
   <tr><td>A guest player’s email or CDH number, if their captain adds it</td><td>So that the place their captain made becomes theirs when they join Leaderboard</td><td>Leaderboard cloud. The email is kept only as a scrambled fingerprint, never the address. Captains of that club and the organiser can see the CDH number. Both are deleted with the match</td></tr>
   <tr><td>Course requests: the course, place and tees, plus your name, a note and an email address if you leave them in</td><td>To find the course’s card, show it to you to check, and email you about it if you asked</td><td>Leaderboard cloud. We delete the email address once the course is approved or the request is turned down</td></tr>
   <tr><td>Course checks: that you checked a course’s card, and any problem you report, with your photo of the card if you add one</td><td>To validate or correct the course</td><td>Leaderboard cloud. We delete the photo once the course is corrected, approved or turned down</td></tr>
+  <tr><td>A golf club’s members list, if your club uses Club Admin: your name, handicap index and category, and your CDH number and email if the club adds them</td><td>So the club can pick you for its competitions with the right handicap, and see who has played</td><td>Leaderboard cloud. Your club decides what goes in it and is responsible for it. We keep it for them</td></tr>
+  <tr><td>A golf club’s captains and staff: name, title, email, what they may do, and what they did in Club Admin</td><td>To let them sign in, and so the club can see who changed what</td><td>Leaderboard cloud. Passwords are kept only as one-way hashes</td></tr>
   <tr><td>Counters of recent attempts, linked to a scrambled form of your internet address</td><td>To slow down anyone guessing codes</td><td>Leaderboard cloud, for about an hour</td></tr>
 </table>
-<p>We don’t collect your location, contacts, adverts data or a password. We don’t use tracking cookies.</p>
+<p>We don’t collect your location, contacts or adverts data, and the app has no password. We don’t use tracking cookies. Club Admin, the pages for golf club staff, has a password and one cookie that keeps them signed in.</p>
 <p>If you sort courses by nearest, your phone’s coordinates are used on your phone for sorting only. They are never sent to our server and never stored.</p>
 <p>The app uses your camera only while the QR scanner is open. The picture is read on your phone. It is never saved or sent, and we don’t record what you scan.</p>
 
@@ -69,13 +71,14 @@
   <li><b>A course you asked for</b> is private until we have validated it. Only you, and players who join a game or tournament you set up on it, can see it. They are not told who asked for it. We see your name, notes and any photo when we validate it, and an assistant that looks up course cards for us sees the course, place, tees, notes and reported problems, but not your name or email.</li>
   <li><b>Your email is never shown</b> to friends, tournament entrants, organisers or anyone viewing a leaderboard.</li>
   <li><b>Your backup</b> can only be read by your own signed-in devices.</li>
+  <li><b>A golf club’s members list</b> is seen only by the people that club has let into Club Admin, and by us when we help the club. Every time we open it is written down where the club can see it. Members’ emails and CDH numbers are shown only to those the club lets manage members. No other club can see any of it.</li>
   <li><b>Shared games and live leaderboards</b> show the names and scores of the players in that game to anyone with its code or link.</li>
 </ul>
 
 <h2>Who processes it for us</h2>
 <ul>
   <li><b>Cloudflare</b> stores Leaderboard cloud data in its EU jurisdiction and runs the service that answers the app. Cloudflare encrypts stored data.</li>
-  <li><b>Resend</b> sends recovery, confirmation, course request and Club Match result emails, from its EU (Ireland) region. It sees the address you asked us to email and the email itself, with any files attached to it, and nothing else.</li>
+  <li><b>Resend</b> sends recovery, confirmation, course request, Club Match result and Club Admin sign-in emails, from its EU (Ireland) region. It sees the address you asked us to email and the email itself, with any files attached to it, and nothing else.</li>
   <li>Tournaments and some older features (shared game codes, live scores and the older friend codes) are kept in Cloudflare’s global key-value storage, which isn’t limited to the EU. They hold names, handicaps and scores for those games.</li>
   <li><b>Vercel</b> hosts the app’s web pages. Recovery links keep their codes after a # so they aren’t sent to Vercel.</li>
 </ul>
@@ -89,6 +92,8 @@
   <li><b>Ryder Cup teams:</b> the players, captains and captains’ messages are kept in our EU database. Each team sees only its own players until the matches are announced, and the organiser sees both. A captain’s message goes only to the players it was sent to. If you have a Leaderboard account, joining as captain or by a team’s invite makes you friends with the organiser or your captain. All of it is deleted with the tournament.</li>
   <li><b>Club Matches:</b> as well as the above, we keep each club’s crest, any sponsor’s logo, and players’ CDH numbers if a captain or the organiser adds them. Only the organiser and that club’s own captains see a CDH number. A handicap list is read on the phone, and only the players someone ticks are sent. A record of swaps, handicap changes and assistant captains shows who made each one. All of it is deleted with the match.</li>
   <li><b>Leagues:</b> we keep the clubs, crests, sponsor, fixtures and results. Anyone with a league’s code can see its table if it has one, the names of players in its matches, their results and best scores, and any key moment a captain adds. A finished match stays in its league’s results if the match itself is deleted. An organiser can take it out, and deleting the league removes it all after 60 days.</li>
+  <li><b>Golf club members lists:</b> for as long as the club uses Club Admin. Someone who leaves the club is marked inactive, not deleted. Ask your club, or us, if you want your details removed.</li>
+  <li><b>Golf club staff:</b> sign-ins end after a day. The list of who did what is kept for about 12 months.</li>
   <li><b>Course requests:</b> 12 months after we’ve dealt with them, we remove your name, your notes and the link to you. The course itself stays.</li>
   <li><b>Moving a recovery email to another profile:</b> we keep a note of when it happened, the two profiles and the email’s scrambled fingerprint for about 12 months, in case something needs putting right.</li>
   <li><b>Everything else:</b> until you delete it, or delete your account.</li>

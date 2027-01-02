@@ -8,14 +8,14 @@
 // played fixture as digest() left it, with the mark the server gave it, so only matches that have changed are fetched.
 // ================================================================
 
-import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270101o';
-import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270101o';
-import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270101o';
-import { picture, courseLogoUrl, clubButton } from './club.js?v=20270101o';
-import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270101o';
-import { clubCourse } from './course-sync.js?v=20270101o';
-import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270101o';
-import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, hasTable, firstBy, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270101o';
+import { esc, plural, chevron, label, seg, footer, gate, num } from './setup-ui.js?v=20270102a';
+import { COLOURS, cupGames, cupGame, half, shortOf } from './cup.js?v=20270102a';
+import { snapCourse, dayText, newId } from './tourn-setup.js?v=20270102a';
+import { picture, courseLogoUrl, clubButton } from './club.js?v=20270102a';
+import { shrinkPicture, tablePicture, sharePicture, asData } from './club-picture.js?v=20270102a';
+import { clubCourse } from './course-sync.js?v=20270102a';
+import { isHidden, KEEP_REMOVED } from './tourn-history.js?v=20270102a';
+import { POINTS, MOST_CLUBS, MOST_FIXTURES, MOST_ROUNDS, MOMENT, tidy, clubOf, pts, gamesText, clubsWhy, everyone, inOrder, digest, outcome, homeSide, hasTable, firstBy, table, players, playerKey, bestScores, moments, momentText, clubStats } from './league.js?v=20270102a';
 
 const FORGOT = 'lb-league-forgot', DRAFT = 'lb-league-draft', MADE = 2;   // MADE goes up when digest() changes, so phones work the matches out again
 const $ = id => document.getElementById(id);

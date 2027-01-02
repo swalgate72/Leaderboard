@@ -11,19 +11,19 @@
 // lives in a cookie that no script on the page can read. What each kind of session may do is decided there (ADMIN_ROUTES).
 // ================================================================
 
-import * as Tee from './js/tee-pill.js?v=20270101o';
-import { courseList } from './js/course-list.js?v=20270101o';
-import { agoText } from './js/live.js?v=20270101o';
-import { browserKind } from './js/install.js?v=20270101o';
-import { createUpdater } from './js/update.js?v=20270101o';
-import { shrinkPicture } from './js/club-picture.js?v=20270101o';
-import * as store from './admin-store.js?v=20270101o';
+import * as Tee from './js/tee-pill.js?v=20270102a';
+import { courseList } from './js/course-list.js?v=20270102a';
+import { agoText } from './js/live.js?v=20270102a';
+import { browserKind } from './js/install.js?v=20270102a';
+import { createUpdater } from './js/update.js?v=20270102a';
+import { shrinkPicture } from './js/club-picture.js?v=20270102a';
+import * as store from './admin-store.js?v=20270102a';
 import {
   needs, plural, isOpenRequest, hasCard, teeProblems, holeCount, totalYards, oldTee, cardChanges, cardProblems, mergeCourses,
   tournState, byState, board, scoreLine, readyRound, adminMayApprove, flagText, recheck, seenCourse,
-} from './admin-rules.js?v=20270101o';
+} from './admin-rules.js?v=20270102a';
 
-const ADMIN_BUILD = '20270101o';
+const ADMIN_BUILD = '20270102a';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = v => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -63,11 +63,11 @@ async function api(path, method, body) {
 }
 
 // ── What is on this phone ────────────────────────────────────────
-const empty = () => ({ requests: [], pending: [], approved: [], tourns: [], flags: [], notRead: 0, at: 0 });
+const empty = () => ({ clubs: null, requests: [], pending: [], approved: [], tourns: [], flags: [], notRead: 0, at: 0 });
 let data = empty(), loaded = false, offline = false, faults = {};
 const gone = {};                 // courses removed here: id → when
 let outbox = [];
-const FLAGS_READ = 'lb-admin-flags-read';
+const FLAGS_READ = 'lb-admin-flags-read', CLUBS_READ = 'lb-admin-clubs-read';
 const course = id => data.approved.find(c => c.id === id) ?? data.pending.find(c => c.id === id);
 const request = id => data.requests.find(r => r.id === id);
 const keptFor = id => outbox.find(x => x.target === id && x.who === SESSION?.name);
@@ -83,7 +83,8 @@ const LOADERS = {
     data.approved = mergeCourses(a.courses, data.approved, gone);
     data.pending = mergeCourses(p.courses, data.pending, gone).sort((x, y) => (x.submittedAt < y.submittedAt ? 1 : -1));
   },
-  flags: async () => { data.flags = (await api('/flags')).flags; },
+  // What golf clubs changed on their own courses comes with the flags: both are in the audit list, so both are asked for when it grows
+  flags: async () => { const [f, c] = await Promise.all([api('/flags'), api('/clubs').catch(e => { if (e.noAnswer) throw e; return null; })]); data.flags = f.flags; data.clubs = c; },
   tourns: async () => {
     const { tournaments, total, read } = await api('/tournaments'), was = new Map(data.tourns.map(t => [t.row.code, t.live]));
     data.notRead = total - read;
@@ -251,7 +252,7 @@ $('head-back').addEventListener('click', goBack);
 $('head-settings').addEventListener('click', () => { if (editing) { toast('Save or cancel your changes first'); return; } openPage('settings'); loadSettings(); });
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { if (page === b.dataset.tab) window.scrollTo({ top: 0, behavior: 'smooth' }); show(b.dataset.tab); } });
 
-const listNeeds = () => needs({ ...data, flagsRead: local.get(FLAGS_READ) ?? '' }, isAdmin()).filter(n => !keptFor(n.id));
+const listNeeds = () => needs({ ...data, flagsRead: local.get(FLAGS_READ) ?? '', clubsRead: Number(local.get(CLUBS_READ)) || 0 }, isAdmin()).filter(n => !keptFor(n.id));
 const stuck = () => outbox.filter(x => x.who === SESSION?.name && x.stuck).length;
 
 function renderHead() {
@@ -284,11 +285,14 @@ const btn = (what, label, id = '', cls = 'btn-second') => `<button type="button"
 const topRow = (title, meta, tag) => `<div class="top"><h2>${esc(title)}</h2>${tag}</div>${meta ? `<p class="meta">${meta}</p>` : ''}`;
 
 // ── Needs you ────────────────────────────────────────────────────
-const needTitle = n => ({ flags: 'a security flag', reported: `a problem with ${n.r?.course?.name}`, approve: `${n.r?.course?.name} is ready to approve`, request: `${n.r?.courseName} was requested`, pending: `${n.c?.name} is pending`, round: `${n.row?.name}, all scores are in`, tees: 'tee colours to check' })[n.kind];
+const needTitle = n => ({ flags: 'a security flag', reported: `a problem with ${n.r?.course?.name}`, approve: `${n.r?.course?.name} is ready to approve`, request: `${n.r?.courseName} was requested`, pending: `${n.c?.name} is pending`, round: `${n.row?.name}, all scores are in`, tees: 'tee colours to check', clubs: `${n.changes?.[0].club} changed its course` })[n.kind];
 function needCard(n) {
   if (n.kind === 'flags') return `<div class="card is-red">${topRow(n.flags.length === 1 ? flagText(n.flags[0]).title : `${n.flags.length} security flags`, '', pill('Security', 'red'))}
     <ul class="changes">${n.flags.slice(0, 4).map(f => { const t = flagText(f); return `<li>${n.flags.length > 1 ? `<b>${esc(safeWords(t.title))}.</b> ` : ''}${esc(t.text)}<br><span class="small">${esc(fmtWhen(f.at))}</span></li>`; }).join('')}${n.flags.length > 4 ? `<li>And ${n.flags.length - 4} more</li>` : ''}</ul>
     <div class="acts">${btn('audit', 'See the audit list')}${btn('flags-read', 'Mark as read', '', 'btn-main')}</div></div>`;
+  if (n.kind === 'clubs') return `<div class="card">${topRow(`${plural(n.changes.length, 'course change')} by golf clubs`, 'Live already. There is nothing to approve.', pill('Club Admin', 'blue'))}
+    <ul class="changes">${n.changes.slice(0, 5).map(x => `<li><b>${esc(x.club)}</b>, ${esc(x.who)}, ${esc(fmtWhen(x.at))}${x.kind === 'restore' ? '. Went back to an earlier version' : ''}<br><span class="small">${esc(x.lines.slice(0, 3).join('; '))}${x.lines.length > 3 ? ` and ${x.lines.length - 3} more` : ''}</span></li>`).join('')}${n.changes.length > 5 ? `<li>And ${n.changes.length - 5} more</li>` : ''}</ul>
+    <div class="acts">${btn('club-open', 'See or undo it', `${n.changes[0].courseId}/history`)}${btn('clubs-read', 'Mark as read', '', 'btn-main')}</div></div>`;
   if (['reported', 'approve', 'request'].includes(n.kind)) return requestCard(n.r);
   if (n.kind === 'pending') return pendingCard(n.c);
   if (n.kind === 'round') return `<div class="card is-now">${topRow(n.row.name, `Round ${n.r.n}: all scores are in${n.row.organiser ? `. Organiser ${esc(n.row.organiser)}` : ''}`, pill('Ready to approve', 'amber'))}${scoreHtml(n.live)}
@@ -530,6 +534,17 @@ async function pickLogo(e) {
     fresh.set(logo, data); if (editing) redrawEdit(() => { editing.logo = logo; }); toast('Save the course to keep it');
   } catch (x) { e.target.value = ''; if (SESSION) tell('The logo was not added', x.noAnswer ? 'Adding a logo needs signal. Try again when there is some.' : x.code === 'not_found' || x.status === 404 ? 'The server needs its new version first. Paste the latest Worker in Cloudflare, then try again.' : x.message); }
 }
+/** What the club that looks after this course has, for an admin. */
+function clubLine(id) {
+  const c = isAdmin() && data.clubs?.clubs.find(x => x.courseId === id);
+  return c ? `<p class="small">${esc(c.name)} has ${c.staff === 1 ? '1 person' : c.staff ? `${c.staff} people` : 'nobody'} who can sign in, and ${plural(c.members, 'member')}.</p>` : '';
+}
+// Opens the club's own pages as support. The server writes it in both lists: this one's and the club's
+async function openClub(id) {
+  const [courseId, page] = id.split('/');
+  try { const c = await api('/clubs/open', 'POST', { courseId }); location.assign(`/club?support=${c.id}${page ? `#course/${courseId}/${page}` : ''}`); }
+  catch (e) { if (e.noAnswer) noSignal('Opening a club'); else throw e; }
+}
 function renderCourse() {
   const { card: saved, old, state, request: r } = detail, card = editing ?? saved, where = [card.location, card.town, card.country].filter(Boolean).join(', '), has = card.latitude != null && card.longitude != null;
   const held = waitingFor(r?.id ?? card.id), changes = editing ? [] : cardChanges(old, card), key = r?.id ?? card.id;
@@ -542,7 +557,7 @@ function renderCourse() {
       ${r ? `<p>${checkText(r.course)}.</p>${r.course.sourceNotes ? `<p class="small">Sources: ${esc(r.course.sourceNotes)}</p>` : ''}${r.course.reports.map(x => reportHtml(r, x)).join('')}` : ''}
       ${state === 'approved' ? '' : `<p>${state === 'request' ? 'Only the people who asked for it can see it.' : 'Nobody can see it until it is approved.'}${isAssistant() ? ' You can correct it. Only an admin can approve it.' : ''}</p>`}
       ${held && !held.stuck ? `<p class="warn">Waiting for signal: ${esc(held.label)}</p>` : ''}
-      <div class="acts">${state !== 'approved' && isAdmin() && !held ? btn('approve-open', 'Approve', '', 'btn-main') : ''}${held && !/^save/.test(held.kind) ? '' : btn('edit', state === 'approved' ? 'Edit this course' : 'Correct it')}</div></div>
+      <div class="acts">${state !== 'approved' && isAdmin() && !held ? btn('approve-open', 'Approve', '', 'btn-main') : ''}${held && !/^save/.test(held.kind) ? '' : btn('edit', state === 'approved' ? 'Edit this course' : 'Correct it')}${state === 'approved' && isAdmin() && data.clubs ? btn('club-open', 'Open Club Admin', card.id) : ''}</div>${clubLine(card.id)}</div>
     ${old ? `<div class="label"><span>${state === 'request' ? `Changed since version ${esc(detail.from)}` : 'Different from the approved course'}</span><span>${changes.length || ''}</span></div><div class="card is-amber"><ul class="changes">${changes.slice(0, 40).map(x => `<li>${esc(x)}</li>`).join('') || '<li>Nothing</li>'}${changes.length > 40 ? `<li>And ${changes.length - 40} more, shown in amber below</li>` : ''}</ul></div>` : ''}`}
     ${position}${editing ? logoEdit(card) : ''}<div id="tees">${(card.tees ?? []).map((t, i) => teeHtml(t, i, card)).join('')}</div>
     ${editing ? `${btn('add-tee', 'Add a tee', '', 'btn-quiet wide')}<div class="save-bar">${btn('cancel-edit', 'Cancel')}${btn('save', 'Save changes', '', 'btn-main')}</div>` : isAdmin() && !r ? `<div class="acts">${btn('delete-course', state === 'pending' ? 'Discard this submission' : 'Delete course', '', 'btn-danger')}</div>` : ''}`;
@@ -651,6 +666,7 @@ const DO = {
   'tee-list': () => { seg = 'approved'; teeOnly = true; show('courses'); }, 'tee-only': () => { teeOnly = !teeOnly; render(); },
   audit: () => { openPage('settings'); loadSettings().then(() => $('audit').scrollIntoView()); },
   'flags-read': () => { local.set(FLAGS_READ, data.flags[0]?.at ?? ''); render(); },
+  'club-open': openClub, 'clubs-read': () => { local.set(CLUBS_READ, String(data.clubs?.changes[0]?.id ?? 0)); render(); },
   'outbox-drop': async id => { const x = outbox.find(o => o.id === id); if (x && await ask({ title: 'Don’t send it?', text: `“${x.label}” is taken off this phone and is not sent.`, buttons: [{ label: 'Don’t send it', danger: true }] })) { outbox = outbox.filter(o => o !== x); await keepOutbox().catch(() => {}); render(); } },
   'outbox-look': id => { const x = outbox.find(o => o.id === id); if (!x) return; if (/request/.test(x.kind)) return hasCard(request(x.target) ?? {}) ? openRequest(x.target) : (seg = 'requests', show('courses')); return openCourse(x.target); },
   'approve-open': async () => {
